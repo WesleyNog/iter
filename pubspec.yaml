@@ -61,6 +61,9 @@ dependencies:
   crypto: ^3.0.7
   firebase_app_check: ^0.4.7
   google_mobile_ads: ^9.1.0
+  # Só para abrir a página do iter na Play Store quando chega o aviso de
+  # atualização. É o pacote oficial do Flutter para sair do app por um link.
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

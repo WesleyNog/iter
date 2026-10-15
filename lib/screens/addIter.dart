@@ -79,7 +79,7 @@ enum _RuleState { ocioso, carregando, encontrada, ausente, falhou }
 
 class _AddIterState extends State<AddIter> {
   final _formKey = GlobalKey<FormState>();
-  List<String> bairros = fortaleza_bairros;
+  List<String> bairros = bairrosDaRegiao;
   List<String> selectedBairros = [];
   int selectedCompanyIndex = 0;
 
@@ -1289,26 +1289,30 @@ class _AddIterState extends State<AddIter> {
     String? problem;
 
     if (gross <= 0) {
-      problem = 'Informe o valor cheio da rota — o que ela pagaria se tivesse '
+      problem =
+          'Informe o valor cheio da rota — o que ela pagaria se tivesse '
           'rodado.';
     } else if (payment == null) {
       problem = switch (_ruleState) {
-        _RuleState.carregando => 'Ainda buscando a regra de pagamento. Aguarde '
-            'um instante.',
+        _RuleState.carregando =>
+          'Ainda buscando a regra de pagamento. Aguarde '
+              'um instante.',
         _RuleState.falhou =>
           'Não foi possível ler a regra de pagamento. Tente de novo.',
         // Sem regra cadastrada é o caso da Shopee. Um default de 100%
         // superestimaria o ganho e um de 0% apagaria a provisão junto — o app
         // diz o que falta em vez de inventar o número.
-        _ => 'Sem regra de pagamento cadastrada para a '
-            '${companyLabel(_company)}. Cadastre o percentual antes de '
-            'registrar esta rota.',
+        _ =>
+          'Sem regra de pagamento cadastrada para a '
+              '${companyLabel(_company)}. Cadastre o percentual antes de '
+              'registrar esta rota.',
       };
     } else if (payment.paid <= 0) {
       // Só alcançável com valor de centavos e percentual baixo. Deixar passar
       // gravaria uma rota de R$ 0,00, que perde a provisão junto — a gasolina
       // da ida sumiria do custo.
-      problem = 'Com ${payment.percent}% o valor pago sairia R\$ 0,00. '
+      problem =
+          'Com ${payment.percent}% o valor pago sairia R\$ 0,00. '
           'Confira o valor da rota.';
     }
 

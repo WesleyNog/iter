@@ -80,7 +80,7 @@ class LabelRead {
   /// é a agência fechada que ninguém tira da rota.
   final PackageType? type;
 
-  /// Sempre um nome de `fortaleza_bairros`, ou `null`.
+  /// Sempre um nome de `bairrosDaRegiao`, ou `null`.
   final String? bairro;
 
   /// O que o OCR leu depois da última vírgula do endereço, para a revisão
@@ -474,9 +474,9 @@ String _withoutLabel(String anchorText) {
 // ---------------------------------------------------------------------------
 // Bairro
 
-/// Chave normalizada → nome como está em `fortaleza_bairros`.
+/// Chave normalizada → nome como está em `bairrosDaRegiao`.
 final Map<String, String> _bairroKeys = {
-  for (final bairro in fortaleza_bairros) normalizeKey(bairro): bairro,
+  for (final bairro in bairrosDaRegiao) normalizeKey(bairro): bairro,
 };
 
 /// O nome da lista que [raw] quer dizer, ou `null`.
@@ -486,11 +486,15 @@ final Map<String, String> _bairroKeys = {
 ///
 /// Primeiro o igual depois de [normalizeKey]; depois o parecido — até 1 letra
 /// de diferença em nome de até 6 letras, até 2 acima. E o parecido tem de ser
-/// **o único** dentro dessa tolerância, não só o mais perto: cinco pares da
+/// **o único** dentro dessa tolerância, não só o mais perto: vários pares da
 /// lista ficam a 1 ou 2 letras um do outro (Praia do Futuro I/II, Conjunto
-/// Ceará I/II, Bela Vista/Boa Vista, Damas/Dunas, Itaperi/Vila Peri). Com
-/// "o mais perto", um "Praia do Futuro" sem o numeral virava "Praia do Futuro
-/// I" — que é chutar metade das vezes.
+/// Ceará I/II, Jereissati I/II, Bela Vista/Boa Vista, Damas/Dunas, Pici/Picuí,
+/// Itaperi/Vila Peri). Com "o mais perto", um "Praia do Futuro" sem o numeral
+/// virava "Praia do Futuro I" — que é chutar metade das vezes.
+///
+/// A regra só protege quando os dois vizinhos estão na lista: "Distrito
+/// Industrial" sem o numeral vira "Distrito Industrial I", porque o III fica a
+/// 3 letras e a lista não tem o II.
 String? matchBairro(String raw) {
   final key = normalizeKey(raw);
   if (key.isEmpty) return null;

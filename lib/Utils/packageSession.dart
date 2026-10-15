@@ -37,7 +37,7 @@ class PackageEntry {
   /// `null` = a letra não foi lida e ninguém escolheu ainda: o "?" da barra.
   final PackageType? type;
 
-  /// Sempre um nome de `fortaleza_bairros`, ou `null`.
+  /// Sempre um nome de `bairrosDaRegiao`, ou `null`.
   final String? bairro;
 
   final String? rawBairro;

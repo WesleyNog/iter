@@ -83,8 +83,8 @@ class NotificationTarget {
 
   /// Onde este toque pousa.
   NotificationDestination get destination => switch (kind) {
-    NotificationKind.convite || NotificationKind.aceite =>
-      NotificationDestination.amigos,
+    NotificationKind.convite ||
+    NotificationKind.aceite => NotificationDestination.amigos,
     NotificationKind.ranking => NotificationDestination.ranking,
     NotificationKind.curtidas ||
     NotificationKind.comentarios => NotificationDestination.feed,
@@ -151,4 +151,20 @@ class NotificationTarget {
     final texto = raw.trim();
     return texto.isEmpty ? null : texto;
   }
+}
+
+/// Se a mensagem é o **aviso de atualização** — `tipo` = `atualizar`, posto à
+/// mão no console do Firebase, em "Outras opções → Dados personalizados".
+///
+/// Não é um `NotificationKind`, e de propósito: os destinos de lá são abas do
+/// app e passam pelo `NotificationTarget`, que a Home consome trocando de aba.
+/// Este não abre aba nenhuma — ele **sai** do app, para a página do iter na
+/// loja. Tratá-lo como alvo faria a Home pular para Amigos antes de a loja
+/// abrir.
+///
+/// Tolerante a maiúscula e espaço porque é digitado por uma pessoa, num campo
+/// de texto, e "Atualizar " não pode virar um toque que não faz nada.
+bool pedeAtualizacao(Map<String, dynamic> data) {
+  final tipo = data['tipo'];
+  return tipo is String && tipo.trim().toLowerCase() == 'atualizar';
 }

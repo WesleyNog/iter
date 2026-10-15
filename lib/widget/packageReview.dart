@@ -132,7 +132,7 @@ class _PackageReviewState extends State<PackageReview> {
                 key: const ValueKey('editar-bairros'),
                 onPressed: () => showBairrosMultiSelect(
                   context,
-                  fortaleza_bairros,
+                  bairrosDaRegiao,
                   _bairros,
                   _search,
                   setState,

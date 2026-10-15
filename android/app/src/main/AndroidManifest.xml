@@ -88,5 +88,17 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- O aviso de atualizacao abre a pagina do iter na Play Store
+             (services/appStore.dart). Desde o Android 11 o app so enxerga quem
+             responde a um link se declarar aqui: market:// para o app da Play
+             Store, https para o navegador de reserva. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="market"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
     </queries>
 </manifest>

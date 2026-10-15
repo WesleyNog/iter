@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:iter/Utils/pushTarget.dart';
+import 'package:iter/services/appStore.dart';
 import 'package:iter/services/firebase.dart';
 
 /// As notificações push do lado do app.
@@ -50,18 +51,35 @@ class PushMessaging {
   static CollectionReference<Map<String, dynamic>> get _tokens =>
       FirestoreService.instance.collection('fcmTokens');
 
+  /// O tópico em que **todo aparelho** com o app entra — o canal dos avisos ao
+  /// app inteiro, como "tem versão nova".
+  ///
+  /// Existe porque a segmentação por usuário do console do Firebase não
+  /// carregou (2026-10-11), e a aba "Tópico" é o caminho que não depende dela:
+  /// no console, Tópico → `todos`. Ver `docs/specs/notificacoes.md`.
+  ///
+  /// Do aparelho, não da conta: sair da conta não tira o aparelho daqui. O
+  /// que este canal diz é sobre o app, e o app continua instalado.
+  static const String topicoTodos = 'todos';
+
   /// O que o app mostra quando a notificação chega com ele **aberto**.
   ///
   /// Nem Android nem iOS desenham a notificação do sistema em primeiro plano, e
   /// quem desenha aqui é o toast que o app já tem. Este stream entrega o texto
   /// já separado do alvo para que a tela não precise importar
   /// `firebase_messaging` só para ler um título.
-  Stream<({String? titulo, String? corpo, NotificationTarget? alvo})>
+  ///
+  /// [atualizar] é o aviso de versão nova: não tem alvo dentro do app, e o
+  /// toast oferece "Atualizar" no lugar de "Ver".
+  Stream<
+    ({String? titulo, String? corpo, NotificationTarget? alvo, bool atualizar})
+  >
   get emPrimeiroPlano => FirebaseMessaging.onMessage.map(
     (message) => (
       titulo: message.notification?.title,
       corpo: message.notification?.body,
       alvo: NotificationTarget.fromData(message.data),
+      atualizar: pedeAtualizacao(message.data),
     ),
   );
 
@@ -98,6 +116,14 @@ class PushMessaging {
   }
 
   void _estacionar(RemoteMessage message) {
+    // O aviso de atualização sai do app em vez de estacionar: o destino dele é
+    // a loja, e nenhuma tela precisa montar para atendê-lo. Funciona com o app
+    // morto também — `getInitialMessage` passa por aqui.
+    if (pedeAtualizacao(message.data)) {
+      unawaited(abrirLojaDoApp());
+      return;
+    }
+
     final alvo = NotificationTarget.fromData(message.data);
 
     // `null` é "não sei para onde ir" — tipo ausente ou desconhecido. Escolher
@@ -153,20 +179,26 @@ class PushMessaging {
 
       await _gravar(uid: uid, token: token);
 
+      // Depois do token, e não antes: no iOS a inscrição em tópico também
+      // depende do APNs, e é `_tokenDoAparelho` quem espera por ele. Falhar
+      // aqui custa só os avisos ao app inteiro — o push pessoal já foi gravado.
+      try {
+        await FirebaseMessaging.instance.subscribeToTopic(topicoTodos);
+      } catch (e) {
+        debugPrint('push: inscrição em "$topicoTodos" falhou: $e');
+      }
+
       // O token roda sozinho (reinstalação, restauração de backup, limpeza de
       // dados). A assinatura mora aqui, no serviço, e **não** na Home, que é
       // desmontada e remontada; o handler lê o usuário da hora de gravar.
-      _rotacao ??= FirebaseMessaging.instance.onTokenRefresh.listen(
-        (novo) {
-          // O usuário da hora, e não o de quando a assinatura nasceu: o
-          // `AuthGate` troca a tela sem trocar o processo, então esta escuta
-          // sobrevive a um logout seguido de login de outra conta.
-          final atual = FirebaseAuth.instance.currentUser?.uid;
-          if (atual == null) return;
-          _gravar(uid: atual, token: novo);
-        },
-        onError: (Object e) => debugPrint('push: onTokenRefresh falhou: $e'),
-      );
+      _rotacao ??= FirebaseMessaging.instance.onTokenRefresh.listen((novo) {
+        // O usuário da hora, e não o de quando a assinatura nasceu: o
+        // `AuthGate` troca a tela sem trocar o processo, então esta escuta
+        // sobrevive a um logout seguido de login de outra conta.
+        final atual = FirebaseAuth.instance.currentUser?.uid;
+        if (atual == null) return;
+        _gravar(uid: atual, token: novo);
+      }, onError: (Object e) => debugPrint('push: onTokenRefresh falhou: $e'));
     } catch (e) {
       debugPrint('push: não foi possível registrar o aparelho: $e');
     }

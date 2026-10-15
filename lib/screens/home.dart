@@ -20,6 +20,7 @@ import 'package:iter/screens/deleteAccount.dart';
 import 'package:iter/screens/listIterScreen.dart';
 import 'package:iter/screens/summaryScreen.dart';
 import 'package:iter/screens/vehiclesScreen.dart';
+import 'package:iter/services/appStore.dart';
 import 'package:iter/services/authService.dart';
 import 'package:iter/services/pushMessaging.dart';
 import 'package:iter/widget/accountMenu.dart';
@@ -71,7 +72,9 @@ class _HomeScreenState extends State<HomeScreen> {
   final ValueNotifier<NotificationTarget?> _pushTarget =
       PushMessaging.instance.target;
 
-  StreamSubscription<({String? titulo, String? corpo, NotificationTarget? alvo})>?
+  StreamSubscription<
+    ({String? titulo, String? corpo, NotificationTarget? alvo, bool atualizar})
+  >?
   _pushEmPrimeiroPlano;
 
   /// Convites recebidos, só para o badge da navBar.
@@ -153,7 +156,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// deixa o caminho de sempre atender. Um segundo caminho de navegação é como
   /// os dois lados passam a discordar.
   void _mostrarEmPrimeiroPlano(
-    ({String? titulo, String? corpo, NotificationTarget? alvo}) aviso,
+    ({String? titulo, String? corpo, NotificationTarget? alvo, bool atualizar})
+    aviso,
   ) {
     if (!mounted) return;
 
@@ -164,6 +168,20 @@ class _HomeScreenState extends State<HomeScreen> {
     if (texto.isEmpty) return;
 
     final alvo = aviso.alvo;
+
+    // O aviso de versão nova não tem tela dentro do app: o link é "Atualizar"
+    // e leva à loja, o mesmo destino do toque com o app fechado.
+    if (aviso.atualizar) {
+      showNotification(
+        context: context,
+        type: 'info',
+        msg: texto,
+        learnMoreText: 'Atualizar',
+        onLearnMoreTap: abrirLojaDoApp,
+      );
+      return;
+    }
+
     showNotification(
       context: context,
       type: 'info',

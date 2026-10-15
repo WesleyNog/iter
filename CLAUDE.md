@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-`iter` — Flutter app for delivery drivers to log and track routes ("rotas") for Mercado Livre, Amazon and Shopee. Domain, UI copy and comments are in Brazilian Portuguese; keep new user-facing strings in pt-BR. Currency is BRL, addresses are Fortaleza neighborhoods (`lib/Utils/bairros.dart`).
+`iter` — Flutter app for delivery drivers to log and track routes ("rotas") for Mercado Livre, Amazon and Shopee. Domain, UI copy and comments are in Brazilian Portuguese; keep new user-facing strings in pt-BR. Currency is BRL, addresses are neighborhoods of Fortaleza, Caucaia and Maracanaú (`bairrosDaRegiao` in `lib/Utils/bairros.dart`).
 
 Flutter 3.41.4 / Dart SDK `^3.11.1`.
 
@@ -809,8 +809,11 @@ would end the address of whoever lives in Cidade 2000), and takes the text
 after the last comma. Vision often splits that line or reads the comma as a
 period, so when that text does not match, each block line is tried whole. A
 fuzzy match must be the **only** candidate within tolerance, not merely the
-nearest: five pairs of the list are 1–2 letters apart (Praia do Futuro I/II,
-Conjunto Ceará I/II, Bela Vista/Boa Vista, Damas/Dunas, Itaperi/Vila Peri). A
+nearest: several pairs of the list are 1–2 letters apart (Praia do Futuro I/II,
+Conjunto Ceará I/II, Jereissati I/II, Bela Vista/Boa Vista, Damas/Dunas,
+Pici/Picuí, Itaperi/Vila Peri). That only protects when both neighbours are
+listed: "Distrito Industrial" without its numeral becomes "Distrito Industrial
+I", because III is 3 letters away and the list has no II. A
 stop is CEP + house number — same building, any apartment, as the Mercado
 Livre app counts; missing either makes the package its own stop, so the error
 goes to *more* stops, which the review shows.
@@ -911,6 +914,20 @@ Firebase Android app, so both SHA-1s (Play Console → App integrity, and the
 upload key's) must be registered there and `google-services.json` re-downloaded
 — otherwise the build from the store cannot log in, and login is Google-only.
 
+## Telling everyone to update: the `todos` topic
+
+Every device that registers for push also subscribes to the `todos` topic
+(`PushMessaging.topicoTodos`) — device-level, never undone on sign-out,
+because it speaks for the app, not the account. A console message to that
+topic with custom data `tipo` = `atualizar` opens the iter page on the Play
+Store when tapped (`pedeAtualizacao` → `services/appStore.dart`), and the
+in-app toast offers "Atualizar" instead of "Ver". It is deliberately **not** a
+`NotificationKind`: those are tabs the Home switches to, and this one leaves
+the app. It only works on installs that already have this code — a
+notification can never teach an older version a new destination. Nothing
+happens on iOS: the app is not on the App Store. See
+`docs/specs/notificacoes.md`.
+
 ## Deleting an account: the Auth trigger cleans, the app only deletes the user
 
 `GoogleSignInService.deleteAccount()` reauthenticates with Google (always — it
@@ -1002,9 +1019,14 @@ Two files are intentionally empty placeholders: `lib/route.dart` and
   no "Endereço:" line, CEP to the right of the QR), reads the QR and sometimes
   the letter but not the address; it needs a photo of that label before the
   parser can learn it. `fortaleza_bairros` misses at least 17 official bairros
-  (Castelão, José Bonifácio, Monte Castelo…), mixes duplicates (José Walter /
-  Prefeito José Walter) and has metropolitan cities only as names (Caucaia,
-  Maracanaú) — the reader can only return names that list holds. The Android
+  (Castelão, José Bonifácio, Monte Castelo…) and mixes duplicates (José Walter /
+  Prefeito José Walter). Caucaia and Maracanaú have their own lists, and a name
+  that exists in more than one city carries the city after a hyphen
+  (`Centro - Caucaia`) so the charts do not merge them — but the reader reads
+  the bairro, never the city, so a Caucaia "Centro" is recorded as Fortaleza's.
+  The reader can only return names `bairrosDaRegiao` holds. Routes saved before
+  with just "Caucaia", "Maracanaú" or "Ancuri" keep that name, which is no
+  longer in the picker and cannot be unticked when editing. The Android
   side of the OCR channel has never run on a device.
 - The Amigos tab has all three sub-screens working (friends/invites/search,
   ranking, feed with posts, likes, comments, blocking and reporting). What is

@@ -588,6 +588,48 @@ O que precisa nascer:
   forje um `Post` mínimo**: a folha usa `post.uid` para decidir quem vê o botão de
   apagar, e um uid chutado desenha o botão para quem a regra vai negar.
 
+## O aviso de versão nova — o tópico `todos` (2026-10-11)
+
+Pedido depois: mandar pelo console uma notificação que, tocada, leve à página
+do iter na Play Store para atualizar.
+
+**O console não faz isso sozinho.** Notificação tocada sempre abre o app; quem
+decide para onde ir é o código dele. Por isso o caminho só funciona **a partir
+da versão que traz este código** — quem está numa versão anterior recebe o
+aviso, toca, e o app só abre. Na primeira vez que for usado, ele alcança quem
+já atualizou para a versão com o tópico.
+
+**Como mandar, no console** (Cloud Messaging → Escrever notificação):
+
+1. Título e texto do aviso.
+2. Segmentação → aba **Tópico** → `todos`. A aba "Segmento do usuário" deu
+   "Ocorreu um erro ao carregar as opções de segmentação" no Safari em
+   2026-10-11; o tópico não depende dela.
+3. Outras opções → **Dados personalizados**: chave `tipo`, valor `atualizar`.
+
+**O que o app faz.**
+
+- `registrarAparelho` inscreve o aparelho em `PushMessaging.topicoTodos`
+  depois de gravar o token — no iOS a inscrição também depende do APNs, que
+  `_tokenDoAparelho` espera. É do **aparelho**, não da conta: sair da conta não
+  desinscreve, porque o canal fala do app, e o app continua instalado.
+- `pedeAtualizacao(data)` (`Utils/pushTarget.dart`) reconhece `tipo` =
+  `atualizar`, tolerante a maiúscula e espaço — é digitado à mão. **Não** é um
+  `NotificationKind`: aqueles são abas e passam pelo `NotificationTarget`, que
+  a Home consome trocando para Amigos. Este sai do app.
+- `_estacionar` abre a loja direto (`services/appStore.dart`), com o app em
+  segundo plano ou morto. Com o app aberto, o toast oferece **"Atualizar"** no
+  lugar de "Ver".
+- A loja é `market://details?id=com.mna.iter`, com o `https` da Play Store de
+  reserva (`Utils/appStore.dart`). O `AndroidManifest.xml` declara os dois em
+  `<queries>`: desde o Android 11 o app só enxerga quem responde a um link se
+  declarar.
+- **No iPhone não abre nada**: o iter não está na App Store. Quando estiver, o
+  link entra em `abrirLojaDoApp`.
+
+A dependência nova é o `url_launcher`, o pacote oficial do Flutter para abrir
+link fora do app — aprovada pelo dono para isto.
+
 ## Regras do Firestore que mudam
 
 Três blocos novos, nenhuma regra existente alterada:

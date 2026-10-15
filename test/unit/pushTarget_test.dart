@@ -150,4 +150,25 @@ void main() {
       expect(primeiro == segundo, isFalse);
     });
   });
+
+  group('pedeAtualizacao — o aviso de versão nova', () {
+    test('tipo "atualizar", como se digita no console', () {
+      expect(pedeAtualizacao({'tipo': 'atualizar'}), isTrue);
+      // Digitado por uma pessoa num campo de texto: maiúscula e espaço não
+      // podem virar um toque que não faz nada.
+      expect(pedeAtualizacao({'tipo': ' Atualizar '}), isTrue);
+    });
+
+    test('os outros tipos e a mensagem sem tipo não são o aviso', () {
+      expect(pedeAtualizacao({'tipo': 'convite'}), isFalse);
+      expect(pedeAtualizacao({'tipo': 'atualizarr'}), isFalse);
+      expect(pedeAtualizacao({}), isFalse);
+      expect(pedeAtualizacao({'tipo': 1}), isFalse);
+    });
+
+    test('não vira alvo de aba', () {
+      // Se virasse, a Home pularia para Amigos antes de a loja abrir.
+      expect(NotificationTarget.fromData({'tipo': 'atualizar'}), isNull);
+    });
+  });
 }
