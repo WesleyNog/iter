@@ -60,6 +60,24 @@ Color companyColor(Company company) {
   }
 }
 
+/// O fundo do logo no card da lista.
+///
+/// A família do seletor de `addIter` (âmbar/azul/laranja), e não
+/// [companyColor]: aquela foi escolhida para o gradiente azul dos gráficos, e
+/// aqui o fundo é o branco do card. O Mercado Livre fica um tom mais forte que
+/// os outros porque o amarelo é a cara dele — no `shade50` virava creme, e o
+/// aperto de mão azul-marinho sobre amarelo é o que se reconhece de longe.
+Color companyTint(Company company) {
+  switch (company) {
+    case Company.mercadolivre:
+      return Colors.amber.shade100;
+    case Company.amazon:
+      return Colors.blue.shade50;
+    case Company.shopee:
+      return Colors.deepOrange.shade50;
+  }
+}
+
 /// Cor do status nos gráficos.
 ///
 /// Não é [statusColor]: aquelas foram escolhidas para fundo branco, e o azul do
