@@ -63,6 +63,57 @@ void main() {
     });
   });
 
+  group('a região — o arquivo que o mapa guarda no aparelho', () {
+    const box = (south: -4.05, west: -38.85, north: -3.58, east: -38.30);
+
+    test('a bbox vai na ordem que a Overpass pede: sul, oeste, norte, leste',
+        () {
+      expect(overpassBoxQuery(box), contains('(-4.05,-38.85,-3.58,-38.3)'));
+    });
+
+    test('também por nwr e com out center', () {
+      final query = overpassBoxQuery(box);
+
+      expect(query, contains('nwr["amenity"="fuel"]'));
+      expect(query, contains('out center'));
+      expect(query, isNot(contains('around')));
+    });
+  });
+
+  group('resposta inteira — o que pode ir para o arquivo', () {
+    test('a resposta real está inteira', () {
+      expect(overpassComplete(_real), isTrue);
+    });
+
+    test('lista vazia também está inteira', () {
+      expect(overpassComplete('{"elements":[]}'), isTrue);
+    });
+
+    // A Overpass não muda o HTTP quando estoura o tempo: manda 200 com o que
+    // juntou até ali. Guardada, essa lista faltaria postos por uma semana.
+    test('timeout do servidor não está inteira, mesmo com elementos', () {
+      const body = '''
+      {"elements":[{"type":"node","id":2,"lat":-3.7,"lon":-38.5}],
+       "remark":"runtime error: Query timed out in \\"query\\" at line 1 after 26 seconds."}
+      ''';
+
+      expect(overpassComplete(body), isFalse);
+    });
+
+    test('remark que não é erro não invalida', () {
+      expect(
+        overpassComplete('{"elements":[],"remark":"aviso qualquer"}'),
+        isTrue,
+      );
+    });
+
+    test('HTML de 502 e JSON sem elements não estão inteiros', () {
+      expect(overpassComplete('<html>502 Bad Gateway</html>'), isFalse);
+      expect(overpassComplete('{"version":0.6}'), isFalse);
+      expect(overpassComplete(''), isFalse);
+    });
+  });
+
   group('distância', () {
     test('confere com um valor conhecido', () {
       // Um grau de latitude no equador ≈ 111,2 km.

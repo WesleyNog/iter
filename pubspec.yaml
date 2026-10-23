@@ -61,9 +61,18 @@ dependencies:
   crypto: ^3.0.7
   firebase_app_check: ^0.4.7
   google_mobile_ads: ^9.1.0
-  # Só para abrir a página do iter na Play Store quando chega o aviso de
-  # atualização. É o pacote oficial do Flutter para sair do app por um link.
+  # Para sair do app por um link: a página do iter na Play Store quando chega o
+  # aviso de atualização, e o "Como chegar" do mapa de postos. É o pacote
+  # oficial do Flutter para isso.
   url_launcher: ^6.3.3
+  # O mapa de postos. Dart puro, sem SDK nativo nem chave: os tiles vêm do
+  # OpenStreetMap, a mesma fonte dos postos. Ver docs/specs/mapa-de-postos.md.
+  flutter_map: ^8.3.2
+  # O `LatLng` que o flutter_map recebe.
+  latlong2: ^0.10.1
+  # Já estava no build como dependência de flutter_cache_manager e share_plus;
+  # declarada porque o arquivo dos postos da região mora na pasta de cache.
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

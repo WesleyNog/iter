@@ -25,6 +25,10 @@ const overpassUserAgent = 'iter-app/1.0 (Flutter; controle de rotas de entrega)'
 /// Um posto e a que distância ele está de quem perguntou.
 typedef NearbyStation = ({FuelStation station, double meters});
 
+/// Um retângulo de coordenadas, com os lados na ordem em que a Overpass os
+/// pede: sul, oeste, norte, leste.
+typedef BBox = ({double south, double west, double north, double east});
+
 /// Monta a consulta.
 ///
 /// Duas coisas aqui não são estilo, são requisito:
@@ -38,6 +42,35 @@ String overpassQuery(double lat, double lng, int radius) {
   return '[out:json][timeout:25];'
       'nwr["amenity"="fuel"](around:$radius,$lat,$lng);'
       'out center tags;';
+}
+
+/// A consulta de todos os postos dentro de [box] — o arquivo da região que o
+/// mapa guarda no aparelho.
+///
+/// `nwr` e `out center` pelos mesmos motivos de [overpassQuery].
+String overpassBoxQuery(BBox box) {
+  return '[out:json][timeout:25];'
+      'nwr["amenity"="fuel"]'
+      '(${box.south},${box.west},${box.north},${box.east});'
+      'out center tags;';
+}
+
+/// Se a resposta chegou **inteira**.
+///
+/// Consulta que estoura o `timeout` do servidor volta com HTTP 200, os
+/// elementos que deu tempo de juntar e um `remark` "runtime error: …". Na tela
+/// de agora isso é uma lista mais curta; gravado no arquivo da região, seria
+/// uma semana de mapa faltando postos sem aviso nenhum.
+bool overpassComplete(String body) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map || decoded['elements'] is! List) return false;
+
+    final remark = decoded['remark'];
+    return remark is! String || !remark.startsWith('runtime error');
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Distância em metros entre duas coordenadas (haversine).
@@ -148,6 +181,11 @@ String? _readText(Object? raw) {
 double? _readCoord(Object? raw) => (raw as num?)?.toDouble();
 
 class OverpassService {
+  /// Serviço de terceiro sob carga: o cadastro não pode ficar pendurado nele.
+  /// Estourou, a tela cai no texto livre. O mapa passa mais tempo — ver
+  /// `overpassMapTimeout`.
+  static const _defaultTimeout = Duration(seconds: 20);
+
   /// Postos num raio de [radius] metros, do mais próximo ao mais distante.
   ///
   /// `null` quando não deu para saber — a tela usa isso para oferecer "tentar
@@ -156,17 +194,43 @@ class OverpassService {
     double lat,
     double lng, {
     int radius = 3000,
+    Duration timeout = _defaultTimeout,
   }) async {
+    final body = await _post(overpassQuery(lat, lng, radius), timeout);
+    if (body == null) return null;
+
+    return parseStations(body, lat: lat, lng: lng);
+  }
+
+  /// Todos os postos de [box], **como a Overpass os mandou**, para guardar no
+  /// aparelho e ler depois com [parseStations].
+  ///
+  /// `null` quando não deu para saber **ou quando a resposta veio cortada**
+  /// ([overpassComplete]): o que voltar daqui vale por uma semana.
+  static Future<String?> regionBody(
+    BBox box, {
+    Duration timeout = _defaultTimeout,
+  }) async {
+    final body = await _post(overpassBoxQuery(box), timeout);
+    if (body == null) return null;
+
+    if (!overpassComplete(body)) {
+      debugPrint('Overpass: resposta da região incompleta');
+      return null;
+    }
+    return body;
+  }
+
+  /// O corpo da resposta, ou `null` em qualquer falha.
+  static Future<String?> _post(String query, Duration timeout) async {
     try {
       final response = await http
           .post(
             Uri.parse(_endpoint),
             headers: const {'User-Agent': overpassUserAgent},
-            body: overpassQuery(lat, lng, radius),
+            body: query,
           )
-          // Serviço de terceiro sob carga: o cadastro não pode ficar pendurado
-          // nele. Estourou, a tela cai no texto livre.
-          .timeout(const Duration(seconds: 20));
+          .timeout(timeout);
 
       if (response.statusCode != 200) {
         debugPrint('Overpass: HTTP ${response.statusCode}');
@@ -175,11 +239,7 @@ class OverpassService {
 
       // `bodyBytes` como UTF-8: nome de posto tem acento, e `response.body`
       // assume latin-1 quando o servidor não manda charset.
-      return parseStations(
-        utf8.decode(response.bodyBytes),
-        lat: lat,
-        lng: lng,
-      );
+      return utf8.decode(response.bodyBytes);
     } catch (e) {
       debugPrint('Overpass: falha ao consultar: $e');
       return null;

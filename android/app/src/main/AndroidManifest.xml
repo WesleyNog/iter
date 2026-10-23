@@ -100,5 +100,11 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>
         </intent>
+        <!-- "Como chegar" no mapa de postos (services/directions.dart): geo:
+             abre o seletor com os apps de navegacao instalados, Waze incluido. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="geo"/>
+        </intent>
     </queries>
 </manifest>

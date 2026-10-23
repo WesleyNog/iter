@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:iter/Utils/friendShare.dart';
 import 'package:iter/Utils/pushTarget.dart';
 import 'package:iter/Utils/profileStats.dart';
+import 'package:iter/Utils/stationFlag.dart';
 import 'package:iter/controller/friendController.dart';
 import 'package:iter/controller/profileController.dart';
 import 'package:iter/controller/routeController.dart';
@@ -18,6 +19,7 @@ import 'package:iter/screens/addMaintenance.dart';
 import 'package:iter/screens/addSupply.dart';
 import 'package:iter/screens/deleteAccount.dart';
 import 'package:iter/screens/listIterScreen.dart';
+import 'package:iter/screens/stationsMapScreen.dart';
 import 'package:iter/screens/summaryScreen.dart';
 import 'package:iter/screens/vehiclesScreen.dart';
 import 'package:iter/services/appStore.dart';
@@ -367,6 +369,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// "Postos perto de você". `push` normal, pelo mesmo motivo de
+  /// [_openVehicles].
+  void _openStationsMap() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const StationsMapScreen()),
+    );
+  }
+
   void _openDeleteAccount() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -495,6 +505,22 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               actions: [
+                // O mesmo vidro do botão do carro, e o mesmo desenho do posto
+                // sem bandeira no mapa: o botão já mostra o que a tela abre.
+                GlassTileButton(
+                  key: const Key('home-stations-map'),
+                  tooltip: 'Postos perto de você',
+                  onTap: _openStationsMap,
+                  // 26 e não os 36 do carro: a bomba ocupa a imagem inteira,
+                  // e o render do carro tem margem própria.
+                  child: Image.asset(
+                    StationFlag.semBandeira.asset,
+                    width: 26,
+                    height: 26,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 VehicleAvatar(
                   uid: widget.user.uid,
                   activeVehicleId: snapshot.data?.activeVehicleId,

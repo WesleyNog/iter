@@ -314,6 +314,49 @@ price registered on Wednesday would erase Tuesday's. Offline, that transaction
 fails and the report is lost; the fuel-up is saved anyway. See
 `docs/specs/postos-da-regiao.md`.
 
+## Mapa de postos: here the GPS is the right centre
+
+`StationsMapScreen` ("Postos perto de você", the pump icon left of the car in
+the AppBar) shows the driver's position and every station within 10 km. It is
+the opposite of `StationsScreen`: there the GPS is the wrong centre, because
+the fuel-up is registered later, at home; here the question is "where is a
+station around me", asked in the street. See `docs/specs/mapa-de-postos.md`.
+
+It is `flutter_map` with OSM tiles, not Google Maps. The markers come from OSM,
+and Google's base map would draw its own stations, without prices, next to
+ours. `flutter_map` is pure Dart, so the iOS build gains no SDK, and there is
+no API key tied to a SHA-1 for Play's re-signing to break. The OSM tile policy
+demands three things, all wired in `Utils/stationsMap.dart`: a
+`userAgentPackageName` (the library default is blocked), **visible**
+attribution, and a local cache. The attribution is `_Attribution`, drawn by the
+screen: `SimpleAttributionWidget` is a `Row` that never wraps and overflows
+with a large system font, and `RichAttributionWidget` hides the credit behind
+an icon, which the policy forbids. The cache is flutter_map's built-in one,
+capped at 100 MB instead of its 1 GB default. Never prefetch or bulk-download
+tiles.
+
+**A smaller radius does not make Overpass faster.** Measured on 2026-10-22, 3
+km and 10 km both took ~30 s: that is the server's queue. So the stations come
+from a **file**. `StationsCache` queries the whole region once
+(`regionQueried`: the RMF core plus 0.1° on each side, 415 stations, 125 KB),
+keeps it for 7 days in the app's cache directory, and cuts 10 km around the
+current GPS through `parseStations`. The margin is what guarantees that every
+circle centred in the core fits in the file. Outside the core it falls back to
+an `around` query and stores nothing.
+
+Only a body that `overpassComplete` accepts is stored. On a server timeout
+Overpass still answers HTTP 200, with the elements it gathered so far and a
+"runtime error" `remark`; stored, that would hide stations for a week. A stale
+file is used only when the refresh fails, and the screen prints its date. The
+list screen's `stationsNear` keeps its 20 s timeout and does not check
+`overpassComplete` — both are recorded as debt in the spec.
+
+The map draws before Overpass answers. Stations are dots below zoom 14 and
+logos from 14 up: two prebuilt marker lists that `_ZoomedMarkers` picks
+between, because it rebuilds on every frame of a drag. "Como chegar" tries
+`geo:` first (the Android chooser, Waze included) and then the Google Maps URL
+(`services/directions.dart`); `geo` is declared in the manifest's `<queries>`.
+
 ## Sem Rota: money and kilometres, but not a route
 
 Sometimes Mercado Livre or Amazon offer a route, the driver accepts, drives to
@@ -898,6 +941,21 @@ done
 
 A related symptom of the same corruption is
 `unable to rename temporary '…/round_robin.o.tmp'` while building gRPC-Core.
+
+### Xcode 27
+
+Two changes arrived with Xcode 27.1, and neither is a project bug:
+
+- **Pods below iOS 15.0 are an error**, no longer a warning ("Target
+  Integrity: … deployment target … is set to 12.0"). Several podspecs still
+  declare 9.0–13.0, so the `post_install` in `ios/Podfile` raises every pod
+  below 15.0 to 15.0 and leaves those above alone. The app itself already
+  targets 15.0.
+- **There is no `Simulator.app`**: it became `Contents/Applications/DeviceHub.app`.
+  Flutter 3.41 looks only at the old path, so `flutter emulators` lists nothing
+  and VS Code offers no "Start iOS Simulator". `flutter devices` only shows a
+  simulator that is already booted: boot one with `xcrun simctl boot <UDID>`
+  (`xcrun simctl list devices` for the ids) or from DeviceHub, then run.
 
 ## Android release signing
 

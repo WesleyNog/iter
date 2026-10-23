@@ -1,0 +1,344 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iter/model/stationPrices.dart';
+import 'package:iter/model/supply.dart';
+import 'package:iter/screens/stationsMapScreen.dart';
+import 'package:iter/services/location.dart';
+import 'package:iter/services/overpass.dart';
+import 'package:iter/services/stationsCache.dart';
+import 'package:iter/widget/stationCard.dart';
+
+// O motorista no Centro; os postos com coordenadas de verdade, longe o
+// bastante do ponto azul para o toque cair no posto e não nele.
+const LocationResult _centro = (lat: -3.7319, lng: -38.5267, failure: null);
+
+LocationResult _semGps(LocationFailure failure) =>
+    (lat: null, lng: null, failure: failure);
+
+const _aldeota = FuelStation(
+  id: 'way-2',
+  name: 'Posto Aldeota',
+  brand: 'BR',
+  suburb: 'Aldeota',
+  lat: -3.7400,
+  lng: -38.5000,
+);
+
+const _benfica = FuelStation(
+  id: 'node-3',
+  name: 'Posto Benfica',
+  brand: 'Shell',
+  lat: -3.7450,
+  lng: -38.5400,
+);
+
+final List<NearbyStation> _postos = [
+  (station: _benfica, meters: 2000),
+  (station: _aldeota, meters: 3100),
+];
+
+MapStations _ok(List<NearbyStation> stations) =>
+    (stations: stations, staleFrom: null);
+
+/// O que a tela pediu aos carregadores falsos.
+class _Chamadas {
+  var locate = 0;
+  var around = 0;
+  var settings = 0;
+  final prices = <List<String>>[];
+  final directions = <(FuelStation, String)>[];
+}
+
+Future<_Chamadas> _open(
+  WidgetTester tester, {
+  Future<LocationResult> Function()? locate,
+  Future<MapStations> Function()? around,
+  Future<Map<String, StationPrices>?> Function()? prices,
+}) async {
+  tester.view.physicalSize = const Size(600, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final calls = _Chamadas();
+
+  await tester.pumpWidget(
+    MaterialApp(
+      home: StationsMapScreen(
+        showTiles: false,
+        locate: () {
+          calls.locate++;
+          return (locate ?? () async => _centro)();
+        },
+        stationsAround: (lat, lng) {
+          calls.around++;
+          return (around ?? () async => _ok(_postos))();
+        },
+        pricesLoader: (ids) {
+          calls.prices.add(ids);
+          return (prices ?? () async => const {})();
+        },
+        openDirections: (station, label) async {
+          calls.directions.add((station, label));
+          return true;
+        },
+        onOpenSettings: () => calls.settings++,
+      ),
+    ),
+  );
+  // `pump` e não `pumpAndSettle`: com a busca pendente o indicador gira para
+  // sempre e a tela nunca "assenta".
+  await tester.pump();
+  await tester.pump();
+  return calls;
+}
+
+Finder get _contributors => find.textContaining('OpenStreetMap contributors');
+
+void main() {
+  group('localização', () {
+    testWidgets('procurando: indicador, ainda sem mapa', (tester) async {
+      final gps = Completer<LocationResult>();
+      await _open(tester, locate: () => gps.future);
+
+      expect(find.byKey(const Key('map-locating')), findsOneWidget);
+      expect(find.byType(FlutterMap), findsNothing);
+
+      gps.complete(_centro);
+      await tester.pump();
+      expect(find.byType(FlutterMap), findsOneWidget);
+    });
+
+    testWidgets('negada: a frase, sem mapa e sem atalho de ajustes', (
+      tester,
+    ) async {
+      await _open(tester, locate: () async => _semGps(LocationFailure.denied));
+
+      expect(
+        find.text(locationFailureMessage(LocationFailure.denied)),
+        findsOneWidget,
+      );
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(find.byKey(const Key('map-settings')), findsNothing);
+    });
+
+    testWidgets('bloqueada para sempre: oferece os ajustes', (tester) async {
+      final calls = await _open(
+        tester,
+        locate: () async => _semGps(LocationFailure.deniedForever),
+      );
+
+      await tester.tap(find.byKey(const Key('map-settings')));
+      expect(calls.settings, 1);
+    });
+
+    testWidgets('tentar de novo pergunta ao GPS outra vez', (tester) async {
+      var vez = 0;
+      final calls = await _open(
+        tester,
+        locate: () async =>
+            vez++ == 0 ? _semGps(LocationFailure.failed) : _centro,
+      );
+
+      await tester.tap(find.byKey(const Key('map-location-retry')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(calls.locate, 2);
+      expect(find.byType(FlutterMap), findsOneWidget);
+    });
+  });
+
+  group('postos', () {
+    // O motivo de o mapa existir sem esperar: a Overpass levou ~30 s nas
+    // medições, e os tiles vêm de outro servidor.
+    testWidgets('o mapa aparece antes dos postos chegarem', (tester) async {
+      final busca = Completer<MapStations>();
+      await _open(tester, around: () => busca.future);
+
+      expect(find.byType(FlutterMap), findsOneWidget);
+      expect(find.byKey(const Key('map-me')), findsOneWidget);
+      expect(find.byKey(const Key('map-searching')), findsOneWidget);
+      expect(_contributors, findsOneWidget);
+
+      busca.complete(_ok(_postos));
+      await tester.pump();
+
+      expect(find.byKey(const Key('map-searching')), findsNothing);
+      expect(find.byKey(const Key('map-station-way-2')), findsOneWidget);
+      expect(find.byKey(const Key('map-station-node-3')), findsOneWidget);
+    });
+
+    testWidgets('falhou sem arquivo: diz que falhou e tenta de novo', (
+      tester,
+    ) async {
+      final calls = await _open(
+        tester,
+        around: () async => (stations: null, staleFrom: null),
+      );
+
+      expect(find.text('Não foi possível buscar os postos'), findsOneWidget);
+      expect(_contributors, findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('map-retry')));
+      await tester.pump();
+      expect(calls.around, 2);
+    });
+
+    testWidgets('lista vencida: os postos e a data dela', (tester) async {
+      await _open(
+        tester,
+        around: () async =>
+            (stations: _postos, staleFrom: DateTime(2026, 10, 12)),
+      );
+
+      expect(
+        find.text('Lista de 12/10 · não foi possível atualizar'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('map-station-way-2')), findsOneWidget);
+      expect(find.byKey(const Key('map-retry')), findsOneWidget);
+    });
+
+    // "Nenhum posto" é resposta, não falha: dizer "não foi possível" mandaria
+    // tentar de novo algo que não vai mudar.
+    testWidgets('nenhum posto: outra frase, sem tentar de novo', (
+      tester,
+    ) async {
+      await _open(tester, around: () async => _ok(const []));
+
+      expect(find.text('Nenhum posto num raio de 10 km'), findsOneWidget);
+      expect(find.text('Não foi possível buscar os postos'), findsNothing);
+      expect(find.byKey(const Key('map-retry')), findsNothing);
+    });
+
+    testWidgets('com postos e lista atual, nenhuma faixa', (tester) async {
+      await _open(tester);
+
+      expect(find.byKey(const Key('map-searching')), findsNothing);
+      expect(find.byKey(const Key('map-error')), findsNothing);
+      expect(find.byKey(const Key('map-stale')), findsNothing);
+      expect(find.byKey(const Key('map-empty')), findsNothing);
+    });
+
+    // Enquadrando os 10 km o zoom fica perto de 11: logos ali se sobrepõem.
+    testWidgets('ao abrir, os postos são pontos e não logos', (tester) async {
+      await _open(tester);
+
+      expect(find.byType(StationLogo), findsNothing);
+    });
+
+    testWidgets('os preços são pedidos uma vez, para todos', (tester) async {
+      final calls = await _open(tester);
+
+      expect(calls.prices, [
+        ['node-3', 'way-2'],
+      ]);
+    });
+
+    // O `SimpleAttributionWidget` do flutter_map é um Row que não quebra
+    // linha. Testa-se a causa, não a aparência: com fonte enorme num celular
+    // estreito, o crédito quebra a linha em vez de estourar.
+    testWidgets('a atribuição quebra a linha com fonte grande', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await _open(tester);
+      tester.view.physicalSize = const Size(360, 800);
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('map-attribution')), findsOneWidget);
+    });
+
+    // Visto no simulador em 2026-10-22: o mapa vai até a borda de baixo, e o
+    // crédito ficava embaixo da barra de início, cortado pelo canto
+    // arredondado do iPhone ("© OpenStreetMap contribu").
+    testWidgets('o crédito fica acima da barra de início', (tester) async {
+      tester.view.padding = const FakeViewPadding(bottom: 34);
+
+      await _open(tester);
+
+      final bottom = tester
+          .getBottomRight(find.byKey(const Key('map-attribution')))
+          .dy;
+      expect(bottom, lessThanOrEqualTo(1000 - 34));
+    });
+
+    testWidgets('recentrar não pergunta ao GPS nem refaz a busca', (
+      tester,
+    ) async {
+      final calls = await _open(tester);
+
+      await tester.tap(find.byKey(const Key('map-recenter')));
+      await tester.pump();
+
+      expect(calls.locate, 1);
+      expect(calls.around, 1);
+    });
+  });
+
+  group('posto tocado', () {
+    Future<_Chamadas> abrirAldeota(
+      WidgetTester tester, {
+      Future<Map<String, StationPrices>?> Function()? prices,
+    }) async {
+      final calls = await _open(tester, prices: prices);
+      await tester.tap(find.byKey(const Key('map-station-way-2')));
+      await tester.pump();
+      return calls;
+    }
+
+    testWidgets('mostra o card daquele posto, com o preço dele', (
+      tester,
+    ) async {
+      await abrirAldeota(
+        tester,
+        prices: () async => {
+          'way-2': StationPrices.fromMap({
+            'prices': {'gasolina': 6.14},
+          }),
+        },
+      );
+
+      expect(find.byKey(const Key('map-selected')), findsOneWidget);
+      expect(find.text('Posto Aldeota'), findsOneWidget);
+      expect(find.text('Aldeota'), findsOneWidget);
+      expect(find.text('R\$ 6,14'), findsOneWidget);
+      // A atribuição continua visível com o card aberto.
+      expect(_contributors, findsOneWidget);
+    });
+
+    testWidgets('preços ainda carregando não mostram —', (tester) async {
+      final resposta = Completer<Map<String, StationPrices>?>();
+      await abrirAldeota(tester, prices: () => resposta.future);
+
+      expect(find.text('—'), findsNothing);
+      expect(find.byKey(const Key('station-price-loading')), findsWidgets);
+    });
+
+    testWidgets('Como chegar leva o posto tocado e o título do card', (
+      tester,
+    ) async {
+      final calls = await abrirAldeota(tester);
+
+      await tester.tap(find.byKey(const Key('map-directions')));
+      await tester.pump();
+
+      expect(calls.directions, hasLength(1));
+      expect(calls.directions.single.$1.id, 'way-2');
+      expect(calls.directions.single.$2, 'Posto Aldeota');
+    });
+
+    testWidgets('fechar tira o card', (tester) async {
+      await abrirAldeota(tester);
+
+      await tester.tap(find.byKey(const Key('map-selected-close')));
+      await tester.pump();
+
+      expect(find.byKey(const Key('map-selected')), findsNothing);
+    });
+  });
+}
