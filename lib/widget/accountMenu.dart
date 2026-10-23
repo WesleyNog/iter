@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:iter/widget/appMenu.dart';
 
 /// O que o menu da conta, na `AppBar`, oferece.
-enum AccountAction { signOut, delete }
+enum AccountAction { favoriteStations, signOut, delete }
 
-/// O "⋮" da `AppBar` e o menu que ele abre: Sair e Excluir conta.
+/// O "⋮" da `AppBar` e o menu que ele abre: Postos favoritos, Sair e Excluir
+/// conta.
 ///
 /// Menu e não o botão de sair direto: a Play exige que excluir a conta seja
 /// fácil de achar, e ao lado do "Sair" é onde as pessoas procuram. Ver
@@ -41,6 +42,16 @@ class AccountMenu extends StatelessWidget {
             )
           : const Icon(Icons.more_vert),
       itemBuilder: (context) => [
+        // Acima do "Sair": a navegação primeiro, as ações de sessão depois. Ver
+        // `docs/specs/postos-favoritos.md`.
+        appMenuItem(
+          key: const ValueKey('menu-conta-favoriteStations'),
+          value: AccountAction.favoriteStations,
+          icon: Icons.star_rounded,
+          label: 'Postos favoritos',
+          ink: neutral.ink,
+          tile: neutral.tile,
+        ),
         appMenuItem(
           key: const ValueKey('menu-conta-signOut'),
           value: AccountAction.signOut,

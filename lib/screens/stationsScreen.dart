@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/favoriteStations.dart';
 import 'package:iter/Utils/stationFilter.dart';
+import 'package:iter/controller/favoriteStationController.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/services/geocoding.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
+import 'package:iter/widget/favoriteStar.dart';
 import 'package:iter/widget/placeSearch.dart';
 import 'package:iter/widget/stationCard.dart';
 
@@ -25,9 +30,9 @@ typedef StationsSnapshot = ({
 
 /// O que "Postos da região" devolve ao formulário.
 ///
-/// [nearMe] diz se a lista estava em volta do GPS. Em "Outra localização" a
-/// posição do aparelho é a casa de quem registra, não o lugar do
-/// abastecimento, e o formulário deixa `Supply.lat/lng` nulos.
+/// [nearMe] diz se a lista estava em volta do GPS. Em "Outra localização" e em
+/// "Favoritos" a posição do aparelho pode ser a casa de quem registra, não o
+/// lugar do abastecimento, e o formulário deixa `Supply.lat/lng` nulos.
 class StationChoice {
   const StationChoice.picked(FuelStation this.station, {required this.nearMe})
     : typedName = null;
@@ -44,12 +49,25 @@ class StationChoice {
   final bool nearMe;
 }
 
+/// De onde vem a lista da tela.
+enum _Source {
+  /// Em volta do GPS — "Minha localização".
+  gps,
+
+  /// Em volta de um lugar buscado — "Outra localização".
+  place,
+
+  /// Os postos favoritos, sem centro nenhum: aparecem sem GPS e sem Overpass.
+  favorites,
+}
+
 /// "Postos da região": a lista de postos com logo, bairro, distância e preços.
 ///
 /// Existe por causa de quem registra **depois**: em casa, a lista em volta do
 /// GPS é a lista em volta de casa, e o posto do abastecimento não estava
-/// nela. "Outra localização" recentra a busca num bairro ou endereço. Ver
-/// `docs/specs/postos-da-regiao.md`.
+/// nela. "Outra localização" recentra a busca num bairro ou endereço, e
+/// "Favoritos" mostra os postos de sempre sem busca nenhuma. Ver
+/// `docs/specs/postos-da-regiao.md` e `docs/specs/postos-favoritos.md`.
 ///
 /// Os carregadores são opcionais pelo mesmo motivo de `AddSupply`: em produção
 /// ficam `null` e a tela usa os serviços de verdade; no teste, ela inteira roda
@@ -57,6 +75,7 @@ class StationChoice {
 class StationsScreen extends StatefulWidget {
   const StationsScreen({
     super.key,
+    required this.uid,
     required this.nearby,
     required this.locate,
     this.current,
@@ -64,7 +83,13 @@ class StationsScreen extends StatefulWidget {
     this.pricesLoader,
     this.placeSearch,
     this.onOpenSettings,
+    this.favorites,
+    this.addFavorite,
+    this.removeFavorite,
   });
+
+  /// De quem são os favoritos.
+  final String uid;
 
   /// A busca em volta do GPS **já iniciada** pelo formulário: começa quando
   /// ele abre, e ao chegar aqui a lista costuma estar pronta.
@@ -83,6 +108,12 @@ class StationsScreen extends StatefulWidget {
   final PlaceSearcher? placeSearch;
   final VoidCallback? onOpenSettings;
 
+  /// Uma função, e não o stream pronto: "Tentar de novo" depois de uma falha
+  /// precisa de um listener novo. `null` = `FavoriteStationController`.
+  final Stream<List<FuelStation>> Function()? favorites;
+  final Future<void> Function(FuelStation station)? addFavorite;
+  final Future<void> Function(String stationId)? removeFavorite;
+
   @override
   State<StationsScreen> createState() => _StationsScreenState();
 }
@@ -91,8 +122,9 @@ class _StationsScreenState extends State<StationsScreen> {
   final _filter = TextEditingController();
   final _typed = TextEditingController();
 
-  /// `null` = "Minha localização". Um lugar = "Outra localização", centrada
-  /// nele.
+  _Source _source = _Source.gps;
+
+  /// O lugar de "Outra localização", quando é ela a fonte da lista.
   Place? _place;
 
   /// O último resultado do GPS. Guardado para voltar a "Minha localização"
@@ -106,6 +138,11 @@ class _StationsScreenState extends State<StationsScreen> {
   Map<String, StationPrices>? _prices;
   PricesState _pricesState = PricesState.loading;
 
+  /// Os ids cujos preços já foram pedidos para a lista da vez — em
+  /// "Favoritos", cada evento do listener só pede de novo se trouxer um posto
+  /// que ainda não tem.
+  Set<String> _pricedIds = const {};
+
   bool _typing = false;
 
   /// Cada busca ganha um número. Resposta de uma busca que não é mais a da
@@ -113,11 +150,23 @@ class _StationsScreenState extends State<StationsScreen> {
   /// poderia chegar por cima da lista da Maraponga.
   int _generation = 0;
 
+  /// Os favoritos, do listener. `null` enquanto ele não respondeu — e então as
+  /// estrelas ficam desativadas: "ainda não sei" não pode parecer "não é".
+  List<FuelStation>? _favorites;
+  bool _favoritesFailed = false;
+  StreamSubscription<List<FuelStation>>? _favoritesSub;
+
+  /// Desmarcados nesta visita a "Favoritos". Continuam na lista, com a
+  /// estrela apagada, até ele sair do modo: outro toque desfaz o engano, sem
+  /// diálogo de confirmação.
+  final _lingering = <String, FuelStation>{};
+
   @override
   void initState() {
     super.initState();
     _typed.text = widget.current?.typedName ?? '';
     _typing = widget.current?.typedName != null;
+    _listenFavorites();
     // Sempre abre em "Minha localização": o caso comum é a bomba, e a busca
     // do GPS já veio pronta do formulário.
     _showGps(widget.nearby);
@@ -125,18 +174,25 @@ class _StationsScreenState extends State<StationsScreen> {
 
   @override
   void dispose() {
+    _favoritesSub?.cancel();
     _filter.dispose();
     _typed.dispose();
     super.dispose();
   }
 
-  bool get _nearMe => _place == null;
+  bool get _nearMe => _source == _Source.gps;
+
+  Set<String>? get _favoriteIds {
+    final favorites = _favorites;
+    return favorites == null ? null : {for (final s in favorites) s.id};
+  }
 
   // ----------------------------------------------------------- Carregar
 
   /// Põe a tela em "carregando" para [place] e devolve o número da busca.
   int _begin(Place? place) {
     setState(() {
+      _source = place == null ? _Source.gps : _Source.place;
       _place = place;
       _loading = true;
       _locationFailure = null;
@@ -177,16 +233,69 @@ class _StationsScreenState extends State<StationsScreen> {
       _locationFailure = failure;
       _prices = null;
       _pricesState = PricesState.loading;
+      _pricedIds = const {};
     });
 
     if (stations != null && stations.isNotEmpty) {
-      _loadPrices(generation, stations);
+      _loadPrices(generation, [for (final s in stations) s.station.id]);
     }
   }
 
-  Future<void> _loadPrices(int generation, List<NearbyStation> stations) async {
+  /// Abre o listener dos favoritos — no início, e de novo no "Tentar de novo"
+  /// depois de uma falha.
+  void _listenFavorites() {
+    _favoritesSub?.cancel();
+    _favoritesFailed = false;
+
+    final watch =
+        widget.favorites ?? () => FavoriteStationController.watch(widget.uid);
+    _favoritesSub = watch().listen(
+      (stations) {
+        setState(() {
+          _favorites = stations;
+          _favoritesFailed = false;
+        });
+        if (_source == _Source.favorites) _loadFavoritePrices();
+      },
+      onError: (Object e) {
+        debugPrint('Favoritos: não foi possível ler: $e');
+        if (mounted) setState(() => _favoritesFailed = true);
+      },
+    );
+  }
+
+  void _showFavorites() {
+    ++_generation;
+    setState(() {
+      _source = _Source.favorites;
+      _place = null;
+      _loading = false;
+      _locationFailure = null;
+      _lingering.clear();
+      _prices = null;
+      _pricesState = PricesState.loading;
+      _pricedIds = const {};
+    });
+    _loadFavoritePrices();
+  }
+
+  /// Os preços dos favoritos — uma leitura para a lista inteira, como nos
+  /// outros modos, e de novo só quando chega um favorito que não tinha.
+  void _loadFavoritePrices() {
+    final ids = {
+      for (final s in _favorites ?? const <FuelStation>[]) s.id,
+      ..._lingering.keys,
+    };
+    if (ids.isEmpty || _pricedIds.containsAll(ids)) return;
+
+    _loadPrices(_generation, ids.toList());
+  }
+
+  Future<void> _loadPrices(int generation, List<String> ids) async {
+    _pricedIds = ids.toSet();
+
     final load = widget.pricesLoader ?? StationController.pricesFor;
-    final prices = await load([for (final s in stations) s.station.id]);
+    final prices = await load(ids);
     if (!mounted || generation != _generation) return;
 
     setState(() {
@@ -223,11 +332,13 @@ class _StationsScreenState extends State<StationsScreen> {
   }
 
   void _retry() {
-    final place = _place;
-    if (place == null) {
-      _showGps(widget.locate());
-    } else {
-      _showAround(place);
+    switch (_source) {
+      case _Source.gps:
+        _showGps(widget.locate());
+      case _Source.place:
+        _showAround(_place!);
+      case _Source.favorites:
+        setState(_listenFavorites);
     }
   }
 
@@ -240,6 +351,24 @@ class _StationsScreenState extends State<StationsScreen> {
     if (name.isEmpty) return;
 
     Navigator.of(context).pop(StationChoice.typed(name, nearMe: _nearMe));
+  }
+
+  /// Marca ou desmarca. A estrela muda na hora pelo próprio listener, que
+  /// recebe a escrita local antes do servidor; se o servidor recusar, o
+  /// listener a desfaz sozinho, e aqui só se avisa.
+  Future<void> _toggleFavorite(FuelStation station, {required bool on}) async {
+    if (!on && _source == _Source.favorites) {
+      setState(() => _lingering[station.id] = station);
+    }
+
+    final add =
+        widget.addFavorite ??
+        (s) => FavoriteStationController.add(widget.uid, s);
+    final remove =
+        widget.removeFavorite ??
+        (id) => FavoriteStationController.remove(widget.uid, id);
+
+    await saveFavorite(context, () => on ? add(station) : remove(station.id));
   }
 
   // ----------------------------------------------------------------- UI
@@ -255,7 +384,7 @@ class _StationsScreenState extends State<StationsScreen> {
           const SizedBox(height: 12),
           _locationButtons(),
           const SizedBox(height: 16),
-          ..._body(),
+          ...(_source == _Source.favorites ? _favoritesBody() : _body()),
           const SizedBox(height: 12),
           _otherTile(),
         ],
@@ -287,28 +416,42 @@ class _StationsScreenState extends State<StationsScreen> {
   }
 
   Widget _locationButtons() {
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: _LocationButton(
-            key: const Key('stations-near-me'),
-            label: 'Minha localização',
-            icon: Icons.my_location,
-            active: _nearMe,
-            onTap: _tapNearMe,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: _LocationButton(
+                key: const Key('stations-near-me'),
+                label: 'Minha localização',
+                icon: Icons.my_location,
+                active: _source == _Source.gps,
+                onTap: _tapNearMe,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _LocationButton(
+                key: const Key('stations-other'),
+                // O lugar escolhido no próprio botão: é dali que as distâncias
+                // estão sendo medidas.
+                label: _place?.title ?? 'Outra localização',
+                icon: Icons.chevron_right,
+                active: _source == _Source.place,
+                onTap: _tapOtherPlace,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _LocationButton(
-            key: const Key('stations-other'),
-            // O lugar escolhido no próprio botão: é dali que as distâncias
-            // estão sendo medidas.
-            label: _place?.title ?? 'Outra localização',
-            icon: Icons.chevron_right,
-            active: !_nearMe,
-            onTap: _tapOtherPlace,
-          ),
+        const SizedBox(height: 10),
+        // Numa linha própria: três botões numa só dariam ~117 pt a cada um
+        // num iPhone, e "Minha localização" sozinho pede ~120 pt de texto.
+        _LocationButton(
+          key: const Key('stations-favorites'),
+          label: 'Favoritos',
+          icon: Icons.star_rounded,
+          active: _source == _Source.favorites,
+          onTap: _showFavorites,
         ),
       ],
     );
@@ -317,22 +460,10 @@ class _StationsScreenState extends State<StationsScreen> {
   List<Widget> _body() {
     if (_loading) {
       return [
-        Row(
-          key: const Key('stations-loading'),
-          children: [
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              _nearMe
-                  ? 'Procurando postos por perto...'
-                  : 'Procurando postos em ${_place!.title}...',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-            ),
-          ],
+        _loadingRow(
+          _nearMe
+              ? 'Procurando postos por perto...'
+              : 'Procurando postos em ${_place!.title}...',
         ),
       ];
     }
@@ -346,8 +477,8 @@ class _StationsScreenState extends State<StationsScreen> {
           // Só quando abrir os ajustes é de fato o que resolve — oferecer
           // isso a quem tocou em "agora não" é insistência.
           settings: opensSettings(failure),
-          // "Outra localização" não depende do GPS: quem negou a permissão
-          // ainda escolhe da lista pelo bairro.
+          // "Outra localização" e "Favoritos" não dependem do GPS: quem negou
+          // a permissão ainda escolhe da lista.
           hint: 'Você ainda pode buscar os postos em outra localização.',
         ),
       ];
@@ -366,31 +497,15 @@ class _StationsScreenState extends State<StationsScreen> {
     if (stations.isEmpty) {
       // Zona rural existe: "nenhum posto no raio" é resposta, não falha.
       return [
-        Text(
+        _note(
           'Nenhum posto encontrado por aqui.',
           key: const Key('stations-empty'),
-          style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
         ),
       ];
     }
 
     final visible = filterStations(stations, _filter.text);
-    if (visible.isEmpty) {
-      return [
-        Text(
-          'Nenhum posto com "${_filter.text.trim()}" por aqui.',
-          key: const Key('stations-filter-empty'),
-          style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            onPressed: () => setState(_filter.clear),
-            child: const Text('Limpar busca'),
-          ),
-        ),
-      ];
-    }
+    if (visible.isEmpty) return _filterEmpty();
 
     final selectedId = widget.current?.station?.id;
 
@@ -405,9 +520,129 @@ class _StationsScreenState extends State<StationsScreen> {
             selected: visible[i].station.id == selectedId,
             pricesState: _pricesState,
             prices: _prices?[visible[i].station.id],
+            trailing: _star(visible[i].station),
             onTap: () => _pick(visible[i].station),
           ),
         ),
+    ];
+  }
+
+  /// "Favoritos": a lista do listener, sem GPS e sem Overpass.
+  ///
+  /// Carregando, falha e vazio têm frases diferentes — a regra do
+  /// `getWeather`: dizer "nenhum favorito" antes de saber seria mentir.
+  List<Widget> _favoritesBody() {
+    if (_favoritesFailed) {
+      return [
+        _problem(
+          'Não foi possível carregar os favoritos.',
+          icon: Icons.cloud_off_outlined,
+        ),
+      ];
+    }
+
+    final favorites = _favorites;
+    if (favorites == null) return [_loadingRow('Carregando favoritos...')];
+
+    final ids = {for (final s in favorites) s.id};
+    final all = [
+      ...favorites,
+      for (final s in _lingering.values)
+        if (!ids.contains(s.id)) s,
+    ];
+
+    if (all.isEmpty) {
+      return [
+        _note(
+          'Você ainda não tem postos favoritos. Toque na estrela de um posto '
+          'para ele aparecer aqui.',
+          key: const Key('stations-favorites-empty'),
+        ),
+      ];
+    }
+
+    // Com GPS, o mais perto primeiro: na bomba, o favorito onde ele está.
+    // Sem, pelo título — em casa a distância não diz nada.
+    final entries = orderFavorites(
+      all,
+      lat: _gps?.lat,
+      lng: _gps?.lng,
+      titleOf: stationTitle,
+    );
+    final visible = filterByStation(entries, _filter.text, (e) => e.station);
+    if (visible.isEmpty) return _filterEmpty();
+
+    final selectedId = widget.current?.station?.id;
+
+    return [
+      for (var i = 0; i < visible.length; i++)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: StationCard(
+            key: Key('station-favorite-$i'),
+            station: visible[i].station,
+            meters: visible[i].meters,
+            selected: visible[i].station.id == selectedId,
+            pricesState: _pricesState,
+            prices: _prices?[visible[i].station.id],
+            trailing: _star(visible[i].station),
+            onTap: () => _pick(visible[i].station),
+          ),
+        ),
+    ];
+  }
+
+  /// A estrela de um card. Tocar nela **só** favorita: o toque não chega ao
+  /// card, que é o gesto de escolher o posto.
+  Widget _star(FuelStation station) {
+    final ids = _favoriteIds;
+    final favorite = ids?.contains(station.id) ?? false;
+
+    return FavoriteStar(
+      key: Key('station-star-${station.id}'),
+      favorite: favorite,
+      onPressed: ids == null
+          ? null
+          : () => _toggleFavorite(station, on: !favorite),
+    );
+  }
+
+  Widget _loadingRow(String text) {
+    return Row(
+      key: const Key('stations-loading'),
+      children: [
+        const SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        const SizedBox(width: 10),
+        Text(text, style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+      ],
+    );
+  }
+
+  Widget _note(String text, {required Key key}) {
+    return Text(
+      text,
+      key: key,
+      style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+    );
+  }
+
+  List<Widget> _filterEmpty() {
+    return [
+      _note(
+        'Nenhum posto com "${_filter.text.trim()}" por aqui.',
+        key: const Key('stations-filter-empty'),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          onPressed: () => setState(_filter.clear),
+          child: const Text('Limpar busca'),
+        ),
+      ),
     ];
   }
 
@@ -517,7 +752,8 @@ class _StationsScreenState extends State<StationsScreen> {
   }
 }
 
-/// "Minha localização" / "Outra localização": o ativo fica destacado.
+/// "Minha localização" / "Outra localização" / "Favoritos": o ativo fica
+/// destacado.
 class _LocationButton extends StatelessWidget {
   const _LocationButton({
     super.key,

@@ -592,6 +592,7 @@ class _AddSupplyState extends State<AddSupply> {
     return Navigator.of(context).push<StationChoice>(
       MaterialPageRoute(
         builder: (_) => StationsScreen(
+          uid: widget.uid,
           nearby: _nearby,
           locate: _locate,
           current: current,

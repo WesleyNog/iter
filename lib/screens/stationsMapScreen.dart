@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:iter/Utils/stationFlag.dart';
 import 'package:iter/Utils/stationsMap.dart';
+import 'package:iter/controller/favoriteStationController.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
@@ -9,6 +12,7 @@ import 'package:iter/services/directions.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
 import 'package:iter/services/stationsCache.dart';
+import 'package:iter/widget/favoriteStar.dart';
 import 'package:iter/widget/glassSurface.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/stationCard.dart';
@@ -27,13 +31,20 @@ import 'package:latlong2/latlong.dart';
 class StationsMapScreen extends StatefulWidget {
   const StationsMapScreen({
     super.key,
+    required this.uid,
     this.locate,
     this.stationsAround,
     this.pricesLoader,
     this.openDirections,
     this.onOpenSettings,
+    this.favorites,
+    this.addFavorite,
+    this.removeFavorite,
     this.showTiles = true,
   });
+
+  /// De quem são os favoritos da estrela.
+  final String uid;
 
   final Future<LocationResult> Function()? locate;
   final Future<MapStations> Function(double lat, double lng)? stationsAround;
@@ -42,6 +53,12 @@ class StationsMapScreen extends StatefulWidget {
   final Future<bool> Function(FuelStation station, String label)?
   openDirections;
   final VoidCallback? onOpenSettings;
+
+  /// `null` = `FavoriteStationController` com o [uid]. Ver
+  /// `docs/specs/postos-favoritos.md`.
+  final Stream<List<FuelStation>> Function()? favorites;
+  final Future<void> Function(FuelStation station)? addFavorite;
+  final Future<void> Function(String stationId)? removeFavorite;
 
   /// `false` no teste: sem rede todo tile falha, e um tile que falha não testa
   /// nada desta tela.
@@ -79,14 +96,35 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   /// meio de outra — é descartada.
   int _generation = 0;
 
+  /// Os ids dos postos favoritos. `null` enquanto o listener não respondeu —
+  /// e então a estrela fica desativada: "ainda não sei" não pode parecer "não
+  /// é favorito".
+  Set<String>? _favoriteIds;
+  StreamSubscription<List<FuelStation>>? _favorites;
+
   @override
   void initState() {
     super.initState();
     _locate();
+    // Aberto uma vez, aqui, e não no `build`: lá ele se reinscreveria a cada
+    // reconstrução — e o mapa reconstrói a cada quadro de arrasto.
+    _favorites =
+        (widget.favorites?.call() ??
+                FavoriteStationController.watch(widget.uid))
+            .listen(
+              (stations) => setState(
+                () => _favoriteIds = {for (final s in stations) s.id},
+              ),
+              // Regra fora do ar, sem rede na primeira leitura: a estrela
+              // continua desativada, que é a verdade.
+              onError: (Object e) =>
+                  debugPrint('Favoritos: não foi possível ler: $e'),
+            );
   }
 
   @override
   void dispose() {
+    _favorites?.cancel();
     _map.dispose();
     super.dispose();
   }
@@ -165,6 +203,20 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   /// Volta a câmera para o motorista, no zoom em que ele está. Não pergunta ao
   /// GPS de novo nem refaz a busca: quem andou reabre a tela.
   void _recenter(LatLng me) => _map.move(me, _map.camera.zoom);
+
+  /// Marca ou desmarca. A estrela muda na hora pelo próprio listener, que
+  /// recebe a escrita local antes do servidor; se o servidor recusar, o
+  /// listener a desfaz sozinho, e aqui só se avisa.
+  Future<void> _toggleFavorite(FuelStation station, {required bool on}) async {
+    final add =
+        widget.addFavorite ??
+        (s) => FavoriteStationController.add(widget.uid, s);
+    final remove =
+        widget.removeFavorite ??
+        (id) => FavoriteStationController.remove(widget.uid, id);
+
+    await saveFavorite(context, () => on ? add(station) : remove(station.id));
+  }
 
   Future<void> _directions(FuelStation station) async {
     final open =
@@ -384,6 +436,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   Widget _panel(NearbyStation selected) {
     final station = selected.station;
+    final favoriteIds = _favoriteIds;
+    final favorite = favoriteIds?.contains(station.id) ?? false;
 
     return DecoratedBox(
       decoration: const BoxDecoration(
@@ -418,18 +472,33 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              // O azul da marca, como "Publicar" e "Marcar empresa": sem
-              // estilo, o `FilledButton` sai no roxo do tema, que nenhuma
-              // outra tela usa.
-              FilledButton.icon(
-                key: const Key('map-directions'),
-                onPressed: () => _directions(station),
-                style: FilledButton.styleFrom(
-                  backgroundColor: GlassIndicator.accent,
-                  minimumSize: const Size.fromHeight(46),
-                ),
-                icon: const Icon(Icons.directions),
-                label: const Text('Como chegar'),
+              Row(
+                children: [
+                  Expanded(
+                    // O azul da marca, como "Publicar" e "Marcar empresa": sem
+                    // estilo, o `FilledButton` sai no roxo do tema, que
+                    // nenhuma outra tela usa.
+                    child: FilledButton.icon(
+                      key: const Key('map-directions'),
+                      onPressed: () => _directions(station),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: GlassIndicator.accent,
+                        minimumSize: const Size.fromHeight(46),
+                      ),
+                      icon: const Icon(Icons.directions),
+                      label: const Text('Como chegar'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FavoriteStar(
+                    key: const Key('map-favorite'),
+                    framed: true,
+                    favorite: favorite,
+                    onPressed: favoriteIds == null
+                        ? null
+                        : () => _toggleFavorite(station, on: !favorite),
+                  ),
+                ],
               ),
             ],
           ),

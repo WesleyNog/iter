@@ -56,6 +56,8 @@ class _Chamadas {
   final prices = <List<String>>[];
   var locate = 0;
   var settings = 0;
+  final added = <String>[];
+  final removed = <String>[];
 }
 
 /// Abre a tela por cima de outra, para o `pop` dela ter para onde voltar, e
@@ -69,6 +71,7 @@ Future<List<StationChoice?>> _open(
   Future<List<Place>?> Function(String)? places,
   StationChoice? current,
   _Chamadas? chamadas,
+  Stream<List<FuelStation>> Function()? favorites,
 }) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1.0;
@@ -90,6 +93,10 @@ Future<List<StationChoice?>> _open(
               await Navigator.of(context).push<StationChoice>(
                 MaterialPageRoute(
                   builder: (_) => StationsScreen(
+                    uid: 'uid-teste',
+                    favorites: favorites ?? () => Stream.value(const []),
+                    addFavorite: (station) async => calls.added.add(station.id),
+                    removeFavorite: (id) async => calls.removed.add(id),
                     nearby: nearby ?? Future.value(_ok(_casa)),
                     locate: () {
                       calls.locate++;
@@ -480,6 +487,199 @@ void main() {
 
       expect(find.byKey(const Key('stations-empty')), findsOneWidget);
       expect(find.byKey(const Key('stations-error')), findsNothing);
+    });
+  });
+
+  group('favoritos — o posto de sempre, sem GPS e sem Overpass', () {
+    // Coordenadas de verdade: a ordem com GPS é pela distância até elas. O GPS
+    // do `_ok` está em (-3.73, -38.52): o Centro a ~100 m, a Maraponga a ~10 km.
+    const centro = FuelStation(
+      id: 'node-7',
+      name: 'Posto Centro',
+      lat: -3.7310,
+      lng: -38.5210,
+    );
+    const maraponga = FuelStation(
+      id: 'way-9',
+      name: 'Posto Maraponga',
+      brand: 'BR',
+      suburb: 'Maraponga',
+      lat: -3.7891,
+      lng: -38.5872,
+    );
+
+    Future<void> abrirFavoritos(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('stations-favorites')));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    IconButton star(WidgetTester tester, String id) =>
+        tester.widget<IconButton>(
+          find.descendant(
+            of: find.byKey(Key('station-star-$id')),
+            matching: find.byType(IconButton),
+          ),
+        );
+
+    testWidgets('lista os favoritos, o mais perto primeiro, sem Overpass', (
+      tester,
+    ) async {
+      final calls = _Chamadas();
+      await _open(
+        tester,
+        chamadas: calls,
+        favorites: () => Stream.value(const [maraponga, centro]),
+      );
+      await abrirFavoritos(tester);
+
+      expect(_titles(tester), ['Posto Centro', 'Posto Maraponga']);
+      expect(calls.around, isEmpty);
+      expect(calls.locate, 0);
+    });
+
+    // Em casa, o GPS é a casa: o favorito leva as próprias coordenadas, e o
+    // abastecimento não grava as do aparelho — como em "Outra localização".
+    testWidgets('escolher um favorito devolve o posto, sem o GPS', (
+      tester,
+    ) async {
+      final devolvido = await _open(
+        tester,
+        favorites: () => Stream.value(const [maraponga, centro]),
+      );
+      await abrirFavoritos(tester);
+
+      await tester.tap(find.byKey(const Key('station-favorite-1')));
+      await tester.pumpAndSettle();
+
+      expect(devolvido.single!.station!.id, 'way-9');
+      expect(devolvido.single!.nearMe, isFalse);
+    });
+
+    testWidgets('os preços dos favoritos vêm numa leitura só', (tester) async {
+      final calls = _Chamadas();
+      await _open(
+        tester,
+        chamadas: calls,
+        favorites: () => Stream.value(const [maraponga, centro]),
+      );
+      await abrirFavoritos(tester);
+
+      expect(calls.prices.last.toSet(), {'node-7', 'way-9'});
+    });
+
+    testWidgets('o filtro de texto vale para os favoritos', (tester) async {
+      await _open(
+        tester,
+        favorites: () => Stream.value(const [maraponga, centro]),
+      );
+      await abrirFavoritos(tester);
+
+      await tester.enterText(find.byKey(const Key('stations-filter')), 'marap');
+      await tester.pump();
+
+      expect(_titles(tester), ['Posto Maraponga']);
+    });
+
+    // "Nenhum favorito" antes de saber seria a mentira do sol do getWeather.
+    testWidgets('carregando não diz que não há favoritos', (tester) async {
+      final nunca = StreamController<List<FuelStation>>();
+      addTearDown(nunca.close);
+      await _open(tester, favorites: () => nunca.stream);
+      await abrirFavoritos(tester);
+
+      expect(find.text('Carregando favoritos...'), findsOneWidget);
+      expect(find.byKey(const Key('stations-favorites-empty')), findsNothing);
+    });
+
+    testWidgets('nenhum favorito tem a sua frase', (tester) async {
+      await _open(tester);
+      await abrirFavoritos(tester);
+
+      expect(find.byKey(const Key('stations-favorites-empty')), findsOneWidget);
+    });
+
+    testWidgets('falha tem outra frase, e tentar de novo reabre o listener', (
+      tester,
+    ) async {
+      var aberturas = 0;
+      await _open(
+        tester,
+        favorites: () => aberturas++ == 0
+            ? Stream.error(Exception('permission-denied'))
+            : Stream.value(const [centro]),
+      );
+      await abrirFavoritos(tester);
+
+      expect(
+        find.text('Não foi possível carregar os favoritos.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('stations-favorites-empty')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('stations-retry')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(aberturas, 2);
+      expect(_titles(tester), ['Posto Centro']);
+    });
+
+    testWidgets('a estrela no card favorita sem escolher o posto', (
+      tester,
+    ) async {
+      final calls = _Chamadas();
+      final devolvido = await _open(tester, chamadas: calls);
+
+      await tester.tap(find.byKey(const Key('station-star-way-1')));
+      await tester.pumpAndSettle();
+
+      expect(calls.added, ['way-1']);
+      expect(devolvido, isEmpty);
+      expect(find.byType(StationsScreen), findsOneWidget);
+    });
+
+    testWidgets('a estrela acende nos favoritos, em qualquer modo', (
+      tester,
+    ) async {
+      const apiguana = FuelStation(
+        id: 'way-1',
+        name: 'Posto Apiguana',
+        lat: 0,
+        lng: 0,
+      );
+      await _open(tester, favorites: () => Stream.value(const [apiguana]));
+
+      expect(star(tester, 'way-1').isSelected, isTrue);
+      expect(star(tester, 'node-2').isSelected, isFalse);
+    });
+
+    // Um toque errado na estrela não pode sumir com o posto de sempre: o card
+    // fica, apagado, e outro toque desfaz. Some só quando ele sai do modo.
+    testWidgets('desmarcar em Favoritos mantém o card até sair do modo', (
+      tester,
+    ) async {
+      final favoritos = StreamController<List<FuelStation>>();
+      addTearDown(favoritos.close);
+      final calls = _Chamadas();
+      await _open(tester, chamadas: calls, favorites: () => favoritos.stream);
+      favoritos.add(const [centro]);
+      await abrirFavoritos(tester);
+
+      await tester.tap(find.byKey(const Key('station-star-node-7')));
+      await tester.pump();
+      expect(calls.removed, ['node-7']);
+
+      // O listener confirma a remoção.
+      favoritos.add(const []);
+      await tester.pump();
+      expect(_titles(tester), ['Posto Centro']);
+      expect(star(tester, 'node-7').isSelected, isFalse);
+
+      await tester.tap(find.byKey(const Key('stations-near-me')));
+      await tester.pump();
+      await abrirFavoritos(tester);
+      expect(find.byKey(const Key('stations-favorites-empty')), findsOneWidget);
     });
   });
 

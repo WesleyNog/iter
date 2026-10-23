@@ -357,6 +357,41 @@ between, because it rebuilds on every frame of a drag. "Como chegar" tries
 `geo:` first (the Android chooser, Waze included) and then the Google Maps URL
 (`services/directions.dart`); `geo` is declared in the manifest's `<queries>`.
 
+## Postos favoritos: a copy of the station, not a pointer
+
+`iter/{uid}/favoriteStations/{stationId}` holds the driver's usual stations,
+starred in three places with the same `FavoriteStar`: the map's panel, every
+card of "Postos da região" (which gained a third source, **Favoritos**), and
+"Postos favoritos" from the Home's account menu. See
+`docs/specs/postos-favoritos.md`.
+
+- **The document id is the OSM id**, so starring twice is the same document
+  by shape, and unstarring is a `delete`.
+- **It stores a copy of the station** (`FuelStation.toMap()` + `favoritedAt`),
+  not just the id. Favoritos has to work at home, without useful GPS and
+  without Overpass — the very case `postos-da-regiao.md` was about. The copy
+  is frozen: a station renamed in OSM keeps its old name until re-starred.
+- **Its rule must be deployed before the app.** The subcollections of
+  `iter/{uid}` are matched one by one, with no wildcard, so without the rule
+  every star is `permission-denied`. Not even the admin reads them: where
+  someone fuels up is not moderation. Account deletion already covers it
+  (`recursiveDelete` of `iter/{uid}`).
+- **Picking a favorite returns `nearMe: false`**: like "Outra localização",
+  the GPS may be the driver's house, and the station carries its own
+  coordinates.
+- **Before the listener answers, the star is disabled**, not empty — an
+  empty star invites a tap over a favorite that simply had not arrived. A
+  write the server refuses is undone by the listener itself; `saveFavorite`
+  only shows the notice.
+- **Unstarring inside a favorites list keeps the card**, dimmed, until the
+  driver leaves that list, so a mis-tap is undone by tapping again.
+- `FavoriteStationController.watch` turns an immediate Firestore failure into
+  a **stream error**, so "could not find out" has one path — and the supply
+  form's test that opens the real picker without Firebase stays green.
+- The text filter is `filterByStation`, one rule for the Overpass list and
+  the favorites (which have no distance without GPS, so they are a
+  `FavoriteEntry`, not a `NearbyStation`).
+
 ## Sem Rota: money and kilometres, but not a route
 
 Sometimes Mercado Livre or Amazon offer a route, the driver accepts, drives to
@@ -451,8 +486,9 @@ to `request.time` so a guest cannot sort themselves to the top of your list.
 incremented — `increment` drifts the first time a route is edited. See
 `docs/specs/amigos.md`.
 
-The rules have tests: `cd firestore-tests && npm test` runs 103 cases against
-the Firestore emulator. It is a Node project on purpose, and deliberately
+The rules have tests: `cd firestore-tests && npm test` runs every case in
+`rules.test.mjs` against the Firestore emulator (no count here — the one that
+used to be here went stale without anything complaining). It is a Node project on purpose, and deliberately
 **outside `test/`** — `flutter test` globs that directory for `*_test.dart` and
 would walk `node_modules` on every run. The emulator needs **Java 21+** while
 the Android build needs 17, so `run.sh` points `JAVA_HOME` at the JDK bundled
@@ -460,7 +496,10 @@ with Android Studio for that command only. Never change the system java.
 
 The console's rules simulator no longer exists (Google removed it), and it
 could not test batches anyway — which is where `existsAfter` lives. Change a
-rule, run `npm test`, then deploy.
+rule, run `npm test`, then deploy with
+`firebase deploy --only firestore:rules --project iter-mn`. The `--project` is
+not optional: the repo has no `.firebaserc`, and without it the CLI answers
+"No currently active project".
 
 ## The project is on Blaze
 

@@ -1536,3 +1536,68 @@ describe('painel admin — o moderador passa pelas regras, não por cima delas',
     await assertFails(getDocs(collection(admin, 'fcmTokens')))
   })
 })
+
+describe('postos favoritos — só o dono sabe onde ele costuma abastecer', () => {
+  /** O que o `FavoriteStationController.add` grava: a cópia do posto. */
+  const posto = () => ({
+    id: 'way-1',
+    name: 'Posto Maraponga',
+    brand: 'BR',
+    suburb: 'Maraponga',
+    address: null,
+    lat: -3.7891,
+    lng: -38.5872,
+    favoritedAt: serverTimestamp(),
+  })
+
+  before(async () => {
+    await seed()
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(
+        doc(ctx.firestore(), 'iter', ANA, 'favoriteStations', 'way-9'),
+        { ...posto(), id: 'way-9', name: 'Posto da Ana' },
+      )
+    })
+  })
+
+  it('o dono favorita, lê, lista e desfavorita', async () => {
+    const ref = doc(bia, 'iter', BIA, 'favoriteStations', 'way-1')
+
+    await assertSucceeds(setDoc(ref, posto()))
+
+    // Afirmar o conteúdo, e não só o `assertSucceeds`: um `get` autorizado
+    // sobre documento inexistente também "funciona".
+    const lido = await getDoc(ref)
+    assert.equal(lido.data().name, 'Posto Maraponga')
+
+    const lista = await getDocs(collection(bia, 'iter', BIA, 'favoriteStations'))
+    assert.deepEqual(lista.docs.map((d) => d.id), ['way-1'])
+
+    await assertSucceeds(deleteDoc(ref))
+    assert.equal((await getDoc(ref)).exists(), false)
+  })
+
+  it('outro usuário NÃO lê, NÃO lista e NÃO escreve', async () => {
+    const daAna = doc(zeca, 'iter', ANA, 'favoriteStations', 'way-9')
+
+    await assertFails(getDoc(daAna))
+    await assertFails(getDocs(collection(zeca, 'iter', ANA, 'favoriteStations')))
+    await assertFails(setDoc(daAna, posto()))
+    await assertFails(deleteDoc(daAna))
+  })
+
+  it('nem o admin lê — moderar post não é saber onde a pessoa abastece', async () => {
+    await assertFails(getDoc(doc(admin, 'iter', ANA, 'favoriteStations', 'way-9')))
+    await assertFails(
+      getDocs(collection(admin, 'iter', ANA, 'favoriteStations')),
+    )
+  })
+
+  it('anônimo NÃO lê nem escreve', async () => {
+    const anonimo = env.unauthenticatedContext().firestore()
+    const ref = doc(anonimo, 'iter', ANA, 'favoriteStations', 'way-9')
+
+    await assertFails(getDoc(ref))
+    await assertFails(setDoc(ref, posto()))
+  })
+})

@@ -50,6 +50,8 @@ class _Chamadas {
   var settings = 0;
   final prices = <List<String>>[];
   final directions = <(FuelStation, String)>[];
+  final added = <String>[];
+  final removed = <String>[];
 }
 
 Future<_Chamadas> _open(
@@ -57,6 +59,8 @@ Future<_Chamadas> _open(
   Future<LocationResult> Function()? locate,
   Future<MapStations> Function()? around,
   Future<Map<String, StationPrices>?> Function()? prices,
+  Stream<List<FuelStation>>? favorites,
+  bool writeFails = false,
 }) async {
   tester.view.physicalSize = const Size(600, 1000);
   tester.view.devicePixelRatio = 1.0;
@@ -67,7 +71,17 @@ Future<_Chamadas> _open(
   await tester.pumpWidget(
     MaterialApp(
       home: StationsMapScreen(
+        uid: 'uid-teste',
         showTiles: false,
+        favorites: () => favorites ?? Stream.value(const []),
+        addFavorite: (station) async {
+          if (writeFails) throw Exception('permission-denied');
+          calls.added.add(station.id);
+        },
+        removeFavorite: (id) async {
+          if (writeFails) throw Exception('permission-denied');
+          calls.removed.add(id);
+        },
         locate: () {
           calls.locate++;
           return (locate ?? () async => _centro)();
@@ -277,6 +291,114 @@ void main() {
 
       expect(calls.locate, 1);
       expect(calls.around, 1);
+    });
+  });
+
+  group('favorito', () {
+    Future<_Chamadas> abrirAldeota(
+      WidgetTester tester, {
+      Stream<List<FuelStation>>? favorites,
+      bool writeFails = false,
+    }) async {
+      final calls = await _open(
+        tester,
+        favorites: favorites,
+        writeFails: writeFails,
+      );
+      await tester.tap(find.byKey(const Key('map-station-way-2')));
+      await tester.pump();
+      return calls;
+    }
+
+    IconButton star(WidgetTester tester) => tester.widget<IconButton>(
+      find.descendant(
+        of: find.byKey(const Key('map-favorite')),
+        matching: find.byType(IconButton),
+      ),
+    );
+
+    testWidgets('a estrela acende para o posto que é favorito', (tester) async {
+      await abrirAldeota(tester, favorites: Stream.value(const [_aldeota]));
+
+      expect(star(tester).isSelected, isTrue);
+    });
+
+    testWidgets('estrela apagada: tocar favorita o posto tocado', (
+      tester,
+    ) async {
+      final calls = await abrirAldeota(tester);
+
+      expect(star(tester).isSelected, isFalse);
+      await tester.tap(find.byKey(const Key('map-favorite')));
+      await tester.pump();
+
+      expect(calls.added, ['way-2']);
+      expect(calls.removed, isEmpty);
+    });
+
+    testWidgets('estrela acesa: tocar tira dos favoritos', (tester) async {
+      final calls = await abrirAldeota(
+        tester,
+        favorites: Stream.value(const [_aldeota]),
+      );
+
+      await tester.tap(find.byKey(const Key('map-favorite')));
+      await tester.pump();
+
+      expect(calls.removed, ['way-2']);
+      expect(calls.added, isEmpty);
+    });
+
+    // "Ainda não sei" não pode parecer "não é favorito": um toque ali
+    // gravaria por cima de um favorito que só não tinha chegado.
+    testWidgets('antes de saber os favoritos, a estrela não responde', (
+      tester,
+    ) async {
+      final nunca = StreamController<List<FuelStation>>();
+      addTearDown(nunca.close);
+      final calls = await abrirAldeota(tester, favorites: nunca.stream);
+
+      expect(star(tester).onPressed, isNull);
+      await tester.tap(find.byKey(const Key('map-favorite')));
+      await tester.pump();
+      expect(calls.added, isEmpty);
+    });
+
+    testWidgets('escrita recusada avisa', (tester) async {
+      await abrirAldeota(tester, writeFails: true);
+
+      await tester.tap(find.byKey(const Key('map-favorite')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(
+        // O toast desenha a mensagem num `RichText`.
+        find.text(
+          'Não foi possível atualizar os favoritos.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      // O toast some sozinho; sem deixar passar o tempo, o temporizador dele
+      // ficaria pendente no fim do teste.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    // Um StreamController simples recusa um segundo `listen`: se o listener
+    // fosse aberto no `build`, o arrasto e o toque o reabririam e o teste
+    // quebraria aqui.
+    testWidgets('o listener dos favoritos é aberto uma vez só', (tester) async {
+      final favoritos = StreamController<List<FuelStation>>();
+      addTearDown(favoritos.close);
+
+      await abrirAldeota(tester, favorites: favoritos.stream);
+      favoritos.add(const [_aldeota]);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('map-selected-close')));
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
     });
   });
 

@@ -18,6 +18,7 @@ import 'package:iter/screens/graficsScreen.dart';
 import 'package:iter/screens/addMaintenance.dart';
 import 'package:iter/screens/addSupply.dart';
 import 'package:iter/screens/deleteAccount.dart';
+import 'package:iter/screens/favoriteStationsScreen.dart';
 import 'package:iter/screens/listIterScreen.dart';
 import 'package:iter/screens/stationsMapScreen.dart';
 import 'package:iter/screens/summaryScreen.dart';
@@ -369,11 +370,23 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// "Postos favoritos", pelo menu da conta. `push` normal, pelo mesmo motivo
+  /// de [_openVehicles].
+  void _openFavoriteStations() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FavoriteStationsScreen(uid: widget.user.uid),
+      ),
+    );
+  }
+
   /// "Postos perto de você". `push` normal, pelo mesmo motivo de
   /// [_openVehicles].
   void _openStationsMap() {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const StationsMapScreen()),
+      MaterialPageRoute(
+        builder: (_) => StationsMapScreen(uid: widget.user.uid),
+      ),
     );
   }
 
@@ -529,6 +542,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 AccountMenu(
                   busy: _isSigningOut,
                   onSelected: (action) => switch (action) {
+                    AccountAction.favoriteStations => _openFavoriteStations(),
                     AccountAction.signOut => _handleSignOut(),
                     AccountAction.delete => _openDeleteAccount(),
                   },

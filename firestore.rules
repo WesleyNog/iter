@@ -177,6 +177,17 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    // Postos favoritos: iter/{uid}/favoriteStations/{stationId}.
+    //
+    // O id do documento é o do posto no OSM, então favoritar duas vezes é o
+    // mesmo documento. Só o dono, como as irmãs: a lista diz onde a pessoa
+    // costuma estar, e um `list` aberto entregaria isso a qualquer um. Excluir
+    // a conta já leva junto (`recursiveDelete` de `iter/{uid}`). Ver
+    // docs/specs/postos-favoritos.md.
+    match /iter/{userId}/favoriteStations/{stationId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
     // Postos e preços — a única coleção do app **sem dono**: qualquer
     // autenticado grava por cima do que outro gravou.
     //
