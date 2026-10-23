@@ -562,8 +562,9 @@ pareceria de hoje; e esconder preço antigo atrás de `—`, porque misturaria
   dificilmente mudou.
 - **Logo na lista de abastecimentos** (`suppliesScreen`). Seria barato com
   `flagOf` pronto, mas não foi pedido.
-- **`POSTO-IPIRANGA.png` tem 190×144 px** e já veio desfocado. A 48 px num
-  iPhone (3×) ele é esticado, então se houver uma versão maior, vale trocar.
+- ~~**`POSTO-IPIRANGA.png` tem 190×144 px**~~ *Resolvida em 2026-10-22: o
+  Wesley trocou por uma versão de 379×360 px, com fundo transparente, no
+  mesmo caminho. A 48 px num iPhone (3×) ela já não é esticada.*
 - **Raio de 5 km quando o de 3 km vem vazio**, previsto na spec original e nunca
   implementado. Continua de fora.
 
