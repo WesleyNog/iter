@@ -44,11 +44,16 @@ const Place _lugar = (
   lng: -38.5690,
 );
 
-StationsSnapshot _ok(List<NearbyStation> stations) =>
-    (stations: stations, lat: -3.73, lng: -38.52, failure: null);
+StationsSnapshot _ok(List<NearbyStation> stations, {DateTime? staleFrom}) => (
+  stations: stations,
+  lat: -3.73,
+  lng: -38.52,
+  failure: null,
+  staleFrom: staleFrom,
+);
 
 StationsSnapshot _semGps(LocationFailure failure) =>
-    (stations: null, lat: null, lng: null, failure: failure);
+    (stations: null, lat: null, lng: null, failure: failure, staleFrom: null);
 
 /// O que a tela pediu aos carregadores falsos.
 class _Chamadas {
@@ -72,6 +77,7 @@ Future<List<StationChoice?>> _open(
   StationChoice? current,
   _Chamadas? chamadas,
   Stream<List<FuelStation>> Function()? favorites,
+  DateTime? aroundStaleFrom,
 }) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1.0;
@@ -103,9 +109,15 @@ Future<List<StationChoice?>> _open(
                       return (locate ?? () async => _ok(_casa))();
                     },
                     current: current,
-                    stationsAround: (lat, lng) {
+                    stationsAround: (lat, lng) async {
                       calls.around.add((lat, lng));
-                      return (around ?? (_, _) async => _maraponga)(lat, lng);
+                      return (
+                        stations: await (around ?? (_, _) async => _maraponga)(
+                          lat,
+                          lng,
+                        ),
+                        staleFrom: aroundStaleFrom,
+                      );
                     },
                     pricesLoader: (ids) {
                       calls.prices.add(ids);
@@ -403,6 +415,45 @@ void main() {
     });
   });
 
+  // A lista do abastecimento lê o arquivo da região. Vencido e com a
+  // Overpass fora, ela continua escolhível — o posto não sumiu porque a
+  // Overpass caiu —, mas diz a idade.
+  group('lista vencida', () {
+    const aviso = 'Lista de 12/10 · não foi possível atualizar';
+
+    testWidgets('em Minha localização: a data, e os postos escolhíveis', (
+      tester,
+    ) async {
+      final calls = _Chamadas();
+      await _open(
+        tester,
+        chamadas: calls,
+        nearby: Future.value(_ok(_casa, staleFrom: DateTime(2026, 10, 12))),
+      );
+
+      expect(find.text(aviso), findsOneWidget);
+      expect(_titles(tester), hasLength(3));
+
+      await tester.tap(find.byKey(const Key('stations-stale-retry')));
+      await tester.pump();
+      expect(calls.locate, 1);
+    });
+
+    testWidgets('em Outra localização: a mesma frase', (tester) async {
+      await _open(tester, aroundStaleFrom: DateTime(2026, 10, 12));
+      await _goTo(tester, 'Maraponga');
+
+      expect(find.text(aviso), findsOneWidget);
+      expect(_titles(tester), ['Posto Maraponga']);
+    });
+
+    testWidgets('lista atual não mostra aviso nenhum', (tester) async {
+      await _open(tester);
+
+      expect(find.byKey(const Key('stations-stale')), findsNothing);
+    });
+  });
+
   group('estados', () {
     testWidgets('carregando mostra o aviso e nenhuma lista', (tester) async {
       final casa = Completer<StationsSnapshot>();
@@ -466,6 +517,7 @@ void main() {
           lat: -3.73,
           lng: -38.52,
           failure: null,
+          staleFrom: null,
         )),
       );
 

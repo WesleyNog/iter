@@ -417,7 +417,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     if (staleFrom != null) {
       return _Strip(
         key: const Key('map-stale'),
-        text: 'Lista de ${_dayMonth(staleFrom)} · não foi possível atualizar',
+        text: staleListNote(staleFrom),
         icon: Icons.history,
         onRetry: _retrySearch,
       );
@@ -568,9 +568,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     );
   }
 }
-
-String _dayMonth(DateTime d) =>
-    '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
 
 /// Os postos no desenho do zoom atual: ponto afastado, logo de perto.
 ///

@@ -35,11 +35,13 @@ void main() {
   late Directory dir;
   late int regionCalls;
   late int aroundCalls;
+  late List<double> aroundRadii;
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('iter_postos_');
     regionCalls = 0;
     aroundCalls = 0;
+    aroundRadii = [];
   });
 
   tearDown(() => dir.deleteSync(recursive: true));
@@ -73,8 +75,9 @@ void main() {
       expect(box, regionQueried);
       return region;
     },
-    fetchAround: (lat, lng) async {
+    fetchAround: (lat, lng, radius) async {
       aroundCalls++;
+      aroundRadii.add(radius);
       return around;
     },
     clock: () => _now,
@@ -243,5 +246,62 @@ void main() {
       expect(result.stations, isNull);
       expect(result.staleFrom, isNull);
     });
+  });
+
+  // O mesmo arquivo serve ao mapa (10 km) e à lista do abastecimento (3 km):
+  // a lista usava a Overpass direto, com 20 s de espera, e falhava.
+  group('raio', () {
+    test('a lista corta em 3 km — o mesmo arquivo, outro raio', () async {
+      seed(fetchedAt: _now);
+
+      final result = await cache().around(
+        _centro.lat,
+        _centro.lng,
+        radius: listRadiusMeters,
+      );
+
+      // A Aldeota fica a ~3,1 km do Centro: entra no mapa, não na lista.
+      expect(_names(result), ['Posto Centro']);
+      expect(regionCalls, 0);
+    });
+
+    test('sem raio, vale o do mapa', () async {
+      seed(fetchedAt: _now);
+
+      final result = await cache().around(_centro.lat, _centro.lng);
+
+      expect(_names(result), ['Posto Centro', 'Posto Aldeota']);
+    });
+
+    test(
+      'fora do núcleo, a consulta leva o raio pedido e corta nele',
+      () async {
+        final result = await cache(
+          around: [
+            (
+              station: const FuelStation(
+                id: 'node-9',
+                name: 'Posto Pecém',
+                lat: -3.55,
+                lng: -38.83,
+              ),
+              meters: 2500,
+            ),
+            (
+              station: const FuelStation(
+                id: 'node-8',
+                name: 'Além dos 3 km',
+                lat: -3.56,
+                lng: -38.84,
+              ),
+              meters: 3500,
+            ),
+          ],
+        ).around(-3.55, -38.83, radius: listRadiusMeters);
+
+        expect(aroundRadii, [listRadiusMeters]);
+        expect(_names(result), ['Posto Pecém']);
+      },
+    );
   });
 }

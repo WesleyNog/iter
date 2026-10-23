@@ -67,6 +67,7 @@ Future<void> _pump(
           lat: stations == null ? null : -3.73,
           lng: stations == null ? null : -38.52,
           failure: failure,
+          staleFrom: null,
         ),
         saver: saver,
         stationPicker: stationPicker,
@@ -328,6 +329,7 @@ void main() {
                 lat: -3.73,
                 lng: -38.52,
                 failure: null,
+                staleFrom: null,
               );
             },
           ),

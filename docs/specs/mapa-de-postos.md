@@ -371,15 +371,17 @@ inteiro ao abrir o app, e caberiam ~150 KB de postos ali dentro.
 
 ## Fora de escopo e dívidas
 
-- **Timeout da lista de "Postos da região".** Os 20 s de hoje teriam falhado nas
-  respostas medidas em 2026-10-22. Vale o mesmo ajuste, mas é outra tela e
-  outro teste.
-- **A lista também aceita resposta cortada.** `stationsNear` não passa por
-  `overpassComplete`, e um `remark` de timeout vira uma lista curta mostrada
-  como completa. Corrigir muda o que a lista mostra hoje (passaria a dizer "Não
-  foi possível buscar"), então fica para quando ela for mexida.
-- **A lista de "Postos da região" lendo o mesmo arquivo**, o que também
-  resolveria a espera dela. É outra tela.
+- ~~**Timeout da lista de "Postos da região".**~~ e ~~**A lista lendo o mesmo
+  arquivo.**~~ *Resolvidas em 2026-10-22, no ramo `fix/busca-de-postos`,
+  depois do relato dos testadores e de um `TimeoutException after 0:00:20` no
+  simulador: "Minha localização" e "Outra localização" leem o arquivo da região
+  com o raio da lista (`listRadiusMeters`, 3 km), e a lista vencida mostra a
+  mesma linha do mapa (`staleListNote`). Fora da região, a consulta direta
+  espera 40 s.*
+- **A consulta de fora da região ainda aceita resposta cortada.** Dentro da
+  região a lista vem do arquivo, que só guarda resposta inteira. Fora dela,
+  `stationsNear` não passa por `overpassComplete`, e um `remark` de timeout
+  vira uma lista curta mostrada como completa. É o caso raro, longe da RMF.
 - **Tiles para produção.** Com muita gente, o servidor do OSM pode bloquear.
   A política recomenda poder trocar a URL sem atualizar o app. Aqui ela fica numa
   constante, e trocar de provedor (MapTiler, Stadia etc.) é trocar a constante

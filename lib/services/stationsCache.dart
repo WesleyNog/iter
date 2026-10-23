@@ -1,11 +1,12 @@
-/// De onde vêm os postos do mapa: o arquivo da região guardado no aparelho ou
-/// a Overpass.
+/// De onde vêm os postos do mapa **e da lista do abastecimento**: o arquivo da
+/// região guardado no aparelho ou a Overpass.
 ///
 /// Existe porque a Overpass levou ~30 s por consulta nas medições, qualquer que
 /// fosse o raio, e postos não mudam de uma semana para outra. Com o arquivo, a
-/// espera acontece uma vez por semana e não a cada abertura do mapa. A tabela
-/// de casos está em "Os postos guardados no aparelho",
-/// `docs/specs/mapa-de-postos.md`.
+/// espera acontece uma vez por semana e não a cada abertura. A lista usava a
+/// Overpass direto, com 20 s de espera, e falhava justamente por isso — o
+/// relato dos testadores. A tabela de casos está em "Os postos guardados no
+/// aparelho", `docs/specs/mapa-de-postos.md`.
 library;
 
 import 'dart:convert';
@@ -18,6 +19,12 @@ import 'package:path_provider/path_provider.dart';
 
 /// O nome do arquivo, na pasta de cache do app.
 const regionFileName = 'postos_regiao.json';
+
+/// O raio de "Postos da região", a lista do abastecimento: 25 a 60 postos no
+/// Centro, o bastante para escolher de uma lista. O mapa usa
+/// `mapRadiusMeters`. A margem da região guardada foi feita para os 10 km do
+/// mapa, então qualquer raio menor também cabe nela.
+const listRadiusMeters = 3000.0;
 
 /// Os postos do mapa, ou o motivo de não tê-los.
 ///
@@ -40,7 +47,12 @@ class StationsCache {
   StationsCache({
     Future<Directory> Function()? directory,
     Future<String?> Function(BBox box)? fetchRegion,
-    Future<List<NearbyStation>?> Function(double lat, double lng)? fetchAround,
+    Future<List<NearbyStation>?> Function(
+      double lat,
+      double lng,
+      double radius,
+    )?
+    fetchAround,
     DateTime Function()? clock,
   }) : _directory = directory ?? getApplicationCacheDirectory,
        _fetchRegion =
@@ -49,32 +61,44 @@ class StationsCache {
                OverpassService.regionBody(box, timeout: overpassMapTimeout)),
        _fetchAround =
            fetchAround ??
-           ((lat, lng) => OverpassService.stationsNear(
+           ((lat, lng, radius) => OverpassService.stationsNear(
              lat,
              lng,
-             radius: mapRadiusMeters.round(),
+             radius: radius.round(),
              timeout: overpassMapTimeout,
            )),
        _clock = clock ?? DateTime.now;
 
   final Future<Directory> Function() _directory;
   final Future<String?> Function(BBox box) _fetchRegion;
-  final Future<List<NearbyStation>?> Function(double lat, double lng)
+  final Future<List<NearbyStation>?> Function(
+    double lat,
+    double lng,
+    double radius,
+  )
   _fetchAround;
   final DateTime Function() _clock;
 
-  /// Os postos até 10 km de ([lat], [lng]), do mais próximo ao mais distante.
+  /// Os postos até [radius] metros de ([lat], [lng]), do mais próximo ao mais
+  /// distante — os 10 km do mapa por padrão, os 3 km da lista
+  /// ([listRadiusMeters]) no abastecimento.
   ///
   /// As distâncias são sempre medidas **do GPS de agora**: o arquivo guarda a
   /// resposta da Overpass como veio, sem distância nenhuma, e cada leitura
   /// passa pelo `parseStations` com o centro da vez.
-  Future<MapStations> around(double lat, double lng) async {
+  Future<MapStations> around(
+    double lat,
+    double lng, {
+    double radius = mapRadiusMeters,
+  }) async {
     // Fora do núcleo, o círculo pode sair da região guardada: consulta só
     // daquele ponto, e nada é gravado.
     if (!insideCore(lat, lng)) {
-      final stations = await _fetchAround(lat, lng);
+      final stations = await _fetchAround(lat, lng, radius);
       return (
-        stations: stations == null ? null : withinRadius(stations),
+        stations: stations == null
+            ? null
+            : withinRadius(stations, radius: radius),
         staleFrom: null,
       );
     }
@@ -86,7 +110,10 @@ class StationsCache {
         regionFileFresh(box: saved.box, fetchedAt: saved.fetchedAt, now: now)) {
       final stations = parseStations(saved.body, lat: lat, lng: lng);
       if (stations != null) {
-        return (stations: withinRadius(stations), staleFrom: null);
+        return (
+          stations: withinRadius(stations, radius: radius),
+          staleFrom: null,
+        );
       }
       // Corpo ilegível dentro de um arquivo válido: conta como sem arquivo.
     }
@@ -97,7 +124,7 @@ class StationsCache {
       // Só se grava o que o parser aceitou: um HTML de 502 gravado aqui
       // envenenaria a semana inteira.
       await _write(body!);
-      return (stations: withinRadius(fresh), staleFrom: null);
+      return (stations: withinRadius(fresh, radius: radius), staleFrom: null);
     }
 
     // A consulta falhou. O arquivo vencido segura, se for desta mesma região:
@@ -106,7 +133,10 @@ class StationsCache {
     if (saved != null && saved.box == regionQueried) {
       final stations = parseStations(saved.body, lat: lat, lng: lng);
       if (stations != null) {
-        return (stations: withinRadius(stations), staleFrom: saved.fetchedAt);
+        return (
+          stations: withinRadius(stations, radius: radius),
+          staleFrom: saved.fetchedAt,
+        );
       }
     }
 

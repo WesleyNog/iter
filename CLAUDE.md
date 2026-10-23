@@ -347,9 +347,15 @@ an `around` query and stores nothing.
 Only a body that `overpassComplete` accepts is stored. On a server timeout
 Overpass still answers HTTP 200, with the elements it gathered so far and a
 "runtime error" `remark`; stored, that would hide stations for a week. A stale
-file is used only when the refresh fails, and the screen prints its date. The
-list screen's `stationsNear` keeps its 20 s timeout and does not check
-`overpassComplete` — both are recorded as debt in the spec.
+file is used only when the refresh fails, and the screen prints its date
+(`staleListNote`, the same sentence on the map and on the list).
+
+**"Postos da região" reads the same file**, cut at `listRadiusMeters` (3 km)
+instead of the map's 10 km, for both "Minha localização" and "Outra
+localização". It used to call Overpass directly with a 20 s timeout, which
+gave up before the ~30 s answers arrived — the search "failing a lot" that
+testers reported. Outside the core, the direct query waits 40 s and still
+skips `overpassComplete`, the one debt left there.
 
 The map draws before Overpass answers. Stations are dots below zoom 14 and
 logos from 14 up: two prebuilt marker lists that `_ZoomedMarkers` picks

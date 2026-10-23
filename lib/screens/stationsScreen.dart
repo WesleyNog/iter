@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:iter/Utils/favoriteStations.dart';
 import 'package:iter/Utils/stationFilter.dart';
+import 'package:iter/Utils/stationsMap.dart';
 import 'package:iter/controller/favoriteStationController.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/model/stationPrices.dart';
@@ -10,6 +11,7 @@ import 'package:iter/model/supply.dart';
 import 'package:iter/services/geocoding.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
+import 'package:iter/services/stationsCache.dart';
 import 'package:iter/widget/favoriteStar.dart';
 import 'package:iter/widget/placeSearch.dart';
 import 'package:iter/widget/stationCard.dart';
@@ -21,11 +23,16 @@ import 'package:iter/widget/stationCard.dart';
 /// Overpass fora do ar volta com `failure: null` e `stations: null` — mandar
 /// "não foi possível obter sua localização" a quem tem GPS funcionando o faria
 /// mexer no lugar errado.
+///
+/// `staleFrom` só vem preenchido quando a lista é a do arquivo da região
+/// **vencido**, usado porque a atualização falhou: é a data do download, e a
+/// tela a mostra. Ver `StationsCache`.
 typedef StationsSnapshot = ({
   List<NearbyStation>? stations,
   double? lat,
   double? lng,
   LocationFailure? failure,
+  DateTime? staleFrom,
 });
 
 /// O que "Postos da região" devolve ao formulário.
@@ -101,8 +108,8 @@ class StationsScreen extends StatefulWidget {
   /// O que já estava escolhido, para marcar o card e preencher o nome digitado.
   final StationChoice? current;
 
-  final Future<List<NearbyStation>?> Function(double lat, double lng)?
-  stationsAround;
+  /// `null` = o arquivo da região (`StationsCache`) com o raio da lista.
+  final Future<MapStations> Function(double lat, double lng)? stationsAround;
   final Future<Map<String, StationPrices>?> Function(List<String> ids)?
   pricesLoader;
   final PlaceSearcher? placeSearch;
@@ -133,6 +140,9 @@ class _StationsScreenState extends State<StationsScreen> {
 
   bool _loading = true;
   List<NearbyStation>? _stations;
+
+  /// A data da lista quando ela é a do arquivo vencido. Ver [StationsSnapshot].
+  DateTime? _staleFrom;
   LocationFailure? _locationFailure;
 
   Map<String, StationPrices>? _prices;
@@ -207,29 +217,40 @@ class _StationsScreenState extends State<StationsScreen> {
     if (!mounted || generation != _generation) return;
 
     _gps = snapshot;
-    _show(generation, snapshot.stations, failure: snapshot.failure);
+    _show(
+      generation,
+      snapshot.stations,
+      failure: snapshot.failure,
+      staleFrom: snapshot.staleFrom,
+    );
   }
 
   Future<void> _showAround(Place place) async {
     final generation = _begin(place);
 
+    // O arquivo da região, como "Minha localização": dentro dela o lugar
+    // buscado também não espera a Overpass, e fora dela a consulta vai só
+    // àquele ponto.
     final load =
         widget.stationsAround ??
-        (lat, lng) => OverpassService.stationsNear(lat, lng);
-    final stations = await load(place.lat, place.lng);
+        (lat, lng) =>
+            StationsCache().around(lat, lng, radius: listRadiusMeters);
+    final result = await load(place.lat, place.lng);
     if (!mounted || generation != _generation) return;
 
-    _show(generation, stations);
+    _show(generation, result.stations, staleFrom: result.staleFrom);
   }
 
   void _show(
     int generation,
     List<NearbyStation>? stations, {
     LocationFailure? failure,
+    DateTime? staleFrom,
   }) {
     setState(() {
       _loading = false;
       _stations = stations;
+      _staleFrom = staleFrom;
       _locationFailure = failure;
       _prices = null;
       _pricesState = PricesState.loading;
@@ -505,11 +526,16 @@ class _StationsScreenState extends State<StationsScreen> {
     }
 
     final visible = filterStations(stations, _filter.text);
-    if (visible.isEmpty) return _filterEmpty();
+    final staleFrom = _staleFrom;
+    // A lista vencida continua escolhível — o posto não sumiu porque a
+    // Overpass caiu —, mas diz a idade, e oferece tentar de novo.
+    final stale = staleFrom == null ? null : _staleRow(staleFrom);
+    if (visible.isEmpty) return [?stale, ..._filterEmpty()];
 
     final selectedId = widget.current?.station?.id;
 
     return [
+      ?stale,
       for (var i = 0; i < visible.length; i++)
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -619,6 +645,29 @@ class _StationsScreenState extends State<StationsScreen> {
         const SizedBox(width: 10),
         Text(text, style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
       ],
+    );
+  }
+
+  Widget _staleRow(DateTime staleFrom) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Icon(Icons.history, size: 16, color: Colors.grey.shade500),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _note(
+              staleListNote(staleFrom),
+              key: const Key('stations-stale'),
+            ),
+          ),
+          TextButton(
+            key: const Key('stations-stale-retry'),
+            onPressed: _retry,
+            child: const Text('Tentar de novo'),
+          ),
+        ],
+      ),
     );
   }
 

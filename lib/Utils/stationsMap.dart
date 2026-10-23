@@ -67,6 +67,18 @@ bool regionFileFresh({
   return !age.isNegative && age < regionMaxAge;
 }
 
+/// A linha da lista **vencida**, usada porque a atualização falhou — a mesma
+/// frase no mapa e em "Postos da região".
+///
+/// A data é a do download, não a de hoje: esconder a idade seria apresentar a
+/// lista de duas semanas atrás como a de hoje, a mentira do sol do
+/// `getWeather`.
+String staleListNote(DateTime fetchedAt) {
+  final day = fetchedAt.day.toString().padLeft(2, '0');
+  final month = fetchedAt.month.toString().padLeft(2, '0');
+  return 'Lista de $day/$month · não foi possível atualizar';
+}
+
 /// Os postos até [radius] metros, **na ordem recebida**.
 ///
 /// Quem ordena é `parseStations`, por distância — a mesma regra de

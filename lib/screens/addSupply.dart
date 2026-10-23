@@ -11,7 +11,7 @@ import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/services/location.dart';
-import 'package:iter/services/overpass.dart';
+import 'package:iter/services/stationsCache.dart';
 import 'package:iter/widget/dataPicker.dart';
 import 'package:iter/screens/stationsScreen.dart';
 import 'package:iter/widget/notificationPush.dart';
@@ -222,18 +222,27 @@ class _AddSupplyState extends State<AddSupply> {
         lat: null,
         lng: null,
         failure: position.failure ?? LocationFailure.failed,
+        staleFrom: null,
       );
     }
 
-    final stations = await OverpassService.stationsNear(lat, lng);
+    // O arquivo da região, e não a Overpass direto: ela levou ~30 s nas
+    // medições, e os 20 s de espera de antes faziam a busca falhar — o relato
+    // dos testadores. Com o arquivo da semana, a lista vem na hora.
+    final result = await StationsCache().around(
+      lat,
+      lng,
+      radius: listRadiusMeters,
+    );
     return (
-      stations: stations,
+      stations: result.stations,
       lat: lat,
       lng: lng,
       // Overpass fora do ar **não** é falha de localização: o GPS respondeu.
       // `stations: null` com `failure: null` faz a tela dizer "não foi possível
       // buscar os postos" em vez de mandá-lo mexer no GPS que está certo.
       failure: null,
+      staleFrom: result.staleFrom,
     );
   }
 
