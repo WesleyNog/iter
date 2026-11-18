@@ -38,8 +38,18 @@ const Map<TargetPlatform, String> _feedBannerReal = {
   TargetPlatform.iOS: 'ca-app-pub-8153139669866970/7820399787',
 };
 
-/// Os blocos de demonstração do Google para banner adaptativo.
-const Map<TargetPlatform, String> _feedBannerDemo = {
+/// Os blocos do banner da lista de "Postos da região".
+///
+/// **Por ora, os mesmos do feed.** A política deixa um bloco servir a mais de
+/// um lugar; o que se perde é o relatório separado — o AdMob recomenda um
+/// bloco por posicionamento justamente para dizer quanto cada lugar rende.
+/// Criar um é passo de console; quando existir, troca-se só este mapa. Ver
+/// `docs/specs/anuncios-no-feed.md` ("Na lista de postos").
+const Map<TargetPlatform, String> _stationsBannerReal = _feedBannerReal;
+
+/// Os blocos de demonstração do Google para banner adaptativo — os mesmos para
+/// todo lugar do app: eles não pertencem a conta nenhuma.
+const Map<TargetPlatform, String> _bannerDemo = {
   TargetPlatform.android: 'ca-app-pub-3940256099942544/9214589741',
   TargetPlatform.iOS: 'ca-app-pub-3940256099942544/2435281174',
 };
@@ -54,12 +64,23 @@ String? feedBannerUnit(
   bool release = kReleaseMode,
   bool realRequested = kAnunciosReaisPedidos,
 }) {
-  final real = release && realRequested;
-  return (real ? _feedBannerReal : _feedBannerDemo)[platform];
+  final real = usingRealAds(release: release, realRequested: realRequested);
+  return (real ? _feedBannerReal : _bannerDemo)[platform];
 }
 
-/// Se o build está pedindo anúncio real. Só para dizer isso no log da
-/// abertura, que é onde um build de produção feito sem a flag aparece.
+/// O bloco do banner da lista de postos — as mesmas duas travas do feed.
+String? stationsBannerUnit(
+  TargetPlatform platform, {
+  bool release = kReleaseMode,
+  bool realRequested = kAnunciosReaisPedidos,
+}) {
+  final real = usingRealAds(release: release, realRequested: realRequested);
+  return (real ? _stationsBannerReal : _bannerDemo)[platform];
+}
+
+/// Se o build está pedindo anúncio real: as duas travas, num lugar só. Também
+/// é o que o log da abertura diz, que é onde um build de produção feito sem a
+/// flag aparece.
 bool usingRealAds({
   bool release = kReleaseMode,
   bool realRequested = kAnunciosReaisPedidos,

@@ -1,18 +1,23 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/adUnits.dart';
 import 'package:iter/Utils/favoriteStations.dart';
+import 'package:iter/Utils/stationAds.dart';
 import 'package:iter/Utils/stationFilter.dart';
 import 'package:iter/Utils/stationsMap.dart';
 import 'package:iter/controller/favoriteStationController.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
+import 'package:iter/services/feedBanners.dart';
 import 'package:iter/services/geocoding.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
 import 'package:iter/services/stationsCache.dart';
 import 'package:iter/widget/favoriteStar.dart';
+import 'package:iter/widget/feedBannerSlot.dart';
 import 'package:iter/widget/placeSearch.dart';
 import 'package:iter/widget/stationCard.dart';
 
@@ -93,6 +98,7 @@ class StationsScreen extends StatefulWidget {
     this.favorites,
     this.addFavorite,
     this.removeFavorite,
+    this.banners,
   });
 
   /// De quem são os favoritos.
@@ -120,6 +126,10 @@ class StationsScreen extends StatefulWidget {
   final Stream<List<FuelStation>> Function()? favorites;
   final Future<void> Function(FuelStation station)? addFavorite;
   final Future<void> Function(String stationId)? removeFavorite;
+
+  /// Os banners da lista. `null` = os de verdade, criados e liberados pela
+  /// própria tela; o teste passa os seus, com um carregador falso, e os libera.
+  final FeedBanners? banners;
 
   @override
   State<StationsScreen> createState() => _StationsScreenState();
@@ -171,6 +181,13 @@ class _StationsScreenState extends State<StationsScreen> {
   /// diálogo de confirmação.
   final _lingering = <String, FuelStation>{};
 
+  /// Os banners entre os cards, um por número de ordem (`stationAdAfter`).
+  /// Vivem enquanto a tela vive, como os do feed vivem com a aba: trocar de
+  /// "Minha localização" para "Favoritos" e voltar não pede anúncio de novo.
+  late final FeedBanners _banners =
+      widget.banners ??
+      FeedBanners(unitId: stationsBannerUnit(defaultTargetPlatform));
+
   @override
   void initState() {
     super.initState();
@@ -187,6 +204,8 @@ class _StationsScreenState extends State<StationsScreen> {
     _favoritesSub?.cancel();
     _filter.dispose();
     _typed.dispose();
+    // Só os que a tela criou. Os do teste são dele.
+    if (widget.banners == null) _banners.dispose();
     super.dispose();
   }
 
@@ -536,20 +555,19 @@ class _StationsScreenState extends State<StationsScreen> {
 
     return [
       ?stale,
-      for (var i = 0; i < visible.length; i++)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: StationCard(
-            key: Key('station-item-$i'),
-            station: visible[i].station,
-            meters: visible[i].meters,
-            selected: visible[i].station.id == selectedId,
-            pricesState: _pricesState,
-            prices: _prices?[visible[i].station.id],
-            trailing: _star(visible[i].station),
-            onTap: () => _pick(visible[i].station),
-          ),
+      ..._withAds(
+        visible.length,
+        (i) => StationCard(
+          key: Key('station-item-$i'),
+          station: visible[i].station,
+          meters: visible[i].meters,
+          selected: visible[i].station.id == selectedId,
+          pricesState: _pricesState,
+          prices: _prices?[visible[i].station.id],
+          trailing: _star(visible[i].station),
+          onTap: () => _pick(visible[i].station),
         ),
+      ),
     ];
   }
 
@@ -600,21 +618,44 @@ class _StationsScreenState extends State<StationsScreen> {
 
     final selectedId = widget.current?.station?.id;
 
+    return _withAds(
+      visible.length,
+      (i) => StationCard(
+        key: Key('station-favorite-$i'),
+        station: visible[i].station,
+        meters: visible[i].meters,
+        selected: visible[i].station.id == selectedId,
+        pricesState: _pricesState,
+        prices: _prices?[visible[i].station.id],
+        trailing: _star(visible[i].station),
+        onTap: () => _pick(visible[i].station),
+      ),
+    );
+  }
+
+  /// Os [count] cards de [card], com um anúncio a cada [kStationsAdEvery].
+  ///
+  /// Um lugar só para as duas listas — a da busca e a dos favoritos —, para a
+  /// regra de onde entra anúncio não ser escrita duas vezes.
+  ///
+  /// O slot é o mesmo do feed, e a moldura também: rótulo "PUBLICIDADE",
+  /// borda, cantos de 6 e 24 px de folga. O card de posto é branco, de cantos
+  /// 18, e o card **inteiro** é um botão — a folga maior que os 12 px entre
+  /// cards é o que afasta o anúncio do toque de quem escolhe um posto. A
+  /// largura é a mesma dos cards (o banner é pedido com a largura medida do
+  /// slot); a altura vai até `kFeedBannerMaxHeight`, abaixo da de um card com
+  /// preços — maior seria o lado agressivo.
+  List<Widget> _withAds(int count, Widget Function(int index) card) {
     return [
-      for (var i = 0; i < visible.length; i++)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: StationCard(
-            key: Key('station-favorite-$i'),
-            station: visible[i].station,
-            meters: visible[i].meters,
-            selected: visible[i].station.id == selectedId,
-            pricesState: _pricesState,
-            prices: _prices?[visible[i].station.id],
-            trailing: _star(visible[i].station),
-            onTap: () => _pick(visible[i].station),
+      for (var i = 0; i < count; i++) ...[
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: card(i)),
+        if (stationAdAfter(i, count) case final ad?)
+          FeedBannerSlot(
+            key: ValueKey('stations-ad-$ad'),
+            anchorId: 'stations-ad-$ad',
+            banners: _banners,
           ),
-        ),
+      ],
     ];
   }
 

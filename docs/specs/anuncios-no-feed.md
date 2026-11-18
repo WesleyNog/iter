@@ -59,6 +59,59 @@ depois de a aba fechar.
 `--dart-define` escrito no comentário do `AndroidManifest.xml` derruba o
 `processDebugMainManifest` com "Error parsing AndroidManifest.xml".
 
+## Na lista de postos (13/11/2026)
+
+Pedido do dono — a fronteira "anúncio fora do feed" era "perguntar antes", e
+foi ele quem pediu: um banner em "Postos da região" (a lista que o
+abastecimento abre), "de 5 em 5, algo não tão agressivo", do tamanho dos cards.
+
+- **Um anúncio depois de cada quinto posto**, nunca depois do último, e
+  nenhum em lista de até cinco (`stationAdAfter`, `lib/Utils/stationAds.dart`).
+  Fixo, não irregular: ali a pessoa veio escolher um posto e quase sempre
+  escolhe entre os primeiros, que a lista põe por distância — cinco cards
+  limpos deixam a escolha comum sem anúncio na frente.
+- **A âncora é o número de ordem** (`stations-ad-0`, `-1`…), não o id do posto
+  de antes: o filtro de texto refaz a lista a cada letra, e ancorado no posto
+  cada letra pediria um banner novo — requisição sem impressão. Tem teste.
+- **Mesmo slot e mesma moldura do feed** (`FeedBannerSlot`/`FeedAdSlot`):
+  rótulo, borda, cantos de 6, 24 px de folga. O card de posto é branco, de
+  cantos 18, e é **inteiro** um botão — a folga maior que os 12 px entre cards
+  é o que afasta o anúncio do toque de escolher. Largura igual à dos cards;
+  altura até `kFeedBannerMaxHeight` (100), abaixo da de um card com preços.
+- Vale para a lista da busca e para Favoritos (uma regra só, `_withAds`). Não
+  entrou em "Postos favoritos" do menu nem no mapa.
+- **Bloco: por ora o mesmo do feed** (`stationsBannerUnit`). A política
+  permite; perde-se só o relatório separado. Criado um bloco próprio no
+  AdMob, troca-se `_stationsBannerReal` em `adUnits.dart`.
+
+### Produção, 13/11: "o anúncio tenta aparecer e some"
+
+O slot desenha a moldura reservada e some quando o pedido volta sem anúncio —
+é o desenho ("anúncio que não veio faz o slot sumir inteiro"). O build sem a
+flag mostra o anúncio de demonstração no mesmo `release`, e a **única**
+diferença entre os dois binários é o id do bloco: o que falha é a resposta do
+bloco real, não o código. Suspeita principal: app recém-publicado ainda em
+*limited ad serving* (loja não vinculada no AdMob ou *app readiness review*
+pendente), ou conta AdMob ainda em análise. Para ter certeza, o código do
+erro: `debugPrint` imprime em release, então `adb logcat -s flutter Ads` com
+o aparelho no cabo mostra `anúncio: sem banner (LoadAdError(code: …))` — 3 é
+sem preenchimento (lado do AdMob), 1 é pedido inválido (bloco/app id).
+
+**Causa confirmada e resolvida em 18/11.** O app do AdMob estava sem loja
+vinculada ("Detalhes da app store: —") e em "Requer revisão". Três passos, sem
+build novo — a `1.3.0+8` da loja passou a receber anúncio real sozinha:
+
+1. **Vincular a loja** (AdMob → Configurações do app → Detalhes da app store).
+   A busca do AdMob só achou `com.mna.iter` dias depois da publicação: ele tem
+   índice próprio, 24–48 h e às vezes uma semana.
+2. **Verificar o app pelo `app-ads.txt`.** Falhou com "seus detalhes não
+   correspondem às informações da sua conta" — mensagem genérica: o arquivo
+   estava certo, o que faltava era o campo **Site** da ficha da Play (Play
+   Console → Configurações da loja → Dados de contato), que tinha só e-mail e
+   política de privacidade. Sem Site, o crawler não sabe onde procurar. Depois
+   de salvar, o AdMob levou ~1 dia para reler.
+3. **Revisão** → "Verificado" + "Pronta" em 18/11.
+
 ## O que destrava a etapa 2 — e onde cada item está
 
 1. ~~O `release` do Android assina com a chave de debug.~~ **Resolvido em
@@ -69,8 +122,8 @@ depois de a aba fechar.
 3. **App Check e um orçamento de faturamento** — pendentes, e são passos de
    console. Fazer antes de chamar os doze testadores.
 4. ~~`app-ads.txt` exige um domínio.~~ **Publicado em 16/09/2026** em
-   `https://iter-mn.web.app/app-ads.txt`. Falta declarar esse site na ficha da
-   Play (Configurações da loja → site) para o crawler do AdMob achá-lo.
+   `https://iter-mn.web.app/app-ads.txt`. Site declarado na ficha da Play em
+   17/11/2026 e verificado pelo AdMob em 18/11.
 5. ~~A escolha LGPD.~~ **Decidida: só não personalizado** (decisão 7).
 
 **Antes do primeiro build de produção:** cadastrar os aparelhos do dono como

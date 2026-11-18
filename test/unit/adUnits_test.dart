@@ -11,7 +11,11 @@ void main() {
   group('o bloco real exige as DUAS travas', () {
     test('release COM a flag: real', () {
       expect(
-        feedBannerUnit(TargetPlatform.android, release: true, realRequested: true),
+        feedBannerUnit(
+          TargetPlatform.android,
+          release: true,
+          realRequested: true,
+        ),
         _realAndroid,
       );
       expect(
@@ -20,15 +24,22 @@ void main() {
       );
     });
 
-    test('release SEM a flag — o build do teste fechado — continua demonstração', () {
-      // É o caso que a flag existe para cobrir: os doze testadores são
-      // conhecidos do dono, e anúncio real na mão deles é tráfego inválido.
-      expect(
-        feedBannerUnit(TargetPlatform.android, release: true, realRequested: false),
-        _demoAndroid,
-      );
-      expect(usingRealAds(release: true, realRequested: false), isFalse);
-    });
+    test(
+      'release SEM a flag — o build do teste fechado — continua demonstração',
+      () {
+        // É o caso que a flag existe para cobrir: os doze testadores são
+        // conhecidos do dono, e anúncio real na mão deles é tráfego inválido.
+        expect(
+          feedBannerUnit(
+            TargetPlatform.android,
+            release: true,
+            realRequested: false,
+          ),
+          _demoAndroid,
+        );
+        expect(usingRealAds(release: true, realRequested: false), isFalse);
+      },
+    );
 
     test('debug COM a flag continua demonstração', () {
       // `flutter run --dart-define=ANUNCIOS_REAIS=true` no aparelho do dono
@@ -42,8 +53,49 @@ void main() {
 
     test('debug sem a flag: demonstração', () {
       expect(
-        feedBannerUnit(TargetPlatform.android, release: false, realRequested: false),
+        feedBannerUnit(
+          TargetPlatform.android,
+          release: false,
+          realRequested: false,
+        ),
         _demoAndroid,
+      );
+    });
+  });
+
+  group('a lista de postos', () {
+    test('as mesmas duas travas do feed', () {
+      expect(
+        stationsBannerUnit(
+          TargetPlatform.android,
+          release: true,
+          realRequested: true,
+        ),
+        _realAndroid,
+      );
+      expect(
+        stationsBannerUnit(
+          TargetPlatform.android,
+          release: true,
+          realRequested: false,
+        ),
+        _demoAndroid,
+      );
+      expect(
+        stationsBannerUnit(
+          TargetPlatform.iOS,
+          release: false,
+          realRequested: true,
+        ),
+        _demoIos,
+      );
+      expect(
+        stationsBannerUnit(
+          TargetPlatform.macOS,
+          release: true,
+          realRequested: true,
+        ),
+        isNull,
       );
     });
   });
@@ -54,7 +106,11 @@ void main() {
       isNull,
     );
     expect(
-      feedBannerUnit(TargetPlatform.linux, release: false, realRequested: false),
+      feedBannerUnit(
+        TargetPlatform.linux,
+        release: false,
+        realRequested: false,
+      ),
       isNull,
     );
   });

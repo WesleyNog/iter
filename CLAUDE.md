@@ -1111,6 +1111,19 @@ google_mobile_ads 9.1.0 does not compile without it. XML comments cannot contain
 `site/app-ads.txt` is served from `iter-mn.web.app`; the Play listing has to name
 that site for AdMob's crawler to find it.
 
+"Postos da região" also carries a banner: one after every fifth station, never
+after the last (`stationAdAfter` in `Utils/stationAds.dart`), same
+`FeedBannerSlot`/`FeedAdSlot` as the feed. Its anchor is the **ordinal**
+(`stations-ad-0`), not the preceding station's id — the text filter rebuilds
+the list on every keystroke, and a station anchor would request a new banner
+per letter. `stationsBannerUnit()` still points at the feed's real unit; swap
+`_stationsBannerReal` once a dedicated unit exists in AdMob.
+
+A slot that draws its reserved frame and then vanishes is a request that came
+back empty — by design. The demo and real builds differ only in the unit id,
+so when demo shows and real does not, read the error code before touching
+code: `debugPrint` prints in release, `adb logcat -s flutter Ads`.
+
 ## Known incomplete work
 
 Two files are intentionally empty placeholders: `lib/route.dart` and

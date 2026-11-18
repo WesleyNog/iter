@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/screens/stationsScreen.dart';
+import 'package:iter/services/feedBanners.dart';
 import 'package:iter/services/geocoding.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
+import 'package:iter/widget/feedAdSlot.dart';
+import 'package:iter/widget/feedBannerSlot.dart';
+import 'package:iter/widget/stationCard.dart';
 
 NearbyStation _near(
   String id,
@@ -78,6 +82,7 @@ Future<List<StationChoice?>> _open(
   _Chamadas? chamadas,
   Stream<List<FuelStation>> Function()? favorites,
   DateTime? aroundStaleFrom,
+  FeedBanners? banners,
 }) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1.0;
@@ -126,6 +131,7 @@ Future<List<StationChoice?>> _open(
                     placeSearch: (query, {lat, lng}) =>
                         (places ?? (_) async => [_lugar])(query),
                     onOpenSettings: () => calls.settings++,
+                    banners: banners,
                   ),
                 ),
               ),
@@ -179,6 +185,17 @@ List<String> _titles(WidgetTester tester) => tester
     .widgetList<Text>(find.byKey(const Key('station-title')))
     .map((t) => t.data!)
     .toList();
+
+class _FakeBanner implements LoadedBanner {
+  @override
+  Widget get view => const ColoredBox(key: Key('banner'), color: Colors.orange);
+
+  @override
+  double get height => 60;
+
+  @override
+  void dispose() {}
+}
 
 void main() {
   group('a lista', () {
@@ -816,6 +833,173 @@ void main() {
       );
 
       expect(find.text('Posto do Zé'), findsOneWidget);
+    });
+  });
+  group('anúncio — um a cada cinco postos', () {
+    /// Doze postos, metade no Centro: o filtro "centro" deixa seis.
+    final doze = [
+      for (var i = 0; i < 12; i++)
+        _near(
+          'node-$i',
+          'Posto $i',
+          100.0 * (i + 1),
+          suburb: i.isEven ? 'Centro' : 'Benfica',
+        ),
+    ];
+
+    late List<int> widths;
+
+    /// Os banners falsos. Criados **dentro** do teste, pela razão que o
+    /// `feedBannerSlot_test` registra: fora da zona de tempo simulado, o
+    /// `Future` do carregador conclui numa fila que o `pump` não esvazia.
+    FeedBanners banners() {
+      widths = [];
+      final banners = FeedBanners(
+        unitId: 'unidade',
+        load: ({required unitId, required width, required maxHeight}) async {
+          widths.add(width);
+          return _FakeBanner();
+        },
+      );
+      addTearDown(banners.dispose);
+      return banners;
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump();
+    }
+
+    double top(WidgetTester tester, String key) =>
+        tester.getTopLeft(find.byKey(Key(key))).dy;
+
+    testWidgets('depois do quinto e do décimo posto', (tester) async {
+      await _open(tester, nearby: Future.value(_ok(doze)), banners: banners());
+      await settle(tester);
+
+      expect(find.byType(FeedBannerSlot), findsNWidgets(2));
+      expect(
+        top(tester, 'stations-ad-0'),
+        greaterThan(top(tester, 'station-item-4')),
+      );
+      expect(
+        top(tester, 'stations-ad-0'),
+        lessThan(top(tester, 'station-item-5')),
+      );
+      expect(
+        top(tester, 'stations-ad-1'),
+        greaterThan(top(tester, 'station-item-9')),
+      );
+      expect(
+        top(tester, 'stations-ad-1'),
+        lessThan(top(tester, 'station-item-10')),
+      );
+      expect(find.byKey(const Key('banner')), findsNWidgets(2));
+    });
+
+    testWidgets('na largura dos cards de posto', (tester) async {
+      // A causa, não o sintoma: o banner é pedido com a largura de dentro da
+      // moldura, e a moldura ocupa a mesma coluna que os cards.
+      await _open(tester, nearby: Future.value(_ok(doze)), banners: banners());
+      await settle(tester);
+
+      final card = tester.getSize(find.byKey(const Key('station-item-0')));
+      expect(
+        widths.first,
+        (card.width - 2 * FeedAdSlot.borderWidth).truncate(),
+      );
+    });
+
+    testWidgets('filtrar não pede banner novo a cada letra', (tester) async {
+      await _open(tester, nearby: Future.value(_ok(doze)), banners: banners());
+      await settle(tester);
+      expect(widths, hasLength(2));
+
+      await tester.enterText(find.byKey(const Key('stations-filter')), 'cen');
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('stations-filter')),
+        'centro',
+      );
+      await settle(tester);
+
+      // Seis postos: só o primeiro anúncio, e é o mesmo banner de antes.
+      expect(find.byType(FeedBannerSlot), findsOneWidget);
+      expect(find.byKey(const Key('stations-ad-0')), findsOneWidget);
+      expect(widths, hasLength(2));
+    });
+
+    testWidgets('até cinco postos, nenhum anúncio', (tester) async {
+      await _open(
+        tester,
+        nearby: Future.value(_ok(doze.take(5).toList())),
+        banners: banners(),
+      );
+      await settle(tester);
+
+      expect(find.byType(FeedBannerSlot), findsNothing);
+      expect(widths, isEmpty);
+    });
+
+    testWidgets('sem anúncio para aquele pedido, o slot some inteiro', (
+      tester,
+    ) async {
+      final semAnuncio = FeedBanners(
+        unitId: 'unidade',
+        load: ({required unitId, required width, required maxHeight}) async =>
+            null,
+      );
+      addTearDown(semAnuncio.dispose);
+
+      await _open(tester, nearby: Future.value(_ok(doze)), banners: semAnuncio);
+      await settle(tester);
+
+      expect(find.text('PUBLICIDADE'), findsNothing);
+      expect(find.byType(StationCard), findsNWidgets(12));
+    });
+
+    testWidgets('não imita o card de posto', (tester) async {
+      // O card de posto é branco, de cantos 18. A moldura do anúncio não tem
+      // cor própria e tem cantos de 6 — e o rótulo em cima.
+      await _open(tester, nearby: Future.value(_ok(doze)), banners: banners());
+      await settle(tester);
+
+      final card = tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byKey(const Key('station-item-0')),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      final moldura =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(
+                          of: find.byKey(const Key('stations-ad-0')),
+                          matching: find.byType(Container),
+                        )
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+
+      final raioCard =
+          ((card.shape! as RoundedRectangleBorder).borderRadius as BorderRadius)
+              .topLeft
+              .x;
+      final raioMoldura = (moldura.borderRadius! as BorderRadius).topLeft.x;
+
+      expect(moldura.color, isNot(card.color));
+      expect((raioCard - raioMoldura).abs(), greaterThanOrEqualTo(4));
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('stations-ad-0')),
+          matching: find.text('PUBLICIDADE'),
+        ),
+        findsOneWidget,
+      );
     });
   });
 }
