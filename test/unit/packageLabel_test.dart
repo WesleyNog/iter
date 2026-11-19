@@ -136,6 +136,329 @@ List<OcrLine> _fotoA() {
   ];
 }
 
+// As duas fotos do leitor 2 (`docs/specs/leitor-de-pacotes-2.md`), lidas em
+// 2026-11-19 pelo Vision da Apple no Mac com os ajustes do canal do iOS
+// (`TextReader.swift`: preciso, pt-BR, sem correção de idioma, com as
+// palavras), e os códigos pelo detector do Vision, só QR e Code 128, na mesma
+// imagem das linhas. O texto está como o OCR devolveu ("Pue" por "Rua",
+// "Hentque", "Fortalezo", "Envle"). As palavras entram quando a linha tem mais
+// de uma, e as posições têm três casas, não duas: 0,01 de 1052 px são 10 px.
+//
+// **Anonimizadas.** Nome e apelido do destinatário, rua, número, complemento,
+// referência e CEP, o remetente, a NF, a chave da DANFE e o número do envio
+// são fictícios do mesmo tamanho, nas mesmas caixas. O envio falso é o mesmo
+// no JSON do QR, no código de cima e no número impresso. O CEP falso fica na
+// faixa de Fortaleza, e a rua falsa tem duas palavras de 4 letras ou mais,
+// para a conferência pela rua. Ficam os bairros e a letra. A lista dos
+// valores reais trocados fica fora do repositório, junto das fotos.
+
+/// O [_on] com as palavras da linha, como o canal do iOS entrega.
+OcrLine Function(String, double, double, double, double, [List<OcrLine>])
+_onWords(Size size) {
+  final on = _on(size);
+  return (text, top, left, width, height, [words = const []]) =>
+      OcrLine(text, on(text, top, left, width, height).box, elements: words);
+}
+
+/// Saco amarelo, 620×1052. O bairro quebra para a linha de baixo, e a chave
+/// da DANFE também decodifica.
+const _etiqueta1Size = Size(620, 1052);
+const _etiqueta1Envio = '48000000001';
+const _etiqueta1Cep = '60999011';
+const _etiqueta1Qr = [
+  Offset(494.4, 499.1),
+  Offset(574.2, 499.3),
+  Offset(584.9, 568.4),
+  Offset(500.9, 575.3),
+];
+
+/// Os três códigos da captura, na ordem do Vision: a chave da DANFE, o
+/// código de cima e o QR.
+const _etiqueta1Codigos = [
+  ScannedCode(
+    '35261100000000000000550020000100011000000000',
+    CodeKind.linear,
+    corners: [
+      Offset(207.1, 639.8),
+      Offset(571.1, 639.8),
+      Offset(572.7, 732.3),
+      Offset(208.7, 732.3),
+    ],
+  ),
+  ScannedCode(
+    _etiqueta1Envio,
+    CodeKind.linear,
+    corners: [
+      Offset(223.2, 147.3),
+      Offset(519.0, 136.9),
+      Offset(520.6, 226.9),
+      Offset(224.8, 235.3),
+    ],
+  ),
+  ScannedCode(
+    '{"id":"$_etiqueta1Envio","t":"lm"}',
+    CodeKind.qr,
+    corners: _etiqueta1Qr,
+  ),
+];
+
+List<OcrLine> _etiqueta1() {
+  final l = _onWords(_etiqueta1Size);
+  return [
+    l('FSP02', .123, .167, .144, .024),
+    l('48000000001', .216, .516, .223, .026),
+    l('67 FSP02 XF BA1 1 17:00', .238, .137, .784, .061, [
+      l('67', .251, .137, .154, .048),
+      l('FSP02', .246, .298, .258, .050),
+      l('XF', .244, .563, .088, .046),
+      l('BA1', .242, .657, .097, .047),
+      l('1', .241, .762, .050, .046),
+      l('17', .238, .818, .102, .047),
+      l('00', .238, .818, .102, .047),
+    ]),
+    l('16 SCE3', .312, .157, .543, .069, [
+      l('16', .312, .157, .221, .069),
+      l('SCE3', .312, .393, .308, .069),
+    ]),
+    l('17:00', .335, .816, .111, .025, [
+      l('17', .335, .816, .111, .025),
+      l('00', .335, .816, .111, .025),
+    ]),
+    l('FSP02 > FBA01 > SCE3 > 6', .401, .410, .371, .019, [
+      l('FSP02', .401, .410, .085, .019),
+      l('FBA01', .401, .527, .089, .019),
+      l('SCE3', .401, .652, .073, .019),
+      l('6', .401, .752, .028, .019),
+    ]),
+    l('SEX 20/11/2026', .422, .235, .250, .027, [
+      l('SEX', .423, .235, .060, .026),
+      l('20', .422, .300, .184, .027),
+      l('11', .422, .300, .184, .027),
+      l('2026', .422, .300, .184, .027),
+    ]),
+    l('NF: 10001', .422, .574, .178, .028, [
+      l('NF', .422, .574, .068, .027),
+      l('10001', .422, .647, .104, .027),
+    ]),
+    l(
+      'Clara luana Monteiro de carvalho (CL20250101000000)',
+      .451,
+      .154,
+      .601,
+      .023,
+      [
+        l('Clara', .455, .154, .065, .019),
+        l('luana', .454, .223, .069, .019),
+        l('Monteiro', .453, .296, .096, .019),
+        l('de', .453, .396, .027, .018),
+        l('carvalho', .453, .426, .096, .019),
+        l('CL20250101000000', .451, .526, .229, .020),
+      ],
+    ),
+    l(
+      'Endereço: Rua Dom Exemplo da Mata 258, Rodolfo',
+      .486,
+      .145,
+      .585,
+      .026,
+      [
+        l('Endereço', .491, .145, .123, .022),
+        l('Rua', .490, .272, .047, .020),
+        l('Dom', .490, .323, .056, .020),
+        l('Exemplo', .489, .382, .098, .021),
+        l('da', .488, .483, .034, .020),
+        l('Mata', .488, .522, .060, .020),
+        l('258', .487, .585, .051, .020),
+        l('Rodolfo', .486, .640, .089, .021),
+      ],
+    ),
+    l('Teófilo', .508, .142, .087, .017),
+    l('CEP: 60999011', .529, .138, .210, .020, [
+      l('CEP', .529, .138, .073, .020),
+      l('60999011', .529, .215, .134, .020),
+    ]),
+    l('Cidade de destino: Fortaleza, Ceará', .547, .138, .424, .024, [
+      l('Cidade', .551, .138, .089, .020),
+      l('de', .550, .230, .035, .018),
+      l('destino', .549, .268, .100, .019),
+      l('Fortaleza', .548, .372, .112, .019),
+      l('Ceará', .547, .487, .075, .020),
+    ]),
+    l('Complemento: Apto', .569, .138, .247, .023, [
+      l('Complemento', .570, .138, .181, .022),
+      l('Apto', .569, .322, .063, .020),
+    ]),
+    l('R', .563, .852, .029, .017),
+    l('DANFE', .644, .208, .025, .034),
+    l('SIMPLIFICADO', .623, .228, .027, .069),
+    l('Chave de acceso', .695, .115, .202, .022, [
+      l('Chave', .700, .115, .077, .017),
+      l('de', .699, .193, .035, .016),
+      l('acceso', .695, .229, .088, .018),
+    ]),
+    l('35261100000000000000550020000100011000000000', .682, .344, .566, .031),
+  ];
+}
+
+/// Saco preto, 574×1026, a foto inclinada. A tarja não sai na leitura
+/// inteira: é a segunda olhada que a acha ([_etiqueta2Faixa]).
+const _etiqueta2Size = Size(574, 1026);
+const _etiqueta2Envio = '48000000002';
+const _etiqueta2Cep = '60999012';
+const _etiqueta2Qr = [
+  Offset(273.3, 562.2),
+  Offset(378.5, 575.1),
+  Offset(370.7, 681.3),
+  Offset(263.2, 670.9),
+];
+
+/// Os dois códigos da captura, na ordem do Vision: o código de cima e o QR.
+const _etiqueta2Codigos = [
+  ScannedCode(
+    _etiqueta2Envio,
+    CodeKind.linear,
+    corners: [
+      Offset(200.0, 300.4),
+      Offset(399.5, 335.1),
+      Offset(394.0, 387.3),
+      Offset(193.2, 364.5),
+    ],
+  ),
+  ScannedCode(
+    '{"id":"$_etiqueta2Envio","t":"lm"}',
+    CodeKind.qr,
+    corners: _etiqueta2Qr,
+  ),
+];
+
+List<OcrLine> _etiqueta2() {
+  final l = _onWords(_etiqueta2Size);
+  return [
+    // O teclado da maquininha de cartão, ao lado da etiqueta.
+    l('MENU', .058, .599, .057, .029),
+    l('Lojista Amostra #1000001', .195, .303, .193, .016, [
+      l('Lojista', .195, .303, .057, .010),
+      l('Amostra', .197, .360, .059, .010),
+      l('1000001', .200, .420, .076, .011),
+    ]),
+    l('MXArlt os C120 01000e', .225, .298, .167, .022, [
+      l('MXArlt', .225, .298, .049, .015),
+      l('os', .228, .347, .015, .012),
+      l('C120', .229, .363, .044, .014),
+      l('01000e', .232, .407, .058, .015),
+    ]),
+    l('Envle: 28000000002', .240, .292, .149, .019, [
+      l('Envle', .240, .292, .045, .013),
+      l('28000000002', .242, .337, .104, .016),
+    ]),
+    l('XSP10', .260, .252, .081, .020),
+    l('Despachar: quinta 12/1o', .282, .528, .184, .021, [
+      l('Despachar', .282, .528, .088, .016),
+      l('quinta', .286, .616, .049, .014),
+      l('12', .289, .666, .046, .014),
+      l('1o', .289, .666, .046, .014),
+    ]),
+    l('37', .376, .202, .073, .029),
+    l('9', .427, .188, .070, .035),
+    l('48 000:00002', .373, .444, .140, .022, [
+      l('48', .373, .444, .021, .015),
+      l('000', .374, .466, .119, .021),
+      l('00002', .374, .466, .119, .021),
+    ]),
+    l('XSP10', .386, .321, .114, .030),
+    l('XSP9_2 05:30', .392, .460, .223, .052, [
+      l('XSP9_2', .392, .460, .141, .046),
+      l('05', .402, .600, .083, .041),
+      l('30', .402, .600, .083, .041),
+    ]),
+    l('SCE3', .424, .311, .220, .057),
+    l('20:00', .455, .548, .134, .032, [
+      l('20', .455, .548, .134, .032),
+      l('00', .455, .548, .134, .032),
+    ]),
+    l('XSP10 > XSP9 > SCE3 > 7', .480, .308, .224, .027, [
+      l('XSP10', .480, .308, .058, .019),
+      l('XSP9', .484, .377, .051, .018),
+      l('SCE3', .487, .443, .048, .018),
+      l('7', .490, .506, .026, .017),
+    ]),
+    l('SEX 20/11/2026', .503, .288, .150, .021, [
+      l('SEX', .503, .288, .041, .014),
+      l('20', .506, .329, .108, .018),
+      l('11', .506, .329, .108, .018),
+      l('2026', .506, .329, .108, .018),
+    ]),
+    l('NF: 10002', .513, .451, .108, .018, [
+      l('NF', .513, .451, .040, .014),
+      l('10002', .516, .492, .067, .015),
+    ]),
+    l('Helena Souza de Lopes (HELENA123)', .527, .155, .300, .032, [
+      l('Helena', .527, .155, .056, .016),
+      l('Souza', .531, .211, .050, .016),
+      l('de', .534, .262, .025, .014),
+      l('Lopes', .536, .287, .056, .016),
+      l('HELENA123', .539, .343, .112, .020),
+    ]),
+    l('Endereço: Pue Modelo Ensaio 552, Hentque', .541, .151, .303, .029, [
+      l('Endereço', .541, .151, .074, .016),
+      l('Pue', .545, .225, .028, .012),
+      l('Modelo', .547, .254, .050, .013),
+      l('Ensaio', .550, .304, .047, .013),
+      l('552', .553, .352, .031, .012),
+      l('Hentque', .555, .382, .072, .016),
+    ]),
+    l('Jorge', .554, .153, .042, .010),
+    l('CEP: 60999012', .560, .147, .148, .025, [
+      l('CEP', .560, .147, .045, .018),
+      l('60999012', .563, .193, .102, .022),
+    ]),
+    l('Cidade de destino : Fortalezo, Ceará', .576, .141, .258, .027, [
+      l('Cidade', .576, .141, .055, .015),
+      l('de', .580, .196, .019, .012),
+      l('destino', .581, .215, .057, .014),
+      l('Fortalezo', .585, .279, .071, .015),
+      l('Ceará', .589, .351, .048, .014),
+    ]),
+    l('Complemento : Bloco b7 opto 305', .587, .141, .240, .025, [
+      l('Complemento', .587, .141, .102, .017),
+      l('Bloco', .594, .251, .043, .013),
+      l('b7', .596, .294, .019, .012),
+      l('opto', .597, .313, .035, .013),
+      l('305', .599, .348, .033, .013),
+    ]),
+    l('Referenca Próx ao poco do sapo', .598, .137, .227, .025, [
+      l('Referenca', .598, .137, .078, .016),
+      l('Próx', .603, .216, .035, .013),
+      l('ao', .605, .252, .021, .012),
+      l('poco', .606, .273, .035, .013),
+      l('do', .608, .309, .021, .012),
+      l('sapo', .610, .330, .034, .013),
+    ]),
+    l(
+      'DANFE:35261100000000000000550030000100021000000000',
+      .720,
+      .075,
+      .571,
+      .045,
+      [
+        l('DANFE', .720, .075, .571, .045),
+        l(
+          '35261100000000000000550030000100021000000000',
+          .720,
+          .075,
+          .571,
+          .045,
+        ),
+      ],
+    ),
+  ];
+}
+
+/// A segunda olhada na etiqueta 2, a primeira tentativa de `_lookAtStripe`:
+/// a faixa justa ([stripeReach]) ampliada 4× e binarizada. As posições são
+/// do recorte ampliado, como o canal devolve.
+const _etiqueta2Faixa = [OcrLine('R', Rect.fromLTRB(212, 54, 254, 102))];
+
 List<OcrLine> _without(List<OcrLine> lines, String text) =>
     lines.where((line) => line.text != text).toList();
 
@@ -539,6 +862,133 @@ void main() {
     test('sem a tarja na leitura inteira, a letra é nula — nunca palpite', () {
       expect(_read(_fotoA(), qr: _fotoAQr).type, isNull);
     });
+  });
+
+  group('as duas etiquetas do leitor 2', () {
+    test('etiqueta 1: Rodolfo Teófilo, residencial, parada pelo CEP', () {
+      final read = readLabel(
+        shipmentId: _etiqueta1Envio,
+        qrCorners: _etiqueta1Qr,
+        lines: _etiqueta1(),
+        window: Offset.zero & _etiqueta1Size,
+      );
+
+      expect(read.bairro, 'Rodolfo Teófilo');
+      expect(read.otherCityBairro, isNull);
+      expect(read.type, PackageType.residencial);
+      expect(read.cep, _etiqueta1Cep);
+      expect(read.houseNumber, '258');
+      expect(read.stopKey, '$_etiqueta1Cep 258');
+    });
+
+    test('etiqueta 2: Henrique Jorge, com o "Hentque" que o OCR leu', () {
+      final read = readLabel(
+        shipmentId: _etiqueta2Envio,
+        qrCorners: _etiqueta2Qr,
+        lines: _etiqueta2(),
+        window: Offset.zero & _etiqueta2Size,
+      );
+
+      expect(read.bairro, 'Henrique Jorge');
+      expect(read.rawBairro, 'Hentque Jorge');
+      expect(read.otherCityBairro, isNull);
+      expect(read.cep, _etiqueta2Cep);
+      expect(read.houseNumber, '552');
+      expect(read.stopKey, '$_etiqueta2Cep 552');
+      // Na leitura inteira o Vision não devolve a tarja: nulo, nunca palpite.
+      expect(read.type, isNull);
+    });
+
+    test('etiqueta 2: a letra impressa sai na segunda olhada', () {
+      final read = readLabel(
+        shipmentId: _etiqueta2Envio,
+        qrCorners: _etiqueta2Qr,
+        lines: _etiqueta2(),
+        window: Offset.zero & _etiqueta2Size,
+      ).withType(letterIn(_etiqueta2Faixa));
+
+      // Como na tela: a leitura inteira, e a letra do recorte por cima.
+      expect(read.type, PackageType.residencial);
+      expect(read.bairro, 'Henrique Jorge');
+    });
+
+    for (final (name, foto, size, qr, codigos, envio, bairro) in [
+      (
+        'etiqueta 1',
+        _etiqueta1,
+        _etiqueta1Size,
+        _etiqueta1Qr,
+        _etiqueta1Codigos,
+        _etiqueta1Envio,
+        'Rodolfo Teófilo',
+      ),
+      (
+        'etiqueta 2',
+        _etiqueta2,
+        _etiqueta2Size,
+        _etiqueta2Qr,
+        _etiqueta2Codigos,
+        _etiqueta2Envio,
+        'Henrique Jorge',
+      ),
+    ]) {
+      final soCodigos = [
+        for (final code in codigos)
+          if (code.kind == CodeKind.linear) code,
+      ];
+
+      test('$name: o QR e o código de cima dão o mesmo envio', () {
+        final result = identityFrom(codigos, window: Offset.zero & size);
+
+        final label = result.labels.single;
+        expect(label.shipmentId, envio);
+        expect(label.fromQr, isTrue);
+        expect(label.qrCorners, qr);
+        // O achado de 2026-11-18, agora num fixture: o código de cima é o id
+        // do QR.
+        expect(result.sameIdOnBoth, isTrue);
+        expect(result.rejected, isNull);
+      });
+
+      test('$name: sem o QR, o código de cima dentro da mira conta', () {
+        final result = identityFrom(soCodigos, window: Offset.zero & size);
+
+        final label = result.labels.single;
+        expect(label.shipmentId, envio);
+        expect(label.fromQr, isFalse);
+        expect(label.qrCorners, isEmpty);
+        expect(result.rejected, isNull);
+
+        // A mira só nos 60% de baixo, onde fica o QR: o código de cima fica
+        // de fora. A chave da DANFE da etiqueta 1 fica dentro, e não conta
+        // nem rejeita.
+        final embaixo = Rect.fromLTRB(
+          0,
+          size.height * .4,
+          size.width,
+          size.height,
+        );
+        final fora = identityFrom(soCodigos, window: embaixo);
+        expect(fora.labels, isEmpty);
+        expect(fora.rejected, isNull);
+      });
+
+      test('$name: pelo código de cima, letra "?" e o bairro do texto', () {
+        final label = identityFrom(
+          soCodigos,
+          window: Offset.zero & size,
+        ).labels.single;
+        final read = readLabel(
+          shipmentId: label.shipmentId,
+          qrCorners: label.qrCorners,
+          lines: foto(),
+          window: Offset.zero & size,
+        );
+
+        expect(read.type, isNull);
+        expect(read.bairro, bairro);
+      });
+    }
   });
 
   group('CEP sem a âncora, só dentro da mira', () {
