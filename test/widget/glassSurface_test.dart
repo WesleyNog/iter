@@ -111,6 +111,72 @@ void main() {
     expect(size.height, 62);
   });
 
+  // Sobre o fosco do `ScanFrame`, que já desfoca a câmera, um segundo filtro
+  // reamostraria o quadro inteiro a cada frame da câmera sem borrar nada a
+  // mais. Sem o filtro, o resto do material fica.
+  group('blur: 0', () {
+    testWidgets('não cria o BackdropFilter', (tester) async {
+      await _pump(
+        tester,
+        const GlassSurface(blur: 0, child: SizedBox(width: 80, height: 40)),
+      );
+
+      expect(find.byType(BackdropFilter), findsNothing);
+    });
+
+    testWidgets('mantém recorte, brilho, borda e sombra', (tester) async {
+      await _pump(
+        tester,
+        const GlassSurface(
+          blur: 0,
+          padding: EdgeInsets.all(20),
+          child: SizedBox(width: 40, height: 20),
+        ),
+      );
+
+      expect(find.byType(ClipRRect), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(GlassSurface),
+          matching: find.byType(IgnorePointer),
+        ),
+        findsOneWidget,
+      );
+      // O mesmo tamanho do vidro desfocado: 1 de borda de cada lado.
+      final size = tester.getSize(find.byType(GlassSurface));
+      expect(size.width, 82);
+      expect(size.height, 62);
+
+      final decorations = tester
+          .widgetList<Container>(
+            find.descendant(
+              of: find.byType(GlassSurface),
+              matching: find.byType(Container),
+            ),
+          )
+          .map((container) => container.decoration)
+          .whereType<BoxDecoration>();
+      final fill = Colors.white.withValues(alpha: GlassSurface.defaultOpacity);
+      expect(decorations.where((d) => d.boxShadow != null), isNotEmpty);
+      expect(decorations.where((d) => d.gradient != null), isNotEmpty);
+      expect(decorations.where((d) => d.color == fill), isNotEmpty);
+    });
+
+    testWidgets('o círculo continua recortado em oval', (tester) async {
+      await _pump(
+        tester,
+        const GlassSurface(
+          blur: 0,
+          circle: true,
+          child: SizedBox(width: 60, height: 60),
+        ),
+      );
+
+      expect(find.byType(ClipOval), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsNothing);
+    });
+  });
+
   testWidgets('opacidade do vidro é configurável', (tester) async {
     // O sheet do "+" carrega texto e precisa de mais fundo que uma barra de
     // ícones — a diferença é justificada, então é parâmetro.

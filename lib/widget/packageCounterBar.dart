@@ -1,42 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:iter/Utils/packageLabel.dart';
 import 'package:iter/Utils/packageSession.dart';
+import 'package:iter/Utils/packageStyle.dart';
 import 'package:iter/widget/packageList.dart';
 
-/// Quanto destaque cada tipo recebe.
-///
-/// Decisão de produto, não de estilo, e por isso tem nome e teste. O **A** é a
-/// agência ou o Place, que às vezes está fechado e sai da rota: é o número que
-/// o entregador confere antes de lançar o total no app do Mercado Livre. O
-/// **C** é comércio, que tem horário — pede atenção, mas não sai da carga. O R
-/// é o resto da carga e não disputa o olhar.
-///
-/// O destaque é **só de cor**, nunca de tamanho: no aparelho, o A maior que os
-/// outros fazia a linha parecer desalinhada, e os quatro contadores dividem a
-/// largura por igual.
-enum ChipEmphasis { normal, alerta, forte }
-
-ChipEmphasis emphasisOf(PackageType type) {
-  switch (type) {
-    case PackageType.residencial:
-      return ChipEmphasis.normal;
-    case PackageType.comercial:
-      return ChipEmphasis.alerta;
-    case PackageType.agencia:
-      return ChipEmphasis.forte;
-  }
-}
-
-Color _emphasisColor(ChipEmphasis emphasis) {
-  switch (emphasis) {
-    case ChipEmphasis.normal:
-      return Colors.white;
-    case ChipEmphasis.alerta:
-      return Colors.amber.shade400;
-    case ChipEmphasis.forte:
-      return Colors.deepOrange.shade500;
-  }
-}
+// O destaque de cada tipo mora com as cores do leitor; quem já o importava
+// daqui continua importando.
+export 'package:iter/Utils/packageStyle.dart' show ChipEmphasis, emphasisOf;
 
 /// A contagem por cima da câmera: total, paradas, cada tipo, os bairros e o
 /// Finalizar.
@@ -196,11 +166,10 @@ class PackageTypeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = _emphasisColor(emphasis);
-    final strong = emphasis == ChipEmphasis.forte;
-    final textColor = strong ? Colors.white : color;
+    // O painel ainda é o preto; o vidro troca o chip junto com ele.
+    final colors = chipColors(emphasis, surface: ReaderSurface.dark);
     final style = TextStyle(
-      color: textColor,
+      color: colors.text,
       fontSize: 18,
       fontWeight: emphasis == ChipEmphasis.normal
           ? FontWeight.w500
@@ -210,18 +179,9 @@ class PackageTypeChip extends StatelessWidget {
 
     return Material(
       // O forte é cheio; o alerta, só contorno e um véu da cor; o normal não
-      // tem cor nenhuma. Três níveis que se distinguem até sem ver cor.
-      color: switch (emphasis) {
-        ChipEmphasis.normal => Colors.transparent,
-        ChipEmphasis.alerta => color.withValues(alpha: 0.18),
-        ChipEmphasis.forte => color,
-      },
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: emphasis == ChipEmphasis.normal ? Colors.white38 : color,
-          width: 1.5,
-        ),
-      ),
+      // tem cor nenhuma — ver [chipColors].
+      color: colors.fill,
+      shape: StadiumBorder(side: BorderSide(color: colors.border, width: 1.5)),
       child: InkWell(
         onTap: onTap,
         customBorder: const StadiumBorder(),
@@ -239,7 +199,7 @@ class PackageTypeChip extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(icon, color: textColor, size: 20),
+                          Icon(icon, color: colors.text, size: 20),
                           const SizedBox(width: 4),
                           Text('$count', style: style),
                         ],
@@ -263,11 +223,15 @@ class PackageTypeBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final type = this.type;
     final emphasis = type == null ? ChipEmphasis.normal : emphasisOf(type);
+    // As cores do painel preto até o cartão novo trocar o badge por
+    // `badgeColors`.
     final color = type == null
         ? Colors.grey.shade500
-        : emphasis == ChipEmphasis.normal
-        ? Colors.grey.shade800
-        : _emphasisColor(emphasis);
+        : switch (emphasis) {
+            ChipEmphasis.normal => Colors.grey.shade800,
+            ChipEmphasis.alerta => ReaderTone.darkAlerta,
+            ChipEmphasis.forte => ReaderTone.darkForte,
+          };
 
     return Container(
       width: 36,

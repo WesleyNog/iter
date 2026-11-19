@@ -47,6 +47,12 @@ class GlassSurface extends StatelessWidget {
 
   final Widget child;
 
+  /// O sigma do desfoque. `0` não cria o `BackdropFilter` e mantém o resto do
+  /// material — recorte, borda, fundo e sombra.
+  ///
+  /// É para vidro sobre um fundo que **já** é desfocado: no leitor de pacotes,
+  /// o cartão e o painel ficam sobre o fosco do `ScanFrame`, e um segundo
+  /// filtro reamostraria a câmera a cada quadro sem borrar nada a mais.
   final double blur;
 
   /// Quanto do vidro é branco — quanto **menor**, mais o fundo atravessa.
@@ -80,10 +86,13 @@ class GlassSurface extends StatelessWidget {
     final radius = borderRadius ?? BorderRadius.circular(_defaultRadius);
     final shape = circle ? BoxShape.circle : BoxShape.rectangle;
 
-    final filtered = BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-      child: _bordered(radius, shape),
-    );
+    final bordered = _bordered(radius, shape);
+    final surface = blur > 0
+        ? BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+            child: bordered,
+          )
+        : bordered;
 
     return Container(
       // A sombra fica **fora** do recorte: dentro dele seria cortada junto com
@@ -94,8 +103,8 @@ class GlassSurface extends StatelessWidget {
         boxShadow: shadow ?? _defaultShadow,
       ),
       child: circle
-          ? ClipOval(child: filtered)
-          : ClipRRect(borderRadius: radius, child: filtered),
+          ? ClipOval(child: surface)
+          : ClipRRect(borderRadius: radius, child: surface),
     );
   }
 
