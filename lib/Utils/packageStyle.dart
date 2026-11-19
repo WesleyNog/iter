@@ -220,6 +220,8 @@ BadgeColors badgeColors(PackageType? type) {
 ///
 /// O texto lido aparece entre aspas como veio, para o entregador o achar na
 /// etiqueta.
+///
+/// Num conflito, a frase diz quem discorda ([PackageEntry.conflictKind]).
 ({String text, bool warn}) bairroSourceLine(PackageEntry entry) {
   switch (entry.bairroSource) {
     case BairroSource.label:
@@ -231,7 +233,13 @@ BadgeColors badgeColors(PackageType? type) {
     case BairroSource.cepOnly:
       return (text: 'pelo CEP · sem confirmação', warn: true);
     case BairroSource.conflict:
-      return (text: 'etiqueta e CEP discordam', warn: true);
+      final text = switch (entry.conflictKind) {
+        ConflictKind.labels => 'dois bairros lidos na etiqueta',
+        ConflictKind.ceps => 'dois CEPs lidos',
+        // Sem tipo não acontece: todo conflito da sessão nasce com um.
+        ConflictKind.labelAndCep || null => 'etiqueta e CEP discordam',
+      };
+      return (text: text, warn: true);
     case BairroSource.manual:
       return (text: 'escolhido por você', warn: false);
     case null:
@@ -242,6 +250,14 @@ BadgeColors badgeColors(PackageType? type) {
           : (text: 'lido "$raw", fora da lista', warn: true);
   }
 }
+
+/// De onde veio um dos nomes de um conflito, para ir ao lado dele: "Papicu ·
+/// na etiqueta", "Pici · pelo CEP".
+String candidateOriginLabel(CandidateOrigin origin) => switch (origin) {
+  CandidateOrigin.label => 'na etiqueta',
+  CandidateOrigin.cep => 'pelo CEP',
+  CandidateOrigin.otherFrame => 'lido em outro quadro',
+};
 
 /// O final do número do envio — os dígitos impressos embaixo do código de
 /// barras. É como achar na mão o pacote que a linha descreve.

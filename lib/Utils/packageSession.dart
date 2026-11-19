@@ -39,6 +39,37 @@ enum CheckReason {
   semLetra,
 }
 
+/// Quem discorda de quem num conflito. A pergunta é sempre "X ou Y?", mas
+/// duas leituras da etiqueta não discordam pelo mesmo motivo que a etiqueta
+/// e o CEP, e o entregador confere cada caso de um jeito.
+enum ConflictKind {
+  /// Duas leituras da etiqueta, com nomes diferentes.
+  labels,
+
+  /// O nome lido na etiqueta e o bairro pelo CEP.
+  labelAndCep,
+
+  /// Dois CEPs lidos, de bairros diferentes.
+  ceps,
+}
+
+/// De onde veio um dos dois nomes de um conflito — o que a lista escreve ao
+/// lado de cada um.
+enum CandidateOrigin {
+  /// Lido na etiqueta: o nome da primeira leitura que trouxe um.
+  label,
+
+  /// Pelo CEP: o bairro da primeira leitura que trouxe um CEP.
+  cep,
+
+  /// Do mesmo lado que o outro candidato, numa leitura depois, que discordou
+  /// dele — o segundo nome lido, ou o segundo CEP.
+  otherFrame,
+}
+
+/// Um dos dois nomes de um conflito, com a sua origem.
+typedef ConflictCandidate = ({String bairro, CandidateOrigin origin});
+
 /// Um pacote lido nesta sessão.
 ///
 /// Guarda a **evidência** — o que a etiqueta e o CEP disseram, cada lado da
@@ -61,30 +92,36 @@ class PackageEntry {
     this.street,
     this.stopKey,
     BairroDecision decision = const BairroDecision.none(),
+    ConflictKind? conflictKind,
   }) : _labelCity = labelCity,
-       _decision = decision;
+       _decision = decision,
+       _conflictKind = conflictKind;
 
-  factory PackageEntry.fromRead(LabelRead read) => PackageEntry._(
-    shipmentId: read.shipmentId,
-    type: read.type,
-    labelBairro: read.bairro,
-    rawBairro: read.rawBairro,
-    otherCityBairro: read.otherCityBairro,
-    labelCity: _labelCityOf(read),
-    cepBairro: read.cepBairro,
-    streetConfirmed: read.streetConfirmed,
-    cep: read.cep,
-    houseNumber: read.houseNumber,
-    street: read.street,
-    stopKey: read.stopKey,
-    decision: decideBairro(
+  factory PackageEntry.fromRead(LabelRead read) {
+    final decision = decideBairro(
       labelBairro: read.bairro,
       rawLabel: read.rawBairro,
       otherCityBairro: read.otherCityBairro,
       cepBairro: read.cepBairro,
       streetConfirmed: read.streetConfirmed,
-    ),
-  );
+    );
+    return PackageEntry._(
+      shipmentId: read.shipmentId,
+      type: read.type,
+      labelBairro: read.bairro,
+      rawBairro: read.rawBairro,
+      otherCityBairro: read.otherCityBairro,
+      labelCity: _labelCityOf(read),
+      cepBairro: read.cepBairro,
+      streetConfirmed: read.streetConfirmed,
+      cep: read.cep,
+      houseNumber: read.houseNumber,
+      street: read.street,
+      stopKey: read.stopKey,
+      decision: decision,
+      conflictKind: _kindOf(decision),
+    );
+  }
 
   final String shipmentId;
 
@@ -133,6 +170,10 @@ class PackageEntry {
 
   final BairroDecision _decision;
 
+  /// Quem discorda de quem, quando [_decision] é um conflito; `null` fora
+  /// dele.
+  final ConflictKind? _conflictKind;
+
   /// O bairro decidido. Sempre um nome de `bairrosDaRegiao`, ou `null`: sem
   /// bairro, ou num conflito.
   String? get bairro => _decision.bairro;
@@ -140,8 +181,42 @@ class PackageEntry {
   /// De onde veio [bairro]; [BairroSource.manual] é a escolha do entregador.
   BairroSource? get bairroSource => _decision.source;
 
-  /// Os dois nomes de um conflito, na ordem em que chegaram — o "X ou Y?".
+  /// Os dois nomes de um conflito — o "X ou Y?". A ordem é a de
+  /// [conflictCandidates]: o lado da etiqueta antes do CEP, e no mesmo lado a
+  /// primeira leitura antes da que discordou dela.
   List<String> get candidates => _decision.candidates;
+
+  /// Quem discorda de quem; `null` fora de um conflito.
+  ConflictKind? get conflictKind => _conflictKind;
+
+  /// Os dois nomes de um conflito, cada um com a sua origem, na ordem de
+  /// [candidates]; vazio fora de um conflito.
+  ///
+  /// A origem sai do tipo, e não é guardada à parte: um conflito entre os
+  /// lados põe a etiqueta antes do CEP ([BairroDecision.conflict]), e um do
+  /// mesmo lado põe o que estava antes do que chegou. Guardada à parte, uma
+  /// lista podia mudar sem a outra.
+  List<ConflictCandidate> get conflictCandidates {
+    final origins = switch (_conflictKind) {
+      null => const <CandidateOrigin>[],
+      ConflictKind.labels => const [
+        CandidateOrigin.label,
+        CandidateOrigin.otherFrame,
+      ],
+      ConflictKind.labelAndCep => const [
+        CandidateOrigin.label,
+        CandidateOrigin.cep,
+      ],
+      ConflictKind.ceps => const [
+        CandidateOrigin.cep,
+        CandidateOrigin.otherFrame,
+      ],
+    };
+    return [
+      for (final (i, bairro) in candidates.indexed)
+        (bairro: bairro, origin: origins[i]),
+    ];
+  }
 
   /// Por que o pacote está em "A conferir", na ordem do enum.
   List<CheckReason> get checkReasons => [
@@ -171,6 +246,9 @@ class PackageEntry {
   /// A mesma entrada com outra letra, ou outra decisão. Carrega toda a
   /// evidência: um campo que ficasse para trás sumiria em silêncio no toque
   /// que só deveria trocar a letra.
+  ///
+  /// Uma decisão nova é a do entregador, que nunca é conflito: o tipo some
+  /// com os candidatos.
   PackageEntry _with({PackageType? type, BairroDecision? decision}) =>
       PackageEntry._(
         shipmentId: shipmentId,
@@ -186,6 +264,7 @@ class PackageEntry {
         street: street,
         stopKey: stopKey,
         decision: decision ?? _decision,
+        conflictKind: decision == null ? _conflictKind : null,
       );
 
   /// Soma uma leitura nova do mesmo pacote à evidência e refaz a decisão.
@@ -212,6 +291,14 @@ class PackageEntry {
   /// e cidades diferentes, é o dígito da cidade lido errado num deles, e
   /// continua conflito.
   ///
+  /// E o nome que casou **sem** cidade é recasado na cidade do pacote — a do
+  /// [cep], venha de que leitura vier ([_inCity]) —, antes de qualquer
+  /// comparação e nas duas ordens. Um quadro só com o CEP de Caucaia e outro
+  /// só com "Centro" davam o Centro de Fortaleza, sem marca nenhuma.
+  ///
+  /// Num conflito, [conflictKind] diz quem discorda: o mesmo lado em duas
+  /// leituras, ou a etiqueta e o CEP.
+  ///
   /// Só [BairroSource.manual] e [BairroSource.conflict] ficam presos. A
   /// escolha do entregador é o que corrigir quer dizer; e o conflito
   /// guarda só o primeiro valor de cada lado, então refazer a decisão o
@@ -221,14 +308,25 @@ class PackageEntry {
   /// trocada pela leitura seguinte — nem o "R" que finalmente apareceu
   /// depois de o entregador ter tocado em "A".
   PackageEntry _filledFrom(LabelRead read) {
-    var labelBairro = this.labelBairro;
-    var rawBairro = this.rawBairro;
-    var otherCityBairro = this.otherCityBairro;
-    var labelCity = _labelCity;
+    final cep = this.cep ?? read.cep;
+    final city = cityOfCep(cep);
+    final stored = _inCity((
+      bairro: this.labelBairro,
+      raw: this.rawBairro,
+      otherCity: this.otherCityBairro,
+      city: _labelCity,
+    ), city);
+    final incoming = _inCity(_labelSideOf(read), city);
+
+    var labelBairro = stored.bairro;
+    var rawBairro = stored.raw;
+    var otherCityBairro = stored.otherCity;
+    var labelCity = stored.city;
     final name = otherCityBairro ?? labelBairro;
-    final readName = read.otherCityBairro ?? read.bairro;
-    final readCity = _labelCityOf(read);
+    final readName = incoming.otherCity ?? incoming.bairro;
+    final readCity = incoming.city;
     BairroDecision? clash;
+    ConflictKind? clashKind;
 
     // Dois nomes da mesma chave, e só um deles casou com cidade.
     final citySettles =
@@ -238,19 +336,20 @@ class PackageEntry {
         _printedKey(name) == _printedKey(readName);
 
     if (readName == null) {
-      if (name == null) rawBairro ??= read.rawBairro;
+      if (name == null) rawBairro ??= incoming.raw;
     } else if (readName == name) {
-      labelBairro ??= read.bairro;
-      otherCityBairro ??= read.otherCityBairro;
-      rawBairro ??= read.rawBairro;
+      labelBairro ??= incoming.bairro;
+      otherCityBairro ??= incoming.otherCity;
+      rawBairro ??= incoming.raw;
       labelCity ??= readCity;
     } else if (name == null || (citySettles && readCity != null)) {
-      labelBairro = read.bairro;
-      rawBairro = read.rawBairro;
-      otherCityBairro = read.otherCityBairro;
+      labelBairro = incoming.bairro;
+      rawBairro = incoming.raw;
+      otherCityBairro = incoming.otherCity;
       labelCity = readCity;
     } else if (!citySettles) {
       clash = BairroDecision.conflict(name, readName);
+      clashKind = ConflictKind.labels;
     }
 
     var cepBairro = this.cepBairro;
@@ -265,13 +364,24 @@ class PackageEntry {
     } else if (read.cepBairro == cepBairro) {
       streetConfirmed = streetConfirmed || read.streetConfirmed;
       street ??= read.street;
-    } else if (read.cepBairro != null) {
-      clash ??= BairroDecision.conflict(cepBairro, read.cepBairro!);
+    } else if (read.cepBairro != null && clash == null) {
+      clash = BairroDecision.conflict(cepBairro, read.cepBairro!);
+      clashKind = ConflictKind.ceps;
     }
 
     final stuck =
         bairroSource == BairroSource.manual ||
         bairroSource == BairroSource.conflict;
+    final decision = stuck
+        ? _decision
+        : clash ??
+              decideBairro(
+                labelBairro: labelBairro,
+                rawLabel: rawBairro,
+                otherCityBairro: otherCityBairro,
+                cepBairro: cepBairro,
+                streetConfirmed: streetConfirmed,
+              );
 
     return PackageEntry._(
       shipmentId: shipmentId,
@@ -282,20 +392,16 @@ class PackageEntry {
       labelCity: labelCity,
       cepBairro: cepBairro,
       streetConfirmed: streetConfirmed,
-      cep: cep ?? read.cep,
+      cep: cep,
       houseNumber: houseNumber ?? read.houseNumber,
       street: street,
       stopKey: stopKey ?? read.stopKey,
-      decision: stuck
-          ? _decision
-          : clash ??
-                decideBairro(
-                  labelBairro: labelBairro,
-                  rawLabel: rawBairro,
-                  otherCityBairro: otherCityBairro,
-                  cepBairro: cepBairro,
-                  streetConfirmed: streetConfirmed,
-                ),
+      decision: decision,
+      conflictKind: stuck
+          ? _conflictKind
+          : clash != null
+          ? clashKind
+          : _kindOf(decision),
     );
   }
 
@@ -313,7 +419,8 @@ class PackageEntry {
       stopKey == other.stopKey &&
       bairro == other.bairro &&
       bairroSource == other.bairroSource &&
-      _sameList(candidates, other.candidates);
+      _sameList(candidates, other.candidates) &&
+      _conflictKind == other._conflictKind;
 }
 
 bool _sameList(List<String> a, List<String> b) {
@@ -331,6 +438,58 @@ RegionCity? _labelCityOf(LabelRead read) =>
     read.otherCityBairro == null && read.bairro == null
     ? null
     : cityOfCep(read.cep);
+
+/// O lado da etiqueta, de um pacote ou de uma leitura: o nome da lista que
+/// casou, o texto lido, o nome de outra cidade e a cidade com que o nome
+/// casou (`null` = sem cidade).
+typedef _LabelSide = ({
+  String? bairro,
+  String? raw,
+  String? otherCity,
+  RegionCity? city,
+});
+
+_LabelSide _labelSideOf(LabelRead read) => (
+  bairro: read.bairro,
+  raw: read.rawBairro,
+  otherCity: read.otherCityBairro,
+  city: _labelCityOf(read),
+);
+
+/// [side] na cidade do pacote, quando o nome dele casou **sem** cidade.
+///
+/// Um quadro que perdeu o CEP casa o nome com a região inteira — o "Centro"
+/// de Fortaleza —, e o CEP que outro quadro leu diz de qual cidade a
+/// etiqueta fala. O texto lido é recasado por [matchBairroOrOtherCity], o
+/// mesmo casamento de [readLabel], para sair o que a etiqueta lida inteira
+/// num quadro só daria: o nome da cidade, o de outra cidade (a "cidade não
+/// bate") ou nenhum.
+///
+/// Só o nome que casou sem cidade. O que casou com o CEP do próprio quadro
+/// já disse a cidade, e o de outra cidade já foi parado por ela.
+_LabelSide _inCity(_LabelSide side, RegionCity? city) {
+  final bairro = side.bairro;
+  if (city == null ||
+      side.city != null ||
+      side.otherCity != null ||
+      bairro == null) {
+    return side;
+  }
+
+  final match = matchBairroOrOtherCity(side.raw ?? bairro, city: city);
+  final matched = match.name != null || match.otherCity != null;
+  return (
+    bairro: match.name,
+    raw: side.raw,
+    otherCity: match.otherCity,
+    city: matched ? city : null,
+  );
+}
+
+/// O tipo do conflito que [decideBairro] dá: ela só decide entre os dois
+/// lados, então um conflito dela é sempre da etiqueta com o CEP.
+ConflictKind? _kindOf(BairroDecision decision) =>
+    decision.source == BairroSource.conflict ? ConflictKind.labelAndCep : null;
 
 /// Nome da lista → a chave dele sem o sufixo de cidade: "Centro" e "Centro -
 /// Caucaia" dão "centro", o mesmo texto impresso. Sai de [bairroKeysOf], para

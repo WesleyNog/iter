@@ -604,6 +604,248 @@ void main() {
     });
   });
 
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 7c: um quadro leu só o CEP,
+  // outro só o nome. O nome casou sem cidade — o "Centro" de Fortaleza —, e a
+  // cidade estava no pacote o tempo todo, no CEP do outro quadro.
+  group('a cidade do pacote vale para o nome lido sem cidade', () {
+    // CEPs inventados, dentro da faixa de cada cidade.
+    const caucaia = '61609001';
+    const fortaleza = '60999001';
+
+    final soCep = _evidence('1', cep: caucaia);
+    final soCentro = _evidence('1', bairro: 'Centro');
+    final soCoco = _evidence('1', bairro: 'Cocó');
+
+    test('só o CEP de Caucaia num quadro e só "Centro" no outro: "Centro - '
+        'Caucaia", nas duas ordens', () {
+      for (final reads in [
+        [soCep, soCentro],
+        [soCentro, soCep],
+      ]) {
+        final session = PackageSession()..add(reads.first);
+
+        final outcome = session.add(reads.last);
+
+        final entry = session['1']!;
+        expect(outcome, ReadOutcome.completed);
+        expect(entry.bairro, 'Centro - Caucaia');
+        expect(entry.bairroSource, BairroSource.label);
+        expect(entry.labelBairro, 'Centro - Caucaia');
+        expect(entry.rawBairro, 'Centro');
+        expect(entry.cep, caucaia);
+        expect(entry.checkReasons, isEmpty);
+        expect(session.pacotesPorBairro, {'Centro - Caucaia': 1});
+      }
+    });
+
+    test('só um CEP de Caucaia e só "Cocó": cidade não bate, nas duas '
+        'ordens', () {
+      // "Cocó" existe exato em Fortaleza, e não em Caucaia: é a regra da 4
+      // — o nome lido limpo de outra cidade nunca casa sozinho, nem vira o
+      // Toco de Caucaia pelo parecido.
+      for (final reads in [
+        [soCep, soCoco],
+        [soCoco, soCep],
+      ]) {
+        final session = PackageSession();
+        for (final read in reads) {
+          session.add(read);
+        }
+
+        final entry = session['1']!;
+        expect(entry.bairro, isNull);
+        expect(entry.bairroSource, isNull);
+        expect(entry.labelBairro, isNull);
+        expect(entry.otherCityBairro, 'Cocó');
+        expect(entry.rawBairro, 'Cocó');
+        expect(entry.checkReasons, [CheckReason.cidadeNaoBate]);
+        expect(session.pacotesPorBairro, isEmpty);
+        expect(session.unmatchedBairros, isEmpty);
+      }
+    });
+
+    test('com o CEP da mesma cidade, o nome fica o mesmo', () {
+      final session = PackageSession()
+        ..add(_evidence('1', cep: fortaleza))
+        ..add(soCentro);
+
+      final entry = session['1']!;
+      expect(entry.bairro, 'Centro');
+      expect(entry.bairroSource, BairroSource.label);
+      expect(entry.checkReasons, isEmpty);
+    });
+
+    test('o mesmo "Centro" sem CEP, lido de novo depois: nada de novo', () {
+      final session = PackageSession()
+        ..add(soCep)
+        ..add(soCentro);
+
+      expect(session.add(soCentro), ReadOutcome.repeated);
+      expect(session['1']!.bairro, 'Centro - Caucaia');
+    });
+
+    test('a cidade que o CEP deu ao nome conta contra outra cidade', () {
+      // O "Centro" sem CEP passou a ser o de Fortaleza pelo CEP de outro
+      // quadro. Um terceiro quadro com o CEP de Caucaia discorda dele: é o
+      // dígito da cidade lido errado num dos dois, como na 7b.
+      final session = PackageSession()
+        ..add(soCentro)
+        ..add(_evidence('1', cep: fortaleza))
+        ..add(
+          _evidence(
+            '1',
+            bairro: 'Centro - Caucaia',
+            raw: 'Centro',
+            cep: caucaia,
+          ),
+        );
+
+      final entry = session['1']!;
+      expect(entry.bairro, isNull);
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.candidates, ['Centro', 'Centro - Caucaia']);
+    });
+  });
+
+  // Tarefa 7c: o conflito diz de onde veio cada lado. "Papicu ou Aldeota?"
+  // de duas leituras da etiqueta não se confere do mesmo jeito que "Henrique
+  // Jorge ou Pici?" entre a etiqueta e o CEP.
+  group('o tipo do conflito, e a origem de cada candidato', () {
+    const label = CandidateOrigin.label;
+    const cep = CandidateOrigin.cep;
+    const otherFrame = CandidateOrigin.otherFrame;
+
+    test('duas leituras da etiqueta: labels', () {
+      final session = PackageSession()
+        ..add(_evidence('1', bairro: 'Papicu'))
+        ..add(_evidence('1', bairro: 'Aldeota'));
+
+      final entry = session['1']!;
+      expect(entry.conflictKind, ConflictKind.labels);
+      expect(entry.conflictCandidates, [
+        (bairro: 'Papicu', origin: label),
+        (bairro: 'Aldeota', origin: otherFrame),
+      ]);
+    });
+
+    test('a etiqueta e o CEP: labelAndCep, na mesma leitura ou em duas, nas '
+        'duas ordens', () {
+      final scenarios = {
+        'a mesma leitura': [
+          _evidence('1', bairro: 'Henrique Jorge', cepBairro: 'Pici'),
+        ],
+        'o nome e depois o CEP': [
+          _evidence('1', bairro: 'Henrique Jorge'),
+          _evidence('1', cepBairro: 'Pici'),
+        ],
+        'o CEP e depois o nome': [
+          _evidence('1', cepBairro: 'Pici'),
+          _evidence('1', bairro: 'Henrique Jorge'),
+        ],
+      };
+
+      for (final MapEntry(key: name, value: reads) in scenarios.entries) {
+        final session = PackageSession();
+        for (final read in reads) {
+          session.add(read);
+        }
+
+        final entry = session['1']!;
+        expect(entry.conflictKind, ConflictKind.labelAndCep, reason: name);
+        expect(entry.conflictCandidates, [
+          (bairro: 'Henrique Jorge', origin: label),
+          (bairro: 'Pici', origin: cep),
+        ], reason: name);
+      }
+    });
+
+    test('o nome de outra cidade e o CEP: labelAndCep', () {
+      final session = PackageSession()
+        ..add(_evidence('1', otherCity: 'Cocó'))
+        ..add(_evidence('1', cepBairro: 'Pici'));
+
+      final entry = session['1']!;
+      expect(entry.conflictKind, ConflictKind.labelAndCep);
+      expect(entry.conflictCandidates, [
+        (bairro: 'Cocó', origin: label),
+        (bairro: 'Pici', origin: cep),
+      ]);
+    });
+
+    test('dois bairros pelo CEP: ceps', () {
+      final session = PackageSession()
+        ..add(_evidence('1', cepBairro: 'Pici', confirmed: true))
+        ..add(_evidence('1', cepBairro: 'Henrique Jorge', confirmed: true));
+
+      final entry = session['1']!;
+      expect(entry.conflictKind, ConflictKind.ceps);
+      expect(entry.conflictCandidates, [
+        (bairro: 'Pici', origin: cep),
+        (bairro: 'Henrique Jorge', origin: otherFrame),
+      ]);
+    });
+
+    test('cada candidato é um dos de candidates, na mesma ordem', () {
+      final session = PackageSession()
+        ..add(_evidence('labels', bairro: 'Papicu'))
+        ..add(_evidence('labels', bairro: 'Aldeota'))
+        ..add(_evidence('ambos', bairro: 'Papicu', cepBairro: 'Pici'))
+        ..add(_evidence('ceps', cepBairro: 'Pici'))
+        ..add(_evidence('ceps', cepBairro: 'Aldeota'));
+
+      for (final id in ['labels', 'ambos', 'ceps']) {
+        final entry = session[id]!;
+        expect(
+          entry.conflictCandidates.map((c) => c.bairro),
+          entry.candidates,
+          reason: id,
+        );
+      }
+    });
+
+    test('uma terceira leitura não muda o tipo nem as origens', () {
+      final session = PackageSession()
+        ..add(_evidence('1', bairro: 'Papicu'))
+        ..add(_evidence('1', bairro: 'Aldeota'))
+        ..add(_evidence('1', cepBairro: 'Pici'))
+        ..add(_evidence('1', bairro: 'Papicu', cepBairro: 'Henrique Jorge'));
+
+      final entry = session['1']!;
+      expect(entry.conflictKind, ConflictKind.labels);
+      expect(entry.conflictCandidates, [
+        (bairro: 'Papicu', origin: label),
+        (bairro: 'Aldeota', origin: otherFrame),
+      ]);
+    });
+
+    test('setType mantém o tipo; setBairro o limpa', () {
+      final session = PackageSession()
+        ..add(_evidence('1', type: null, cepBairro: 'Pici'))
+        ..add(_evidence('1', type: null, cepBairro: 'Aldeota'));
+
+      session.setType('1', PackageType.agencia);
+      expect(session['1']!.conflictKind, ConflictKind.ceps);
+      expect(session['1']!.conflictCandidates, hasLength(2));
+
+      session.setBairro('1', 'Aldeota');
+      expect(session['1']!.conflictKind, isNull);
+      expect(session['1']!.conflictCandidates, isEmpty);
+    });
+
+    test('fora de um conflito, nem tipo nem candidatos', () {
+      final session = PackageSession()
+        ..add(_evidence('lido', bairro: 'Papicu'))
+        ..add(_evidence('cep', cepBairro: 'Pici'))
+        ..add(_evidence('cidade', otherCity: 'Cocó'))
+        ..add(_evidence('nada'));
+
+      for (final id in ['lido', 'cep', 'cidade', 'nada']) {
+        expect(session[id]!.conflictKind, isNull, reason: id);
+        expect(session[id]!.conflictCandidates, isEmpty, reason: id);
+      }
+    });
+  });
+
   group('a escolha do entregador', () {
     test('setBairro põe a origem em manual e limpa os candidatos', () {
       final session = PackageSession()

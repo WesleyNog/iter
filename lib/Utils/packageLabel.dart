@@ -556,9 +556,9 @@ _Address? _addressOf(List<OcrLine> lines) {
 /// que pode ser um CEP ilegível que não encerrou o endereço.
 ///
 /// Com [city], um texto que é o nome exato, ou o apelido, de **outra** cidade
-/// também encerra a busca, sem nome e com `otherCity` ([_matchIn]): a
-/// etiqueta disse um bairro, e procurar outro nas linhas de baixo seria
-/// escolher contra ela.
+/// também encerra a busca, sem nome e com `otherCity`
+/// ([matchBairroOrOtherCity]): a etiqueta disse um bairro, e procurar outro
+/// nas linhas de baixo seria escolher contra ela.
 ({String? name, String? raw, String? otherCity}) _bairroOf(
   _Address address,
   RegionCity? city,
@@ -566,7 +566,7 @@ _Address? _addressOf(List<OcrLine> lines) {
   final afterComma = _bairroText(address.text);
 
   for (final text in [?afterComma, ...address.lines.skip(1)]) {
-    final match = _matchIn(text, city);
+    final match = matchBairroOrOtherCity(text, city: city);
     if (match.name != null || match.otherCity != null) {
       return (name: match.name, raw: text, otherCity: match.otherCity);
     }
@@ -765,7 +765,8 @@ final Map<String, String> _bairroKeys = {
 /// **Sem [city]** é o casamento de antes, exatamente, e sem apelido nenhum:
 /// um apelido descreve como os Correios chamam um lugar de **uma** cidade, e
 /// sem o CEP não há prova de qual cidade a etiqueta fala.
-String? matchBairro(String raw, {RegionCity? city}) => _matchIn(raw, city).name;
+String? matchBairro(String raw, {RegionCity? city}) =>
+    matchBairroOrOtherCity(raw, city: city).name;
 
 /// O casamento de [matchBairro], dizendo também o nome de outra cidade que o
 /// parou no passo 3 — a sessão mostra esse caso como "cidade não bate", e não
@@ -774,7 +775,14 @@ String? matchBairro(String raw, {RegionCity? city}) => _matchIn(raw, city).name;
 /// Num nome que existe em duas outras cidades ("Siqueira" com CEP de
 /// Caucaia), vale a primeira na ordem de [RegionCity], Fortaleza antes. Nada
 /// se grava por ele: o pacote fica sem bairro do mesmo jeito.
-({String? name, String? otherCity}) _matchIn(String raw, RegionCity? city) {
+///
+/// A sessão o usa também, para recasar na cidade do pacote um nome que um
+/// quadro sem CEP casou sem cidade (`PackageSession`): o resultado tem de ser
+/// o mesmo que a etiqueta lida inteira daria.
+({String? name, String? otherCity}) matchBairroOrOtherCity(
+  String raw, {
+  RegionCity? city,
+}) {
   final key = normalizeKey(raw);
   if (key.isEmpty) return (name: null, otherCity: null);
 

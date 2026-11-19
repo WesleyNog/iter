@@ -230,6 +230,95 @@ void main() {
     });
   });
 
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 7c: o conflito diz de onde
+  // veio cada lado.
+  group('bairroSourceLine — o tipo do conflito', () {
+    /// O pacote depois de [reads], todas do mesmo envio.
+    PackageEntry after(List<LabelRead> reads) {
+      final session = PackageSession();
+      for (final read in reads) {
+        session.add(read);
+      }
+      return session[_id]!;
+    }
+
+    final cases = <ConflictKind, (PackageEntry Function(), String)>{
+      ConflictKind.labels: (
+        () => after([_read(bairro: 'Papicu'), _read(bairro: 'Aldeota')]),
+        'dois bairros lidos na etiqueta',
+      ),
+      ConflictKind.labelAndCep: (
+        () => _entry(bairro: 'Papicu', cepBairro: 'Pici'),
+        'etiqueta e CEP discordam',
+      ),
+      ConflictKind.ceps: (
+        () => after([_read(cepBairro: 'Pici'), _read(cepBairro: 'Aldeota')]),
+        'dois CEPs lidos',
+      ),
+    };
+
+    test('todo tipo tem o seu caso', () {
+      expect(cases.keys, unorderedEquals(ConflictKind.values));
+    });
+
+    for (final MapEntry(key: kind, value: (build, text)) in cases.entries) {
+      test('${kind.name}: "$text", com alerta', () {
+        final entry = build();
+
+        expect(entry.conflictKind, kind);
+        expect(bairroSourceLine(entry), (text: text, warn: true));
+        expect(entry.checkReasons, [CheckReason.conflito]);
+      });
+    }
+
+    test('uma frase por tipo, nenhuma igual à de outra origem', () {
+      final conflicts = {
+        for (final (build, _) in cases.values) bairroSourceLine(build()).text,
+      };
+      final others = {
+        for (final entry in [
+          _entry(bairro: 'Papicu'),
+          _entry(bairro: 'Papicu', cepBairro: 'Papicu'),
+          _entry(cepBairro: 'Pici', confirmed: true),
+          _entry(cepBairro: 'Pici'),
+          _manual(),
+          _entry(raw: 'Água Fria'),
+          _entry(otherCity: 'Cocó'),
+          _entry(),
+        ])
+          bairroSourceLine(entry).text,
+      };
+
+      expect(conflicts, hasLength(ConflictKind.values.length));
+      expect(conflicts.intersection(others), isEmpty);
+    });
+  });
+
+  group('candidateOriginLabel', () {
+    test('uma frase por origem', () {
+      expect(candidateOriginLabel(CandidateOrigin.label), 'na etiqueta');
+      expect(candidateOriginLabel(CandidateOrigin.cep), 'pelo CEP');
+      expect(
+        candidateOriginLabel(CandidateOrigin.otherFrame),
+        'lido em outro quadro',
+      );
+    });
+
+    test('cada candidato de um conflito com a sua origem', () {
+      final session = PackageSession()
+        ..add(_read(bairro: 'Papicu'))
+        ..add(_read(cepBairro: 'Pici'));
+
+      expect(
+        [
+          for (final (:bairro, :origin) in session[_id]!.conflictCandidates)
+            '$bairro · ${candidateOriginLabel(origin)}',
+        ],
+        ['Papicu · na etiqueta', 'Pici · pelo CEP'],
+      );
+    });
+  });
+
   group('checkReasonLabel', () {
     test('uma frase por razão, no singular e no plural', () {
       expect(
