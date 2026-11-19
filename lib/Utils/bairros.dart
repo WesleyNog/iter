@@ -18,6 +18,71 @@ final List<String> bairrosDaRegiao = {
   ...maracanau_bairros,
 }.toList()..sort((a, b) => normalizeKey(a).compareTo(normalizeKey(b)));
 
+/// As três cidades da lista, com o nome e os bairros de cada uma.
+///
+/// Existe porque a cidade passou a vir da faixa do CEP (`cityOfCep`, em
+/// `cepTable.dart`): com ela, um "Centro" casa com o Centro **daquela**
+/// cidade, e não sempre com o de Fortaleza.
+enum RegionCity {
+  fortaleza('Fortaleza'),
+  caucaia('Caucaia'),
+  maracanau('Maracanaú');
+
+  const RegionCity(this.label);
+
+  /// O nome da cidade como ele aparece no sufixo dos bairros repetidos
+  /// ("Centro - Caucaia").
+  final String label;
+
+  /// A lista desta cidade, com os nomes exatamente como a rota os grava.
+  List<String> get bairros => switch (this) {
+    RegionCity.fortaleza => fortaleza_bairros,
+    RegionCity.caucaia => caucaia_bairros,
+    RegionCity.maracanau => maracanau_bairros,
+  };
+}
+
+final Map<RegionCity, Map<String, String>> _bairroKeys = {};
+
+/// Chave normalizada → nome como está na lista de [city].
+///
+/// A chave é o [normalizeKey] do nome **sem** o sufixo `" - ${city.label}"`:
+/// a etiqueta e os Correios imprimem "Centro", nunca "Centro - Caucaia", e é
+/// a cidade do CEP que diz de qual Centro se trata. O valor continua sendo o
+/// nome com o sufixo, porque é ele que a rota grava e os gráficos agrupam.
+///
+/// Fica em cache: o leitor consulta a cada etiqueta, e a lista não muda com o
+/// app aberto.
+Map<String, String> bairroKeysOf(RegionCity city) =>
+    _bairroKeys.putIfAbsent(city, () {
+      final suffix = ' - ${city.label}';
+      return Map.unmodifiable({
+        for (final bairro in city.bairros)
+          normalizeKey(
+            bairro.endsWith(suffix)
+                ? bairro.substring(0, bairro.length - suffix.length)
+                : bairro,
+          ): bairro,
+      });
+    });
+
+/// Nome como os Correios imprimem → nome da lista, por cidade.
+///
+/// Só para grafia que **não** casa exata depois de [normalizeKey], e só
+/// dentro da cidade: um apelido diz como os Correios chamam um lugar de uma
+/// cidade, e sem a cidade do CEP não há como saber de qual se fala.
+///
+/// Toda cidade tem a sua entrada, mesmo vazia, para quem consulta nunca
+/// tropeçar numa cidade ausente.
+const Map<RegionCity, Map<String, String>> correiosAliases = {
+  RegionCity.fortaleza: {
+    'Ellery': 'Vila Ellery',
+    'Sapiranga-Coité': 'Sapiranga',
+  },
+  RegionCity.caucaia: {},
+  RegionCity.maracanau: {},
+};
+
 List<String> fortaleza_bairros = [
   "Aerolândia",
   "Aeroporto",
