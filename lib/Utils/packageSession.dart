@@ -32,7 +32,9 @@ enum CheckReason {
   /// O bairro veio só do CEP, sem a rua para conferir: conta, marcado (D3).
   cepSemConfirmacao,
 
-  /// O nome lido é de outra cidade que a do CEP ([LabelRead.otherCityBairro]).
+  /// O nome lido é de outra cidade que a do CEP ([LabelRead.otherCityBairro]),
+  /// ou as leituras trouxeram CEPs de duas cidades e o pacote ficou sem
+  /// cidade.
   cidadeNaoBate,
 
   /// A letra não foi lida: o "?".
@@ -91,9 +93,11 @@ class PackageEntry {
     this.houseNumber,
     this.street,
     this.stopKey,
+    Set<RegionCity> cepCities = const {},
     BairroDecision decision = const BairroDecision.none(),
     ConflictKind? conflictKind,
   }) : _labelCity = labelCity,
+       _cepCities = cepCities,
        _decision = decision,
        _conflictKind = conflictKind;
 
@@ -118,6 +122,7 @@ class PackageEntry {
       houseNumber: read.houseNumber,
       street: read.street,
       stopKey: read.stopKey,
+      cepCities: {?cityOfCep(read.cep)},
       decision: decision,
       conflictKind: _kindOf(decision),
     );
@@ -138,6 +143,9 @@ class PackageEntry {
   final String? rawBairro;
 
   /// O nome lido que é de outra cidade que a do CEP ([LabelRead.otherCityBairro]).
+  ///
+  /// Num pacote com CEPs de duas cidades, é também o nome que casou numa
+  /// delas: o pacote não tem cidade onde ele case ([_inCity]).
   final String? otherCityBairro;
 
   /// A cidade com que o nome deste lado casou — a do CEP da leitura que o
@@ -167,6 +175,18 @@ class PackageEntry {
   final String? street;
 
   final String? stopKey;
+
+  /// As cidades dos CEPs lidos, de todas as leituras ([cityOfCep]). Um CEP
+  /// fora das três faixas não entra: não tem cidade, como um CEP que não foi
+  /// lido.
+  ///
+  /// É daqui que sai a cidade do pacote, e não do [cep], que é só o da
+  /// primeira leitura: com o primeiro valendo, a ordem em que a câmera viu
+  /// os quadros decidia o bairro. Duas cidades querem dizer que um dos CEPs
+  /// está errado — o dígito da cidade lido errado, ou o CEP de uma etiqueta
+  /// vizinha —, sem como saber qual, e aí o pacote fica sem cidade, em
+  /// "cidade não bate" ([_twoCities]).
+  final Set<RegionCity> _cepCities;
 
   final BairroDecision _decision;
 
@@ -224,7 +244,8 @@ class PackageEntry {
       CheckReason.conflito
     else if (bairroSource == BairroSource.cepOnly)
       CheckReason.cepSemConfirmacao
-    else if (bairro == null && otherCityBairro != null)
+    else if (bairro == null &&
+        (otherCityBairro != null || _twoCities(_cepCities)))
       CheckReason.cidadeNaoBate
     else if (bairro == null)
       CheckReason.semBairro,
@@ -263,6 +284,7 @@ class PackageEntry {
         houseNumber: houseNumber,
         street: street,
         stopKey: stopKey,
+        cepCities: _cepCities,
         decision: decision ?? _decision,
         conflictKind: decision == null ? _conflictKind : null,
       );
@@ -291,10 +313,18 @@ class PackageEntry {
   /// e cidades diferentes, é o dígito da cidade lido errado num deles, e
   /// continua conflito.
   ///
-  /// E o nome que casou **sem** cidade é recasado na cidade do pacote — a do
-  /// [cep], venha de que leitura vier ([_inCity]) —, antes de qualquer
-  /// comparação e nas duas ordens. Um quadro só com o CEP de Caucaia e outro
-  /// só com "Centro" davam o Centro de Fortaleza, sem marca nenhuma.
+  /// E o nome que casou **sem** cidade é recasado na cidade do pacote — a
+  /// dos CEPs lidos, venham de que leitura vierem ([_inCity]) —, antes de
+  /// qualquer comparação e nas duas ordens. Um quadro só com o CEP de
+  /// Caucaia e outro só com "Centro" davam o Centro de Fortaleza, sem marca
+  /// nenhuma.
+  ///
+  /// Com CEPs de **duas** cidades, o pacote fica sem cidade, e nenhum bairro
+  /// entra sozinho: todo nome lido vai para o lado de outra cidade
+  /// ([_inCity]), e o bairro pelo CEP é de um dos dois CEPs, sem como saber
+  /// qual tem o dígito certo. O pacote fica em "cidade não bate", em
+  /// qualquer ordem, até o toque do entregador. Um conflito continua
+  /// conflito: já pede o toque, e com os dois candidatos.
   ///
   /// Num conflito, [conflictKind] diz quem discorda: o mesmo lado em duas
   /// leituras, ou a etiqueta e o CEP.
@@ -309,14 +339,14 @@ class PackageEntry {
   /// depois de o entregador ter tocado em "A".
   PackageEntry _filledFrom(LabelRead read) {
     final cep = this.cep ?? read.cep;
-    final city = cityOfCep(cep);
+    final cities = {..._cepCities, ?cityOfCep(read.cep)};
     final stored = _inCity((
       bairro: this.labelBairro,
       raw: this.rawBairro,
       otherCity: this.otherCityBairro,
       city: _labelCity,
-    ), city);
-    final incoming = _inCity(_labelSideOf(read), city);
+    ), cities);
+    final incoming = _inCity(_labelSideOf(read), cities);
 
     var labelBairro = stored.bairro;
     var rawBairro = stored.raw;
@@ -375,12 +405,15 @@ class PackageEntry {
     final decision = stuck
         ? _decision
         : clash ??
-              decideBairro(
-                labelBairro: labelBairro,
-                rawLabel: rawBairro,
-                otherCityBairro: otherCityBairro,
-                cepBairro: cepBairro,
-                streetConfirmed: streetConfirmed,
+              _withoutCity(
+                decideBairro(
+                  labelBairro: labelBairro,
+                  rawLabel: rawBairro,
+                  otherCityBairro: otherCityBairro,
+                  cepBairro: cepBairro,
+                  streetConfirmed: streetConfirmed,
+                ),
+                cities: cities,
               );
 
     return PackageEntry._(
@@ -396,6 +429,7 @@ class PackageEntry {
       houseNumber: houseNumber ?? read.houseNumber,
       street: street,
       stopKey: stopKey ?? read.stopKey,
+      cepCities: cities,
       decision: decision,
       conflictKind: stuck
           ? _conflictKind
@@ -417,6 +451,8 @@ class PackageEntry {
       houseNumber == other.houseNumber &&
       street == other.street &&
       stopKey == other.stopKey &&
+      _cepCities.length == other._cepCities.length &&
+      _cepCities.containsAll(other._cepCities) &&
       bairro == other.bairro &&
       bairroSource == other.bairroSource &&
       _sameList(candidates, other.candidates) &&
@@ -456,7 +492,8 @@ _LabelSide _labelSideOf(LabelRead read) => (
   city: _labelCityOf(read),
 );
 
-/// [side] na cidade do pacote, quando o nome dele casou **sem** cidade.
+/// [side] na cidade do pacote — a dos CEPs lidos, [cities] —, quando o nome
+/// dele casou **sem** cidade.
 ///
 /// Um quadro que perdeu o CEP casa o nome com a região inteira — o "Centro"
 /// de Fortaleza —, e o CEP que outro quadro leu diz de qual cidade a
@@ -467,15 +504,29 @@ _LabelSide _labelSideOf(LabelRead read) => (
 ///
 /// Só o nome que casou sem cidade. O que casou com o CEP do próprio quadro
 /// já disse a cidade, e o de outra cidade já foi parado por ela.
-_LabelSide _inCity(_LabelSide side, RegionCity? city) {
+///
+/// Com CEPs de **duas** cidades, o pacote não tem cidade onde nome nenhum
+/// case, e todo nome lido — com cidade ou sem — vai para o lado de outra
+/// cidade, como o que [matchBairro] para no passo 3: não entra sozinho, e a
+/// lista diz 'lido "X", de outra cidade', em vez de "lido na etiqueta". A
+/// cidade com que ele casou fica, para a regra da mesma chave comparar como
+/// antes.
+_LabelSide _inCity(_LabelSide side, Set<RegionCity> cities) {
   final bairro = side.bairro;
-  if (city == null ||
-      side.city != null ||
-      side.otherCity != null ||
-      bairro == null) {
-    return side;
+  if (bairro == null || cities.isEmpty) return side;
+
+  if (_twoCities(cities)) {
+    return (
+      bairro: null,
+      raw: side.raw,
+      otherCity: side.otherCity ?? bairro,
+      city: side.city,
+    );
   }
 
+  if (side.city != null || side.otherCity != null) return side;
+
+  final city = cities.single;
   final match = matchBairroOrOtherCity(side.raw ?? bairro, city: city);
   final matched = match.name != null || match.otherCity != null;
   return (
@@ -485,6 +536,25 @@ _LabelSide _inCity(_LabelSide side, RegionCity? city) {
     city: matched ? city : null,
   );
 }
+
+/// CEPs de duas cidades no mesmo pacote: ele fica sem cidade. Um CEP fora
+/// das três faixas não conta como cidade ([PackageEntry._cepCities]).
+bool _twoCities(Set<RegionCity> cities) => cities.length > 1;
+
+/// [decision] num pacote com CEPs de [cities]: com duas cidades, nenhum
+/// bairro entra sozinho.
+///
+/// O nome lido já chega aqui do lado de outra cidade ([_inCity]); o que
+/// sobra é o bairro pelo CEP, que é de um dos dois CEPs — e a rua que o
+/// confirma protege de um dígito errado da rua, não diz qual dos dois tem o
+/// dígito da cidade certo. Um conflito fica: já pede o toque, e com os
+/// candidatos.
+BairroDecision _withoutCity(
+  BairroDecision decision, {
+  required Set<RegionCity> cities,
+}) => _twoCities(cities) && decision.source != BairroSource.conflict
+    ? const BairroDecision.none()
+    : decision;
 
 /// O tipo do conflito que [decideBairro] dá: ela só decide entre os dois
 /// lados, então um conflito dela é sempre da etiqueta com o CEP.

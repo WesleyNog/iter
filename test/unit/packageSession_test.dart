@@ -707,6 +707,219 @@ void main() {
     });
   });
 
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 7d: um quadro leu só o CEP de
+  // Caucaia, outro leu "Centro" com o CEP de Fortaleza. Valia o primeiro CEP:
+  // o pacote saía "Centro" sem marca, ou "Centro - Caucaia", conforme a ordem
+  // em que a câmera viu os quadros. Um dos dois CEPs tem o dígito da cidade
+  // lido errado, e não há como saber qual.
+  group('CEPs de duas cidades no mesmo pacote', () {
+    // CEPs inventados: dentro da faixa de cada cidade, e um fora das três.
+    const caucaia = '61609001';
+    const outroDeCaucaia = '61609002';
+    const fortaleza = '60999001';
+    const outroDeFortaleza = '60999002';
+    const foraDaRegiao = '61759001';
+
+    final soCepDeCaucaia = _evidence('1', cep: caucaia);
+    final soCepDeFortaleza = _evidence('1', cep: fortaleza);
+    final centroDeFortaleza = _evidence('1', bairro: 'Centro', cep: fortaleza);
+    final soCentro = _evidence('1', bairro: 'Centro');
+
+    PackageSession after(Iterable<LabelRead> reads) {
+      final session = PackageSession();
+      for (final read in reads) {
+        session.add(read);
+      }
+      return session;
+    }
+
+    /// Todas as ordens de [items].
+    List<List<T>> orders<T>(List<T> items) => items.length <= 1
+        ? [items]
+        : [
+            for (final (i, first) in items.indexed)
+              for (final rest in orders([...items]..removeAt(i)))
+                [first, ...rest],
+          ];
+
+    /// Cada ordem das leituras de [reads], com o nome dela para o `reason`.
+    Iterable<(String, List<LabelRead>)> everyOrder(
+      Map<String, LabelRead> reads,
+    ) => [
+      for (final names in orders(reads.keys.toList()))
+        (names.join(' → '), [for (final name in names) reads[name]!]),
+    ];
+
+    test('só o CEP de Caucaia e "Centro" com o CEP de Fortaleza: cidade não '
+        'bate, nas duas ordens', () {
+      for (final (order, reads) in everyOrder({
+        'CEP de Caucaia': soCepDeCaucaia,
+        'Centro com CEP de Fortaleza': centroDeFortaleza,
+      })) {
+        final session = after([reads.first]);
+
+        final outcome = session.add(reads.last);
+
+        final entry = session['1']!;
+        expect(outcome, ReadOutcome.completed, reason: order);
+        expect(entry.bairro, isNull, reason: order);
+        expect(entry.bairroSource, isNull, reason: order);
+        expect(entry.candidates, isEmpty, reason: order);
+        // O nome lido passa para o lado de "outra cidade", como o "Cocó" com
+        // o CEP de Caucaia: é o que faz a lista dizer 'lido "Centro", de
+        // outra cidade', e não "lido na etiqueta" nem "fora da lista".
+        expect(entry.labelBairro, isNull, reason: order);
+        expect(entry.otherCityBairro, 'Centro', reason: order);
+        expect(entry.rawBairro, 'Centro', reason: order);
+        expect(entry.checkReasons, [CheckReason.cidadeNaoBate], reason: order);
+        expect(session.toCheck, 1, reason: order);
+        expect(session.pacotesPorBairro, isEmpty, reason: order);
+        expect(session.unmatchedBairros, isEmpty, reason: order);
+      }
+    });
+
+    test('um CEP de cada cidade e "Centro" sem CEP: cidade não bate, em '
+        'todas as ordens', () {
+      // Com o primeiro CEP valendo, "Centro" saía o de Caucaia ou o de
+      // Fortaleza conforme o CEP que a câmera viu antes.
+      for (final (order, reads) in everyOrder({
+        'CEP de Caucaia': soCepDeCaucaia,
+        'Centro sem CEP': soCentro,
+        'CEP de Fortaleza': soCepDeFortaleza,
+      })) {
+        final session = after(reads);
+
+        final entry = session['1']!;
+        expect(entry.bairro, isNull, reason: order);
+        expect(entry.bairroSource, isNull, reason: order);
+        expect(entry.labelBairro, isNull, reason: order);
+        expect(entry.otherCityBairro, isNotNull, reason: order);
+        expect(entry.rawBairro, 'Centro', reason: order);
+        expect(entry.checkReasons, [CheckReason.cidadeNaoBate], reason: order);
+        expect(session.pacotesPorBairro, isEmpty, reason: order);
+      }
+    });
+
+    test('sem nome lido nenhum, os dois CEPs bastam para marcar', () {
+      for (final (order, reads) in everyOrder({
+        'CEP de Caucaia': soCepDeCaucaia,
+        'CEP de Fortaleza': soCepDeFortaleza,
+      })) {
+        final session = after([reads.first]);
+        expect(session['1']!.checkReasons, [CheckReason.semBairro]);
+
+        final outcome = session.add(reads.last);
+
+        final entry = session['1']!;
+        expect(outcome, ReadOutcome.completed, reason: order);
+        expect(entry.bairro, isNull, reason: order);
+        expect(entry.checkReasons, [CheckReason.cidadeNaoBate], reason: order);
+      }
+    });
+
+    test('o bairro pelo CEP de uma das cidades não entra sozinho, nem com a '
+        'rua', () {
+      // O caminho da tabela (19): a rua confirma o CEP contra o dígito
+      // errado de uma rua, mas não diz qual dos dois CEPs tem o dígito da
+      // cidade certo.
+      for (final (order, reads) in everyOrder({
+        'CEP de Caucaia, com o bairro e a rua': _evidence(
+          '1',
+          cep: caucaia,
+          cepBairro: 'Centro - Caucaia',
+          confirmed: true,
+        ),
+        'CEP de Fortaleza': soCepDeFortaleza,
+      })) {
+        final session = after(reads);
+
+        final entry = session['1']!;
+        expect(entry.bairro, isNull, reason: order);
+        expect(entry.bairroSource, isNull, reason: order);
+        expect(entry.checkReasons, [CheckReason.cidadeNaoBate], reason: order);
+        expect(session.pacotesPorBairro, isEmpty, reason: order);
+      }
+    });
+
+    test('manual sobrevive, escolhido antes ou depois do segundo CEP', () {
+      void expectManual(PackageSession session, String when) {
+        final entry = session['1']!;
+        expect(entry.bairro, 'Centro - Caucaia', reason: when);
+        expect(entry.bairroSource, BairroSource.manual, reason: when);
+        expect(entry.checkReasons, isEmpty, reason: when);
+        expect(session.pacotesPorBairro, {'Centro - Caucaia': 1}, reason: when);
+      }
+
+      final depois = after([soCepDeCaucaia, centroDeFortaleza]);
+      expect(depois.setBairro('1', 'Centro - Caucaia'), isTrue);
+      depois
+        ..add(soCentro)
+        ..add(centroDeFortaleza)
+        ..add(soCepDeCaucaia);
+      expectManual(depois, 'escolhido com as duas cidades lidas');
+
+      final antes = after([soCepDeCaucaia]);
+      expect(antes.setBairro('1', 'Centro - Caucaia'), isTrue);
+      antes
+        ..add(centroDeFortaleza)
+        ..add(soCentro);
+      expectManual(antes, 'escolhido antes do CEP de Fortaleza');
+    });
+
+    test('dois CEPs da mesma cidade: como hoje, em todas as ordens', () {
+      for (final (order, reads) in everyOrder({
+        'CEP de Fortaleza': soCepDeFortaleza,
+        'Centro com outro CEP de Fortaleza': _evidence(
+          '1',
+          bairro: 'Centro',
+          cep: outroDeFortaleza,
+        ),
+      })) {
+        final session = after(reads);
+
+        final entry = session['1']!;
+        expect(entry.bairro, 'Centro', reason: order);
+        expect(entry.bairroSource, BairroSource.label, reason: order);
+        expect(entry.labelBairro, 'Centro', reason: order);
+        expect(entry.otherCityBairro, isNull, reason: order);
+        expect(entry.checkReasons, isEmpty, reason: order);
+        // O CEP guardado continua o da primeira leitura que trouxe um.
+        expect(entry.cep, reads.first.cep, reason: order);
+        expect(session.pacotesPorBairro, {'Centro': 1}, reason: order);
+      }
+
+      // E o nome sem CEP casa na cidade dos dois.
+      for (final (order, reads) in everyOrder({
+        'CEP de Caucaia': soCepDeCaucaia,
+        'Centro sem CEP': soCentro,
+        'outro CEP de Caucaia': _evidence('1', cep: outroDeCaucaia),
+      })) {
+        final entry = after(reads)['1']!;
+        expect(entry.bairro, 'Centro - Caucaia', reason: order);
+        expect(entry.bairroSource, BairroSource.label, reason: order);
+        expect(entry.checkReasons, isEmpty, reason: order);
+      }
+    });
+
+    test('um CEP fora das três faixas não é outra cidade, e não tira a do '
+        'outro CEP, em todas as ordens', () {
+      // `cityOfCep` não dá cidade a ele, como a um CEP que não foi lido: é
+      // uma entrega de fora da região, ou um dígito lido errado. Com o
+      // primeiro CEP valendo, lido antes do de Caucaia ele deixava o
+      // "Centro" sem CEP no de Fortaleza.
+      for (final (order, reads) in everyOrder({
+        'CEP fora da região': _evidence('1', cep: foraDaRegiao),
+        'CEP de Caucaia': soCepDeCaucaia,
+        'Centro sem CEP': soCentro,
+      })) {
+        final entry = after(reads)['1']!;
+        expect(entry.bairro, 'Centro - Caucaia', reason: order);
+        expect(entry.bairroSource, BairroSource.label, reason: order);
+        expect(entry.checkReasons, isEmpty, reason: order);
+      }
+    });
+  });
+
   // Tarefa 7c: o conflito diz de onde veio cada lado. "Papicu ou Aldeota?"
   // de duas leituras da etiqueta não se confere do mesmo jeito que "Henrique
   // Jorge ou Pici?" entre a etiqueta e o CEP.
