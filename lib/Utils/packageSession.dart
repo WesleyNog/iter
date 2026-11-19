@@ -14,8 +14,10 @@
 library;
 
 import 'package:iter/Utils/bairros.dart';
+import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/Utils/insucessoBairro.dart';
 import 'package:iter/Utils/packageLabel.dart';
+import 'package:iter/Utils/text.dart';
 
 /// Por que um pacote está em "A conferir". Um pacote tem no máximo uma razão
 /// de bairro, e [semLetra] à parte.
@@ -51,6 +53,7 @@ class PackageEntry {
     this.labelBairro,
     this.rawBairro,
     this.otherCityBairro,
+    RegionCity? labelCity,
     this.cepBairro,
     this.streetConfirmed = false,
     this.cep,
@@ -58,7 +61,8 @@ class PackageEntry {
     this.street,
     this.stopKey,
     BairroDecision decision = const BairroDecision.none(),
-  }) : _decision = decision;
+  }) : _labelCity = labelCity,
+       _decision = decision;
 
   factory PackageEntry.fromRead(LabelRead read) => PackageEntry._(
     shipmentId: read.shipmentId,
@@ -66,6 +70,7 @@ class PackageEntry {
     labelBairro: read.bairro,
     rawBairro: read.rawBairro,
     otherCityBairro: read.otherCityBairro,
+    labelCity: _labelCityOf(read),
     cepBairro: read.cepBairro,
     streetConfirmed: read.streetConfirmed,
     cep: read.cep,
@@ -97,6 +102,15 @@ class PackageEntry {
 
   /// O nome lido que é de outra cidade que a do CEP ([LabelRead.otherCityBairro]).
   final String? otherCityBairro;
+
+  /// A cidade com que o nome deste lado casou — a do CEP da leitura que o
+  /// trouxe, ou de uma releitura do mesmo nome. `null` = casou sem cidade.
+  ///
+  /// É o que separa o "Centro" de um quadro que perdeu o CEP, que cede ao
+  /// "Centro - Caucaia" de outro, do "Centro" que o CEP de Fortaleza deu, que
+  /// discorda dele. O [cep] não serve: vem da primeira leitura que trouxe um
+  /// CEP, que não precisa ser a que trouxe o nome.
+  final RegionCity? _labelCity;
 
   // O lado do CEP.
 
@@ -164,6 +178,7 @@ class PackageEntry {
         labelBairro: labelBairro,
         rawBairro: rawBairro,
         otherCityBairro: otherCityBairro,
+        labelCity: _labelCity,
         cepBairro: cepBairro,
         streetConfirmed: streetConfirmed,
         cep: cep,
@@ -190,6 +205,13 @@ class PackageEntry {
   /// dois ficam: [decideBairro] dá a vez ao de outra cidade, então a cidade
   /// que não bate não some porque outro quadro perdeu o CEP.
   ///
+  /// Pela mesma razão, dois nomes da **mesma chave** — "Centro" e "Centro -
+  /// Caucaia" — não são conflito quando só um deles casou com cidade: o
+  /// texto impresso é um só, um quadro perdeu o CEP e casou com o de
+  /// Fortaleza, e fica o que sabia a cidade. Se os dois casaram com cidade,
+  /// e cidades diferentes, é o dígito da cidade lido errado num deles, e
+  /// continua conflito.
+  ///
   /// Só [BairroSource.manual] e [BairroSource.conflict] ficam presos. A
   /// escolha do entregador é o que corrigir quer dizer; e o conflito
   /// guarda só o primeiro valor de cada lado, então refazer a decisão o
@@ -202,21 +224,32 @@ class PackageEntry {
     var labelBairro = this.labelBairro;
     var rawBairro = this.rawBairro;
     var otherCityBairro = this.otherCityBairro;
+    var labelCity = _labelCity;
     final name = otherCityBairro ?? labelBairro;
     final readName = read.otherCityBairro ?? read.bairro;
+    final readCity = _labelCityOf(read);
     BairroDecision? clash;
 
-    if (name == null && readName != null) {
-      labelBairro = read.bairro;
-      rawBairro = read.rawBairro;
-      otherCityBairro = read.otherCityBairro;
-    } else if (name == null) {
-      rawBairro ??= read.rawBairro;
+    // Dois nomes da mesma chave, e só um deles casou com cidade.
+    final citySettles =
+        name != null &&
+        readName != null &&
+        (labelCity == null) != (readCity == null) &&
+        _printedKey(name) == _printedKey(readName);
+
+    if (readName == null) {
+      if (name == null) rawBairro ??= read.rawBairro;
     } else if (readName == name) {
       labelBairro ??= read.bairro;
       otherCityBairro ??= read.otherCityBairro;
       rawBairro ??= read.rawBairro;
-    } else if (readName != null) {
+      labelCity ??= readCity;
+    } else if (name == null || (citySettles && readCity != null)) {
+      labelBairro = read.bairro;
+      rawBairro = read.rawBairro;
+      otherCityBairro = read.otherCityBairro;
+      labelCity = readCity;
+    } else if (!citySettles) {
       clash = BairroDecision.conflict(name, readName);
     }
 
@@ -246,6 +279,7 @@ class PackageEntry {
       labelBairro: labelBairro,
       rawBairro: rawBairro,
       otherCityBairro: otherCityBairro,
+      labelCity: labelCity,
       cepBairro: cepBairro,
       streetConfirmed: streetConfirmed,
       cep: cep ?? read.cep,
@@ -270,6 +304,7 @@ class PackageEntry {
       labelBairro == other.labelBairro &&
       rawBairro == other.rawBairro &&
       otherCityBairro == other.otherCityBairro &&
+      _labelCity == other._labelCity &&
       cepBairro == other.cepBairro &&
       streetConfirmed == other.streetConfirmed &&
       cep == other.cep &&
@@ -288,6 +323,25 @@ bool _sameList(List<String> a, List<String> b) {
   }
   return true;
 }
+
+/// A cidade com que o nome desta leitura casou: a faixa do CEP, a mesma que
+/// [readLabel] passa ao casamento. Sem nome lido, nenhuma — a cidade é do
+/// nome, não do pacote.
+RegionCity? _labelCityOf(LabelRead read) =>
+    read.otherCityBairro == null && read.bairro == null
+    ? null
+    : cityOfCep(read.cep);
+
+/// Nome da lista → a chave dele sem o sufixo de cidade: "Centro" e "Centro -
+/// Caucaia" dão "centro", o mesmo texto impresso. Sai de [bairroKeysOf], para
+/// a regra da chave morar num lugar só.
+final Map<String, String> _printedKeys = {
+  for (final city in RegionCity.values)
+    for (final MapEntry(:key, :value) in bairroKeysOf(city).entries) value: key,
+};
+
+String _printedKey(String bairro) =>
+    _printedKeys[bairro] ?? normalizeKey(bairro);
 
 /// O que aconteceu com uma leitura.
 enum ReadOutcome {

@@ -496,6 +496,114 @@ void main() {
     });
   });
 
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 7b: num quadro o CEP sumiu e
+  // "Centro" casou sem cidade, que é o de Fortaleza; em outro, o CEP de
+  // Caucaia deu "Centro - Caucaia". O texto impresso é um só, e só um dos
+  // quadros sabia a cidade.
+  group('o mesmo nome, com e sem cidade', () {
+    // CEPs inventados, dentro da faixa de cada cidade.
+    const caucaia = '61609001';
+    const fortaleza = '60999001';
+
+    final semCidade = _evidence('1', bairro: 'Centro');
+    final deCaucaia = _evidence(
+      '1',
+      bairro: 'Centro - Caucaia',
+      raw: 'Centro',
+      cep: caucaia,
+    );
+
+    test('"Centro" sem cidade e depois "Centro - Caucaia": o de Caucaia, sem '
+        'conflito', () {
+      final session = PackageSession()..add(semCidade);
+
+      final outcome = session.add(deCaucaia);
+
+      final entry = session['1']!;
+      expect(outcome, ReadOutcome.completed);
+      expect(entry.bairro, 'Centro - Caucaia');
+      expect(entry.bairroSource, BairroSource.label);
+      expect(entry.candidates, isEmpty);
+      expect(entry.labelBairro, 'Centro - Caucaia');
+      expect(entry.checkReasons, isEmpty);
+      expect(session.pacotesPorBairro, {'Centro - Caucaia': 1});
+    });
+
+    test('"Centro - Caucaia" e depois "Centro" sem cidade: o de Caucaia '
+        'fica, e a leitura sem cidade não traz nada de novo', () {
+      final session = PackageSession()..add(deCaucaia);
+
+      final outcome = session.add(semCidade);
+
+      final entry = session['1']!;
+      expect(outcome, ReadOutcome.repeated);
+      expect(entry.bairro, 'Centro - Caucaia');
+      expect(entry.bairroSource, BairroSource.label);
+      expect(entry.candidates, isEmpty);
+      expect(session.pacotesPorBairro, {'Centro - Caucaia': 1});
+    });
+
+    test('"Centro" e "Papicu": conflito, como hoje, com ou sem cidade', () {
+      final papicu = _evidence('1', bairro: 'Papicu');
+      final scenarios = {
+        'Centro, depois Papicu': [semCidade, papicu],
+        'Papicu, depois Centro': [papicu, semCidade],
+        'Centro - Caucaia, depois Papicu': [deCaucaia, papicu],
+        'Papicu, depois Centro - Caucaia': [papicu, deCaucaia],
+      };
+
+      for (final MapEntry(key: name, value: reads) in scenarios.entries) {
+        final session = PackageSession();
+        for (final read in reads) {
+          session.add(read);
+        }
+
+        final entry = session['1']!;
+        expect(entry.bairro, isNull, reason: name);
+        expect(entry.bairroSource, BairroSource.conflict, reason: name);
+        expect(entry.candidates, [
+          for (final read in reads) read.bairro,
+        ], reason: name);
+      }
+    });
+
+    test('duas cidades pelo CEP continuam conflito, nas duas ordens', () {
+      // Os dois quadros sabiam a cidade, e discordam: é o dígito da cidade
+      // lido errado num deles (615 × 616), e não há como saber em qual.
+      final deFortaleza = _evidence('1', bairro: 'Centro', cep: fortaleza);
+
+      for (final reads in [
+        [deFortaleza, deCaucaia],
+        [deCaucaia, deFortaleza],
+      ]) {
+        final session = PackageSession();
+        for (final read in reads) {
+          session.add(read);
+        }
+
+        final entry = session['1']!;
+        expect(entry.bairro, isNull);
+        expect(entry.bairroSource, BairroSource.conflict);
+        expect(entry.candidates, [for (final read in reads) read.bairro]);
+      }
+    });
+
+    test('a cidade que outro quadro deu ao mesmo nome conta', () {
+      // "Centro" sem cidade, e depois o mesmo "Centro" com o CEP de
+      // Fortaleza: o nome passa a ter cidade. Um terceiro quadro com o CEP
+      // de Caucaia discorda dele, e não do quadro que perdeu o CEP.
+      final session = PackageSession()
+        ..add(semCidade)
+        ..add(_evidence('1', bairro: 'Centro', cep: fortaleza))
+        ..add(deCaucaia);
+
+      final entry = session['1']!;
+      expect(entry.bairro, isNull);
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.candidates, ['Centro', 'Centro - Caucaia']);
+    });
+  });
+
   group('a escolha do entregador', () {
     test('setBairro põe a origem em manual e limpa os candidatos', () {
       final session = PackageSession()
