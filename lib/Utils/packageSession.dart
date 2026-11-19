@@ -4,32 +4,81 @@
 /// Pura, como [readLabel]: a tela da câmera só chama [PackageSession.add] e
 /// redesenha. As regras que quebrariam em silêncio moram aqui e têm teste — a
 /// mesma etiqueta contada duas vezes, um tipo escolhido à mão sobrescrito pela
-/// leitura seguinte, um bairro fora da lista entrando na rota. Ver
-/// `docs/specs/leitor-de-pacotes.md`.
+/// leitura seguinte, um bairro fora da lista entrando na rota, um conflito
+/// entre a etiqueta e o CEP resolvido sozinho por uma releitura. Ver
+/// `docs/specs/leitor-de-pacotes.md` e `docs/specs/leitor-de-pacotes-2.md`.
 ///
-/// Vive só na memória da tela. O número do envio e a chave de parada (CEP +
-/// número da casa) existem para deduplicar e agrupar, e morrem com ela.
+/// Vive só na memória da tela. O número do envio, o CEP, a rua, o número da
+/// casa e a chave de parada existem para deduplicar, agrupar e decidir o
+/// bairro, e morrem com ela: nada disso entra em [PackageLoad].
 library;
 
+import 'package:iter/Utils/bairros.dart';
 import 'package:iter/Utils/insucessoBairro.dart';
 import 'package:iter/Utils/packageLabel.dart';
 
+/// Por que um pacote está em "A conferir". Um pacote tem no máximo uma razão
+/// de bairro, e [semLetra] à parte.
+enum CheckReason {
+  /// Nenhum bairro: o endereço ilegível, ou um nome lido fora da lista.
+  semBairro,
+
+  /// Os lados discordam — a etiqueta e o CEP, duas leituras do nome, ou dois
+  /// bairros pelo CEP. Nunca resolvido sozinho.
+  conflito,
+
+  /// O bairro veio só do CEP, sem a rua para conferir: conta, marcado (D3).
+  cepSemConfirmacao,
+
+  /// O nome lido é de outra cidade que a do CEP ([LabelRead.otherCityBairro]).
+  cidadeNaoBate,
+
+  /// A letra não foi lida: o "?".
+  semLetra,
+}
+
 /// Um pacote lido nesta sessão.
+///
+/// Guarda a **evidência** — o que a etiqueta e o CEP disseram, cada lado da
+/// primeira leitura que o trouxe — e a decisão sobre ela. A decisão é
+/// refeita a cada leitura por [decideBairro], e não acumulada: uma segunda
+/// olhada que traz o lado que faltava muda o bairro, mas só pela mesma
+/// tabela que decidiria se os dois lados tivessem chegado juntos.
 class PackageEntry {
-  const PackageEntry({
+  const PackageEntry._({
     required this.shipmentId,
     this.type,
-    this.bairro,
+    this.labelBairro,
     this.rawBairro,
+    this.otherCityBairro,
+    this.cepBairro,
+    this.streetConfirmed = false,
+    this.cep,
+    this.houseNumber,
+    this.street,
     this.stopKey,
-  });
+    BairroDecision decision = const BairroDecision.none(),
+  }) : _decision = decision;
 
-  factory PackageEntry.fromRead(LabelRead read) => PackageEntry(
+  factory PackageEntry.fromRead(LabelRead read) => PackageEntry._(
     shipmentId: read.shipmentId,
     type: read.type,
-    bairro: read.bairro,
+    labelBairro: read.bairro,
     rawBairro: read.rawBairro,
+    otherCityBairro: read.otherCityBairro,
+    cepBairro: read.cepBairro,
+    streetConfirmed: read.streetConfirmed,
+    cep: read.cep,
+    houseNumber: read.houseNumber,
+    street: read.street,
     stopKey: read.stopKey,
+    decision: decideBairro(
+      labelBairro: read.bairro,
+      rawLabel: read.rawBairro,
+      otherCityBairro: read.otherCityBairro,
+      cepBairro: read.cepBairro,
+      streetConfirmed: read.streetConfirmed,
+    ),
   );
 
   final String shipmentId;
@@ -37,45 +86,207 @@ class PackageEntry {
   /// `null` = a letra não foi lida e ninguém escolheu ainda: o "?" da barra.
   final PackageType? type;
 
-  /// Sempre um nome de `bairrosDaRegiao`, ou `null`.
-  final String? bairro;
+  // O lado da etiqueta.
 
+  /// O nome da lista que o texto lido casou ([LabelRead.bairro]).
+  final String? labelBairro;
+
+  /// O texto lido, da mesma leitura que deu [labelBairro] ou
+  /// [otherCityBairro].
   final String? rawBairro;
+
+  /// O nome lido que é de outra cidade que a do CEP ([LabelRead.otherCityBairro]).
+  final String? otherCityBairro;
+
+  // O lado do CEP.
+
+  /// O bairro que a tabela de CEPs dá ([LabelRead.cepBairro]).
+  final String? cepBairro;
+
+  /// A rua do CEP de [cepBairro] apareceu no texto lido.
+  final bool streetConfirmed;
+
+  // Só na memória da sessão: a entrada que a roteirização vai pedir (D4).
+  // Nunca vão para o banco.
+
+  final String? cep;
+  final String? houseNumber;
+
+  /// O logradouro que a tabela dá, da mesma leitura que deu [cepBairro].
+  final String? street;
+
   final String? stopKey;
 
-  PackageEntry _with({PackageType? type}) => PackageEntry(
-    shipmentId: shipmentId,
-    type: type ?? this.type,
-    bairro: bairro,
-    rawBairro: rawBairro,
-    stopKey: stopKey,
-  );
+  final BairroDecision _decision;
 
-  /// Preenche **só o que faltava** com uma leitura nova do mesmo pacote.
+  /// O bairro decidido. Sempre um nome de `bairrosDaRegiao`, ou `null`: sem
+  /// bairro, ou num conflito.
+  String? get bairro => _decision.bairro;
+
+  /// De onde veio [bairro]; [BairroSource.manual] é a escolha do entregador.
+  BairroSource? get bairroSource => _decision.source;
+
+  /// Os dois nomes de um conflito, na ordem em que chegaram — o "X ou Y?".
+  List<String> get candidates => _decision.candidates;
+
+  /// Por que o pacote está em "A conferir", na ordem do enum.
+  List<CheckReason> get checkReasons => [
+    if (bairroSource == BairroSource.conflict)
+      CheckReason.conflito
+    else if (bairroSource == BairroSource.cepOnly)
+      CheckReason.cepSemConfirmacao
+    else if (bairro == null && otherCityBairro != null)
+      CheckReason.cidadeNaoBate
+    else if (bairro == null)
+      CheckReason.semBairro,
+    if (type == null) CheckReason.semLetra,
+  ];
+
+  bool get needsCheck => checkReasons.isNotEmpty;
+
+  /// Vale olhar a etiqueta de novo: falta a letra, falta o bairro fora de um
+  /// conflito, ou o bairro é só do CEP, sem a rua — a próxima olhada pode
+  /// achar o nome ou a rua.
   ///
-  /// Nunca troca o que já existe: a câmera relê a etiqueta enquanto ela segue
-  /// enquadrada, e uma segunda leitura pior — ou o "R" que finalmente apareceu
-  /// depois de o entregador ter tocado em "A" — não pode desfazer a primeira.
-  /// Bairro e texto lido andam juntos, para a revisão nunca mostrar um bairro
-  /// de uma leitura com o texto bruto de outra.
-  PackageEntry _filledFrom(LabelRead read) {
-    final takeBairro = bairro == null && read.bairro != null;
-    final takeRaw = bairro == null && rawBairro == null;
+  /// Um conflito não pede outra olhada: nenhuma leitura o desfaz.
+  bool get wantsAnotherLook =>
+      type == null ||
+      (bairro == null && bairroSource != BairroSource.conflict) ||
+      bairroSource == BairroSource.cepOnly;
 
-    return PackageEntry(
+  /// A mesma entrada com outra letra, ou outra decisão. Carrega toda a
+  /// evidência: um campo que ficasse para trás sumiria em silêncio no toque
+  /// que só deveria trocar a letra.
+  PackageEntry _with({PackageType? type, BairroDecision? decision}) =>
+      PackageEntry._(
+        shipmentId: shipmentId,
+        type: type ?? this.type,
+        labelBairro: labelBairro,
+        rawBairro: rawBairro,
+        otherCityBairro: otherCityBairro,
+        cepBairro: cepBairro,
+        streetConfirmed: streetConfirmed,
+        cep: cep,
+        houseNumber: houseNumber,
+        street: street,
+        stopKey: stopKey,
+        decision: decision ?? _decision,
+      );
+
+  /// Soma uma leitura nova do mesmo pacote à evidência e refaz a decisão.
+  ///
+  /// Cada lado vem da **primeira** leitura que o trouxe. A câmera relê a
+  /// etiqueta enquanto ela segue enquadrada, e uma segunda leitura pior não
+  /// pode desfazer a primeira; o mesmo valor de novo só acrescenta o que
+  /// faltava, como a rua que confirma. Um segundo valor **diferente** no
+  /// mesmo lado — dois nomes lidos, ou dois bairros pelo CEP — é conflito
+  /// entre os dois: uma das leituras errou, e não há como saber qual.
+  ///
+  /// O texto lido anda com o nome do mesmo lado, para a revisão nunca
+  /// mostrar um bairro de uma leitura com o texto bruto de outra; a rua anda
+  /// com o bairro pelo CEP, pela mesma razão.
+  ///
+  /// O nome de outra cidade conta como o mesmo nome lido sem cidade, e os
+  /// dois ficam: [decideBairro] dá a vez ao de outra cidade, então a cidade
+  /// que não bate não some porque outro quadro perdeu o CEP.
+  ///
+  /// Só [BairroSource.manual] e [BairroSource.conflict] ficam presos. A
+  /// escolha do entregador é o que corrigir quer dizer; e o conflito
+  /// guarda só o primeiro valor de cada lado, então refazer a decisão o
+  /// resolveria sozinho — por uma releitura que só perdeu o outro nome.
+  ///
+  /// A letra segue a regra de sempre: a primeira, ou a do toque, nunca é
+  /// trocada pela leitura seguinte — nem o "R" que finalmente apareceu
+  /// depois de o entregador ter tocado em "A".
+  PackageEntry _filledFrom(LabelRead read) {
+    var labelBairro = this.labelBairro;
+    var rawBairro = this.rawBairro;
+    var otherCityBairro = this.otherCityBairro;
+    final name = otherCityBairro ?? labelBairro;
+    final readName = read.otherCityBairro ?? read.bairro;
+    BairroDecision? clash;
+
+    if (name == null && readName != null) {
+      labelBairro = read.bairro;
+      rawBairro = read.rawBairro;
+      otherCityBairro = read.otherCityBairro;
+    } else if (name == null) {
+      rawBairro ??= read.rawBairro;
+    } else if (readName == name) {
+      labelBairro ??= read.bairro;
+      otherCityBairro ??= read.otherCityBairro;
+      rawBairro ??= read.rawBairro;
+    } else if (readName != null) {
+      clash = BairroDecision.conflict(name, readName);
+    }
+
+    var cepBairro = this.cepBairro;
+    var streetConfirmed = this.streetConfirmed;
+    var street = this.street;
+    if (cepBairro == null && read.cepBairro != null) {
+      cepBairro = read.cepBairro;
+      streetConfirmed = read.streetConfirmed;
+      street = read.street;
+    } else if (cepBairro == null) {
+      street ??= read.street;
+    } else if (read.cepBairro == cepBairro) {
+      streetConfirmed = streetConfirmed || read.streetConfirmed;
+      street ??= read.street;
+    } else if (read.cepBairro != null) {
+      clash ??= BairroDecision.conflict(cepBairro, read.cepBairro!);
+    }
+
+    final stuck =
+        bairroSource == BairroSource.manual ||
+        bairroSource == BairroSource.conflict;
+
+    return PackageEntry._(
       shipmentId: shipmentId,
       type: type ?? read.type,
-      bairro: takeBairro ? read.bairro : bairro,
-      rawBairro: takeBairro || takeRaw ? read.rawBairro : rawBairro,
+      labelBairro: labelBairro,
+      rawBairro: rawBairro,
+      otherCityBairro: otherCityBairro,
+      cepBairro: cepBairro,
+      streetConfirmed: streetConfirmed,
+      cep: cep ?? read.cep,
+      houseNumber: houseNumber ?? read.houseNumber,
+      street: street,
       stopKey: stopKey ?? read.stopKey,
+      decision: stuck
+          ? _decision
+          : clash ??
+                decideBairro(
+                  labelBairro: labelBairro,
+                  rawLabel: rawBairro,
+                  otherCityBairro: otherCityBairro,
+                  cepBairro: cepBairro,
+                  streetConfirmed: streetConfirmed,
+                ),
     );
   }
 
   bool _sameAs(PackageEntry other) =>
       type == other.type &&
-      bairro == other.bairro &&
+      labelBairro == other.labelBairro &&
       rawBairro == other.rawBairro &&
-      stopKey == other.stopKey;
+      otherCityBairro == other.otherCityBairro &&
+      cepBairro == other.cepBairro &&
+      streetConfirmed == other.streetConfirmed &&
+      cep == other.cep &&
+      houseNumber == other.houseNumber &&
+      street == other.street &&
+      stopKey == other.stopKey &&
+      bairro == other.bairro &&
+      bairroSource == other.bairroSource &&
+      _sameList(candidates, other.candidates);
+}
+
+bool _sameList(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// O que aconteceu com uma leitura.
@@ -84,7 +295,7 @@ enum ReadOutcome {
   added,
 
   /// Pacote já contado, mas a leitura trouxe o que faltava (a letra, o
-  /// bairro). Não conta de novo.
+  /// bairro, a rua que confirma o CEP). Não conta de novo.
   completed,
 
   /// Nada de novo: o "Já lido".
@@ -96,10 +307,22 @@ class PackageSession {
   /// antigo, e "o último lido" é o que os botões R/C/A corrigem.
   final Map<String, PackageEntry> _entries = {};
 
+  /// A ordem de chegada de cada pacote, contada desde o primeiro da sessão —
+  /// para [restore] devolvê-lo ao mesmo lugar. Um índice no mapa não
+  /// serviria: tirar outro pacote mais antigo o desloca, e o devolvido
+  /// acabaria depois do que veio depois dele.
+  final Map<String, int> _arrival = {};
+  int _arrivals = 0;
+
+  /// A chegada de cada pacote tirado por [remove]. Um "Contar de novo" dá ao
+  /// pacote uma chegada nova; o "Desfazer" volta à de antes.
+  final Map<String, int> _removedAt = {};
+
   ReadOutcome add(LabelRead read) {
     final current = _entries[read.shipmentId];
     if (current == null) {
       _entries[read.shipmentId] = PackageEntry.fromRead(read);
+      _arrival[read.shipmentId] = _arrivals++;
       return ReadOutcome.added;
     }
 
@@ -118,9 +341,51 @@ class PackageSession {
     _entries[shipmentId] = current._with(type: type);
   }
 
+  /// O bairro escolhido pelo entregador — um dos dois de um conflito, o do
+  /// CEP confirmado, ou outro da lista. A origem vira
+  /// [BairroSource.manual], os candidatos somem, e nenhuma leitura depois o
+  /// desfaz.
+  ///
+  /// Só aceita um nome de `bairrosDaRegiao`, escrito como lá: é o texto que
+  /// a rota grava e que os gráficos agrupam. Devolve se aceitou.
+  bool setBairro(String shipmentId, String bairro) {
+    final current = _entries[shipmentId];
+    if (current == null || !bairrosDaRegiao.contains(bairro)) return false;
+    _entries[shipmentId] = current._with(
+      decision: BairroDecision(bairro, BairroSource.manual),
+    );
+    return true;
+  }
+
   /// A agência fechada saindo da carga, ou uma leitura que não era deste
-  /// pacote.
-  void remove(String shipmentId) => _entries.remove(shipmentId);
+  /// pacote. Devolve o que tirou, e guarda a posição para [restore].
+  PackageEntry? remove(String shipmentId) {
+    final removed = _entries.remove(shipmentId);
+    if (removed == null) return null;
+    _removedAt[shipmentId] = _arrival[shipmentId]!;
+    return removed;
+  }
+
+  /// O "Desfazer" de [remove]: o pacote volta como estava, com a letra e o
+  /// bairro corrigidos, e **no mesmo lugar**. No fim do mapa ele subiria
+  /// para o topo da lista e viraria "o último lido", o que os botões R/C/A
+  /// corrigem.
+  ///
+  /// O lugar é a ordem de chegada, não um índice: nem os pacotes lidos
+  /// depois de tirar, nem outro pacote tirado antes do "Desfazer", o
+  /// deslocam. Se o mesmo pacote já voltou por uma leitura nova, o desfeito
+  /// fica no lugar de antes: desfazer é voltar ao que era.
+  void restore(PackageEntry entry) {
+    final id = entry.shipmentId;
+    final arrival = _removedAt.remove(id) ?? _arrival[id] ?? _arrivals++;
+    _arrival[id] = arrival;
+    final kept = [..._entries.values.where((e) => e.shipmentId != id)];
+    final later = kept.indexWhere((e) => _arrival[e.shipmentId]! > arrival);
+    kept.insert(later < 0 ? kept.length : later, entry);
+    _entries
+      ..clear()
+      ..addEntries([for (final e in kept) MapEntry(e.shipmentId, e)]);
+  }
 
   PackageEntry? operator [](String shipmentId) => _entries[shipmentId];
 
@@ -137,6 +402,18 @@ class PackageSession {
   /// Os "?": contam no total e em nenhum tipo.
   int get untyped =>
       _entries.values.where((entry) => entry.type == null).length;
+
+  /// Pacotes em "A conferir", cada um uma vez, mesmo com duas razões.
+  int get toCheck => _entries.values.where((entry) => entry.needsCheck).length;
+
+  /// Pacotes com a razão [reason] — a linha de cada grupo na revisão.
+  int countReason(CheckReason reason) => _entries.values
+      .where((entry) => entry.checkReasons.contains(reason))
+      .length;
+
+  /// Algum pacote tem bairro pelo CEP: é quando o crédito da tabela aparece.
+  bool get usedCepTable =>
+      _entries.values.any((entry) => entry.cepBairro != null);
 
   /// Mesmo prédio é uma parada. Pacote sem chave é parada própria — o erro
   /// vai para o lado de **mais** paradas, que a revisão mostra e deixa
@@ -160,6 +437,9 @@ class PackageSession {
   ///
   /// É a ordem que vai para `adress`: `reconcileDistribution` corta a partir
   /// do **fim** quando precisa, e o fim é o bairro de menos pacotes.
+  ///
+  /// O bairro só pelo CEP entra, marcado na revisão (D3); o conflito não
+  /// tem bairro, e não entra.
   Map<String, int> get pacotesPorBairro {
     final counts = <String, int>{};
     for (final entry in _entries.values) {
@@ -185,11 +465,17 @@ class PackageSession {
   /// O que o OCR leu e não casou com a lista, com quantos pacotes cada — para
   /// a revisão dizer "2 pacotes em 'Água Fria'" em vez de esconder o buraco.
   /// Quando o leiaute da etiqueta mudar, é este número que avisa.
+  ///
+  /// Só o "fora da lista" de verdade ([CheckReason.semBairro]). Conflito e
+  /// cidade que não bate têm razão própria, e '"Cocó", que não está na
+  /// lista' seria falso.
   Map<String, int> get unmatchedBairros {
     final counts = <String, int>{};
     for (final entry in _entries.values) {
       final raw = entry.rawBairro;
-      if (entry.bairro != null || raw == null) continue;
+      if (raw == null || !entry.checkReasons.contains(CheckReason.semBairro)) {
+        continue;
+      }
       counts.update(raw, (value) => value + 1, ifAbsent: () => 1);
     }
     return counts;

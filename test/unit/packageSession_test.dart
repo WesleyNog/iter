@@ -16,6 +16,34 @@ LabelRead _read(
   stopKey: stop ?? 'cep-$id',
 );
 
+/// Uma leitura com os dois lados da evidência — o nome lido na etiqueta e o
+/// bairro que a tabela de CEPs daria. Só nomes da lista e valores inventados:
+/// nenhum CEP, rua ou envio de etiqueta.
+LabelRead _evidence(
+  String id, {
+  PackageType? type = PackageType.residencial,
+  String? bairro,
+  String? raw,
+  String? otherCity,
+  String? cepBairro,
+  bool confirmed = false,
+  String? cep,
+  String? number,
+  String? street,
+}) => LabelRead(
+  shipmentId: id,
+  type: type,
+  bairro: bairro,
+  rawBairro: raw ?? otherCity ?? bairro,
+  otherCityBairro: otherCity,
+  cep: cep,
+  houseNumber: number,
+  stopKey: cep == null || number == null ? null : '$cep $number',
+  cepBairro: cepBairro,
+  street: street,
+  streetConfirmed: confirmed,
+);
+
 void main() {
   group('contar', () {
     test('a mesma etiqueta lida dez vezes conta uma', () {
@@ -230,6 +258,445 @@ void main() {
       );
 
       expect(load.pacotesPorBairro, {'Papicu': 2});
+    });
+  });
+
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 7: a sessão guarda o que cada
+  // lado disse e refaz a decisão a cada leitura.
+  group('a evidência — conflito', () {
+    test('pelo CEP sem confirmação, e depois um nome diferente lido sem CEP: '
+        'conflito', () {
+      final session = PackageSession()..add(_evidence('1', cepBairro: 'Pici'));
+      expect(session['1']!.bairroSource, BairroSource.cepOnly);
+
+      final outcome = session.add(_evidence('1', bairro: 'Henrique Jorge'));
+
+      final entry = session['1']!;
+      expect(outcome, ReadOutcome.completed);
+      expect(entry.bairro, isNull);
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.candidates, ['Henrique Jorge', 'Pici']);
+    });
+
+    test('nome lido sem letra, e depois uma leitura com outro bairro pelo '
+        'CEP: conflito, e a letra chega', () {
+      final session = PackageSession()
+        ..add(_evidence('1', type: null, bairro: 'Henrique Jorge'));
+
+      session.add(_evidence('1', cepBairro: 'Pici'));
+
+      final entry = session['1']!;
+      expect(entry.bairro, isNull);
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.candidates, ['Henrique Jorge', 'Pici']);
+      expect(entry.type, PackageType.residencial);
+    });
+
+    test('dois nomes lidos diferentes: conflito entre os dois', () {
+      final session = PackageSession()
+        ..add(_evidence('1', bairro: 'Papicu'))
+        ..add(_evidence('1', bairro: 'Aldeota'));
+
+      final entry = session['1']!;
+      expect(entry.bairro, isNull);
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.candidates, ['Papicu', 'Aldeota']);
+    });
+
+    test('dois bairros diferentes pelo CEP: conflito entre os dois', () {
+      final session = PackageSession()
+        ..add(_evidence('1', cepBairro: 'Pici', confirmed: true))
+        ..add(_evidence('1', cepBairro: 'Henrique Jorge', confirmed: true));
+
+      final entry = session['1']!;
+      expect(entry.bairro, isNull);
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.candidates, ['Pici', 'Henrique Jorge']);
+    });
+
+    test('em todo conflito: sem bairro, fora de pacotesPorBairro, e uma '
+        'terceira leitura não o desfaz', () {
+      final scenarios = <String, List<LabelRead>>{
+        'pelo CEP, depois lido': [
+          _evidence('1', cepBairro: 'Pici'),
+          _evidence('1', bairro: 'Henrique Jorge'),
+        ],
+        'lido sem letra, depois pelo CEP': [
+          _evidence('1', type: null, bairro: 'Henrique Jorge'),
+          _evidence('1', cepBairro: 'Pici'),
+        ],
+        'dois nomes lidos': [
+          _evidence('1', bairro: 'Papicu'),
+          _evidence('1', bairro: 'Aldeota'),
+        ],
+        'dois bairros pelo CEP': [
+          _evidence('1', cepBairro: 'Pici'),
+          _evidence('1', cepBairro: 'Henrique Jorge'),
+        ],
+        'o nome e o CEP na mesma leitura': [
+          _evidence('1', bairro: 'Henrique Jorge', cepBairro: 'Pici'),
+        ],
+        'nome de outra cidade e o CEP': [
+          _evidence('1', otherCity: 'Cocó'),
+          _evidence('1', cepBairro: 'Pici'),
+        ],
+      };
+
+      for (final MapEntry(key: name, value: reads) in scenarios.entries) {
+        final session = PackageSession()
+          ..add(_evidence('2', bairro: 'Meireles'));
+        for (final read in reads) {
+          session.add(read);
+        }
+        final candidates = session['1']!.candidates;
+        expect(candidates, hasLength(2), reason: name);
+
+        // Uma releitura que perdeu um dos lados, ou que só diz um dos dois
+        // nomes, resolveria o conflito sozinha — e ele nunca se resolve
+        // sem o toque do entregador.
+        final thirds = [
+          _evidence('1'),
+          for (final candidate in candidates) ...[
+            _evidence('1', bairro: candidate),
+            _evidence('1', otherCity: candidate),
+            _evidence('1', cepBairro: candidate, confirmed: true),
+            _evidence('1', bairro: candidate, cepBairro: candidate),
+          ],
+        ];
+        for (final third in thirds) {
+          session.add(third);
+
+          final entry = session['1']!;
+          expect(entry.bairro, isNull, reason: name);
+          expect(entry.bairroSource, BairroSource.conflict, reason: name);
+          expect(entry.candidates, candidates, reason: name);
+          expect(session.pacotesPorBairro, {'Meireles': 1}, reason: name);
+        }
+      }
+    });
+  });
+
+  group('a evidência — o que se soma', () {
+    test('pelo CEP sem confirmação, e depois a rua que confirma: confirmado, '
+        'e conta como leitura completada', () {
+      final session = PackageSession()
+        ..add(_evidence('1', cepBairro: 'Rodolfo Teófilo'));
+      expect(session['1']!.bairroSource, BairroSource.cepOnly);
+
+      final outcome = session.add(
+        _evidence('1', cepBairro: 'Rodolfo Teófilo', confirmed: true),
+      );
+
+      final entry = session['1']!;
+      expect(outcome, ReadOutcome.completed);
+      expect(entry.bairro, 'Rodolfo Teófilo');
+      expect(entry.bairroSource, BairroSource.cepStreet);
+    });
+
+    test('o nome lido e depois o mesmo bairro pelo CEP: os dois lados', () {
+      final session = PackageSession()
+        ..add(_evidence('1', bairro: 'Henrique Jorge'));
+
+      final outcome = session.add(_evidence('1', cepBairro: 'Henrique Jorge'));
+
+      expect(outcome, ReadOutcome.completed);
+      expect(session['1']!.bairro, 'Henrique Jorge');
+      expect(session['1']!.bairroSource, BairroSource.both);
+    });
+
+    test('a mesma evidência de novo: nada de novo', () {
+      final read = _evidence('1', bairro: 'Papicu', cepBairro: 'Papicu');
+      final session = PackageSession()..add(read);
+
+      expect(session.add(read), ReadOutcome.repeated);
+    });
+
+    test('o nome de outra cidade vence o mesmo nome lido sem cidade, nas '
+        'duas ordens', () {
+      // Um quadro perdeu o CEP e leu "Cocó" sem cidade, que casa com o de
+      // Fortaleza; outro leu o CEP de Caucaia. A cidade que não bate não
+      // some porque um quadro perdeu o CEP.
+      final noCity = _evidence('1', bairro: 'Cocó');
+      final otherCity = _evidence('1', otherCity: 'Cocó');
+
+      for (final reads in [
+        [noCity, otherCity],
+        [otherCity, noCity],
+      ]) {
+        final session = PackageSession();
+        for (final read in reads) {
+          session.add(read);
+        }
+
+        final entry = session['1']!;
+        expect(entry.bairro, isNull);
+        expect(entry.bairroSource, isNull);
+        expect(entry.otherCityBairro, 'Cocó');
+        expect(entry.checkReasons, [CheckReason.cidadeNaoBate]);
+        expect(session.pacotesPorBairro, isEmpty);
+      }
+    });
+
+    test('CEP, número e rua vêm da primeira leitura que os trouxe', () {
+      final session = PackageSession()
+        ..add(_evidence('1', bairro: 'Papicu'))
+        ..add(
+          _evidence(
+            '1',
+            bairro: 'Papicu',
+            cepBairro: 'Papicu',
+            cep: '60999001',
+            number: '10',
+            street: 'Rua Inventada Qualquer',
+          ),
+        )
+        ..add(
+          _evidence(
+            '1',
+            bairro: 'Papicu',
+            cepBairro: 'Papicu',
+            cep: '60999002',
+            number: '20',
+            street: 'Avenida Outra Inventada',
+          ),
+        );
+
+      final entry = session['1']!;
+      expect(entry.cep, '60999001');
+      expect(entry.houseNumber, '10');
+      expect(entry.street, 'Rua Inventada Qualquer');
+      expect(entry.stopKey, '60999001 10');
+      expect(entry.labelBairro, 'Papicu');
+      expect(entry.cepBairro, 'Papicu');
+    });
+
+    test('setType sobre "pelo CEP sem confirmação" mantém a origem', () {
+      final session = PackageSession()
+        ..add(_evidence('1', type: null, cepBairro: 'Pici'));
+
+      session.setType('1', PackageType.agencia);
+
+      final entry = session['1']!;
+      expect(entry.type, PackageType.agencia);
+      expect(entry.bairro, 'Pici');
+      expect(entry.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('setType sobre um conflito mantém os candidatos', () {
+      final session = PackageSession()
+        ..add(_evidence('1', type: null, bairro: 'Papicu'))
+        ..add(_evidence('1', type: null, bairro: 'Aldeota'));
+
+      session.setType('1', PackageType.comercial);
+
+      final entry = session['1']!;
+      expect(entry.type, PackageType.comercial);
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.candidates, ['Papicu', 'Aldeota']);
+    });
+  });
+
+  group('a escolha do entregador', () {
+    test('setBairro põe a origem em manual e limpa os candidatos', () {
+      final session = PackageSession()
+        ..add(_evidence('1', bairro: 'Papicu'))
+        ..add(_evidence('1', bairro: 'Aldeota'));
+
+      expect(session.setBairro('1', 'Aldeota'), isTrue);
+
+      final entry = session['1']!;
+      expect(entry.bairro, 'Aldeota');
+      expect(entry.bairroSource, BairroSource.manual);
+      expect(entry.candidates, isEmpty);
+      expect(entry.needsCheck, isFalse);
+      expect(session.pacotesPorBairro, {'Aldeota': 1});
+    });
+
+    test('setBairro recusa nome fora da lista', () {
+      final session = PackageSession()..add(_evidence('1', bairro: 'Papicu'));
+
+      expect(session.setBairro('1', 'Bairro Inventado'), isFalse);
+      expect(session.setBairro('1', 'papicu'), isFalse);
+      expect(session.setBairro('2', 'Aldeota'), isFalse);
+
+      final entry = session['1']!;
+      expect(entry.bairro, 'Papicu');
+      expect(entry.bairroSource, BairroSource.label);
+      expect(session['2'], isNull);
+    });
+
+    test('manual sobrevive a uma releitura', () {
+      final session = PackageSession()
+        ..add(_evidence('1', bairro: 'Papicu'))
+        ..add(_evidence('1', cepBairro: 'Pici'));
+      session.setBairro('1', 'Pici');
+
+      session.add(
+        _evidence('1', bairro: 'Papicu', cepBairro: 'Papicu', confirmed: true),
+      );
+
+      final entry = session['1']!;
+      expect(entry.bairro, 'Pici');
+      expect(entry.bairroSource, BairroSource.manual);
+      expect(entry.candidates, isEmpty);
+    });
+
+    test('remove seguido de restore mantém a ordem de entries', () {
+      final session = PackageSession()
+        ..add(_read('1'))
+        ..add(_read('2', type: null))
+        ..add(_read('3'));
+      session.setType('2', PackageType.agencia);
+
+      final removed = session.remove('2');
+      expect(session.entries.map((e) => e.shipmentId), ['3', '1']);
+
+      // Um pacote lido enquanto o "Desfazer" está na tela: o que volta não
+      // sobe para o topo, nem vira "o último lido".
+      session.add(_read('4'));
+      session.restore(removed!);
+
+      expect(session.entries.map((e) => e.shipmentId), ['4', '3', '2', '1']);
+      expect(session['2']!.type, PackageType.agencia);
+      expect(session.total, 4);
+    });
+
+    test('tirar dois e desfazer fora de ordem: cada um volta ao seu lugar, '
+        'e nenhum vira o último lido', () {
+      PackageSession carga() => PackageSession()
+        ..add(_read('A'))
+        ..add(_read('B'))
+        ..add(_read('C'));
+
+      // O "Desfazer" do primeiro, com o segundo ainda fora: os avisos de
+      // desfazer fazem fila, e o de baixo pode ser tocado primeiro.
+      final session = carga();
+      final b = session.remove('B')!;
+      session.remove('A');
+      session.restore(b);
+      expect(session.entries.map((e) => e.shipmentId), ['C', 'B']);
+
+      // Desfazer na ordem em que tirou: a carga volta inteira, na ordem.
+      final again = carga();
+      final a = again.remove('A')!;
+      final b2 = again.remove('B')!;
+      again
+        ..restore(a)
+        ..restore(b2);
+      expect(again.entries.map((e) => e.shipmentId), ['C', 'B', 'A']);
+    });
+
+    test('remove de um pacote que não existe não guarda nada', () {
+      final session = PackageSession()..add(_read('1'));
+
+      expect(session.remove('2'), isNull);
+      expect(session.total, 1);
+    });
+  });
+
+  group('o que precisa de conferência', () {
+    test('uma razão por caso, e a letra à parte', () {
+      final session = PackageSession()
+        ..add(_evidence('lido', bairro: 'Papicu'))
+        ..add(_evidence('ambos', bairro: 'Papicu', cepBairro: 'Papicu'))
+        ..add(_evidence('rua', cepBairro: 'Pici', confirmed: true))
+        ..add(_evidence('cep', cepBairro: 'Pici'))
+        ..add(_evidence('fora', raw: 'Água Fria'))
+        ..add(_evidence('ilegivel'))
+        ..add(_evidence('cidade', otherCity: 'Cocó'))
+        ..add(_evidence('conflito', bairro: 'Papicu', cepBairro: 'Pici'))
+        ..add(_evidence('letra', type: null, bairro: 'Papicu'));
+
+      List<CheckReason> reasons(String id) => session[id]!.checkReasons;
+      expect(reasons('lido'), isEmpty);
+      expect(reasons('ambos'), isEmpty);
+      expect(reasons('rua'), isEmpty);
+      expect(reasons('cep'), [CheckReason.cepSemConfirmacao]);
+      expect(reasons('fora'), [CheckReason.semBairro]);
+      expect(reasons('ilegivel'), [CheckReason.semBairro]);
+      expect(reasons('cidade'), [CheckReason.cidadeNaoBate]);
+      expect(reasons('conflito'), [CheckReason.conflito]);
+      expect(reasons('letra'), [CheckReason.semLetra]);
+      expect(session['lido']!.needsCheck, isFalse);
+      expect(session['cep']!.needsCheck, isTrue);
+    });
+
+    test('toCheck conta uma vez um pacote com duas razões', () {
+      final session = PackageSession()
+        ..add(_evidence('1', type: null, cepBairro: 'Pici'))
+        ..add(_evidence('2'))
+        ..add(_evidence('3', bairro: 'Papicu'));
+
+      expect(session['1']!.checkReasons, [
+        CheckReason.cepSemConfirmacao,
+        CheckReason.semLetra,
+      ]);
+      expect(session.toCheck, 2);
+      expect(session.countReason(CheckReason.cepSemConfirmacao), 1);
+      expect(session.countReason(CheckReason.semLetra), 1);
+      expect(session.countReason(CheckReason.semBairro), 1);
+      expect(session.countReason(CheckReason.conflito), 0);
+    });
+
+    test(
+      'pelo CEP sem confirmação entra em pacotesPorBairro; conflito não',
+      () {
+        final session = PackageSession()
+          ..add(_evidence('1', cepBairro: 'Pici'))
+          ..add(_evidence('2', bairro: 'Papicu'))
+          ..add(_evidence('3', bairro: 'Papicu', cepBairro: 'Aldeota'));
+
+        expect(session.pacotesPorBairro, {'Papicu': 1, 'Pici': 1});
+        expect(session.withoutBairro, 1);
+      },
+    );
+
+    test('unmatchedBairros conta só o que está fora da lista de verdade', () {
+      // Conflito e cidade que não bate têm razão própria: '"Cocó", que não
+      // está na lista' seria falso.
+      final session = PackageSession()
+        ..add(_evidence('1', raw: 'Água Fria'))
+        ..add(_evidence('2', otherCity: 'Cocó'))
+        ..add(_evidence('3', bairro: 'Papicu', cepBairro: 'Pici'))
+        ..add(_evidence('4', raw: 'Santo Sátiro', cepBairro: 'Pici'));
+
+      expect(session.unmatchedBairros, {'Água Fria': 1});
+      expect(session.withoutBairro, 3);
+    });
+
+    test('wantsAnotherLook: sem letra, sem bairro fora de conflito, ou só '
+        'pelo CEP', () {
+      final session = PackageSession()
+        ..add(_evidence('lido', bairro: 'Papicu'))
+        ..add(_evidence('letra', type: null, bairro: 'Papicu'))
+        ..add(_evidence('ilegivel'))
+        ..add(_evidence('cidade', otherCity: 'Cocó'))
+        ..add(_evidence('cep', cepBairro: 'Pici'))
+        ..add(_evidence('rua', cepBairro: 'Pici', confirmed: true))
+        ..add(_evidence('conflito', bairro: 'Papicu', cepBairro: 'Pici'))
+        ..add(_evidence('manual', raw: 'Água Fria'));
+      session.setBairro('manual', 'Aldeota');
+
+      bool wants(String id) => session[id]!.wantsAnotherLook;
+      expect(wants('lido'), isFalse);
+      expect(wants('letra'), isTrue);
+      expect(wants('ilegivel'), isTrue);
+      expect(wants('cidade'), isTrue);
+      expect(wants('cep'), isTrue);
+      expect(wants('rua'), isFalse);
+      expect(wants('conflito'), isFalse);
+      expect(wants('manual'), isFalse);
+    });
+
+    test('usedCepTable: algum pacote tem bairro pelo CEP', () {
+      final session = PackageSession()..add(_evidence('1', bairro: 'Papicu'));
+      expect(session.usedCepTable, isFalse);
+
+      session.add(_evidence('2', bairro: 'Papicu', cepBairro: 'Papicu'));
+      expect(session.usedCepTable, isTrue);
+
+      session.remove('2');
+      expect(session.usedCepTable, isFalse);
     });
   });
 }
