@@ -123,6 +123,14 @@ class _PackageListState extends State<PackageList> {
   /// desfazer um toque errado tocando de novo, como nos favoritos.
   final _corrected = <String>{};
 
+  /// Os candidatos que a linha mostrava quando o conflito foi corrigido, pelo
+  /// tempo em que ela está em [_corrected]. A escolha tira o conflito da
+  /// sessão — os candidatos somem com ele ([PackageSession.setBairro]) —, e
+  /// sem estes a linha trocaria os dois botões por "Trocar bairro…" debaixo
+  /// do dedo: um toque errado no Papicu só se desfaria procurando o Meireles
+  /// no seletor. Quem lembra é a lista; a sessão guarda só a escolha.
+  final _conflicts = <String, List<ConflictCandidate>>{};
+
   /// O último pacote tirado da carga, para o "Desfazer".
   PackageEntry? _undo;
 
@@ -137,6 +145,7 @@ class _PackageListState extends State<PackageList> {
     setState(() {
       _filter = filter;
       _corrected.clear();
+      _conflicts.clear();
     });
   }
 
@@ -146,8 +155,14 @@ class _PackageListState extends State<PackageList> {
   }
 
   void _setBairro(String id, String bairro) {
+    // Antes de pedir: depois de `onSetBairro`, o conflito já não existe. Na
+    // segunda escolha ele já não existia, e ficam os da primeira.
+    final shown = widget.session[id]?.conflictCandidates ?? const [];
     widget.onSetBairro(id, bairro);
-    setState(() => _corrected.add(id));
+    setState(() {
+      _corrected.add(id);
+      if (shown.isNotEmpty) _conflicts[id] = shown;
+    });
   }
 
   /// O seletor oferece primeiro os bairros da cidade do CEP do pacote: é
@@ -405,14 +420,19 @@ class _PackageListState extends State<PackageList> {
   ///
   /// Num conflito, os dois candidatos com o mesmo botão e a mesma largura:
   /// nenhum é o padrão, porque o conflito nunca é resolvido sozinho — nem
-  /// pelo desenho de um botão mais forte que o outro.
+  /// pelo desenho de um botão mais forte que o outro. Depois da escolha, os
+  /// mesmos dois continuam enquanto a linha está "conferido" ([_conflicts]):
+  /// tocar no outro troca a escolha.
   List<Widget> _bairroActions(PackageEntry entry) {
     final id = entry.shipmentId;
     final bairro = entry.bairro;
+    final candidates = entry.bairroSource == BairroSource.conflict
+        ? entry.conflictCandidates
+        : _conflicts[id];
 
-    if (entry.bairroSource == BairroSource.conflict) {
+    if (candidates != null) {
       return [
-        for (final (i, candidate) in entry.conflictCandidates.indexed)
+        for (final (i, candidate) in candidates.indexed)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: OutlinedButton(

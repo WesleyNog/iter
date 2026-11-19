@@ -725,16 +725,24 @@ class _PackageReaderState extends State<PackageReader>
     );
   }
 
-  /// O que o cartão de cima e a barra de baixo cobrem. Medido nos dois no
-  /// iPhone, antes do painel de vidro: o cartão de uma linha tem ~76 pt, a
-  /// barra ~190 pt. O painel ganhou a linha "A conferir" e passa um pouco
-  /// disso — a borda de baixo da janela fica sob ele até a mira ser medida
-  /// pelo espaço que sobra (tarefa 16 de `docs/specs/leitor-de-pacotes-2.md`).
+  /// O que o cartão de cima e o painel de baixo cobrem, para a mira desenhada
+  /// — e a que decide, levada ao quadro — não passar por trás deles.
+  ///
+  /// O cartão de uma linha tem ~76 pt, medido no iPhone. O painel de vidro
+  /// foi medido em teste, numa tela de 390: 221 com a fonte normal e 237 com
+  /// a do sistema em 1,5×. As linhas dele têm altura fixa, ou a do tema, e
+  /// não a da fonte: o aparelho deve dar o mesmo, mesmo com a fonte de teste
+  /// quadrada. Com os 12 que o separam da borda, 250 deixa
+  /// a mira acima dele até 1,5×; acima disso, a borda de baixo da mira entra
+  /// sob ele.
+  ///
+  /// Provisório: a tarefa 16 de `docs/specs/leitor-de-pacotes-2.md` troca
+  /// estes números pela mira medida no espaço que sobra.
   EdgeInsets _frameInsets(BuildContext context) => EdgeInsets.fromLTRB(
     24,
     100,
     24,
-    210 + MediaQuery.of(context).padding.bottom,
+    250 + MediaQuery.of(context).padding.bottom,
   );
 
   Widget _flashCard() {

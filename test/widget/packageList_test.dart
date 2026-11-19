@@ -275,6 +275,73 @@ void main() {
     expect(session[_conflito]!.bairroSource, BairroSource.manual);
   });
 
+  testWidgets('a escolha do conflito se desfaz tocando no outro candidato', (
+    tester,
+  ) async {
+    final session = PackageSession()
+      ..add(
+        const LabelRead(
+          shipmentId: _conflito,
+          type: PackageType.residencial,
+          bairro: 'Papicu',
+          rawBairro: 'Papicu',
+        ),
+      )
+      ..add(
+        const LabelRead(
+          shipmentId: _conflito,
+          bairro: 'Meireles',
+          rawBairro: 'Meireles',
+        ),
+      );
+    await _pump(tester, session: session, filter: PackageListFilter.aConferir);
+    final first = find.byKey(const ValueKey('candidato-$_conflito-0'));
+    final second = find.byKey(const ValueKey('candidato-$_conflito-1'));
+
+    void expectBoth() {
+      expect(
+        find.descendant(of: first, matching: find.text('Papicu · na etiqueta')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: second,
+          matching: find.text('Meireles · lido em outro quadro'),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    await tester.tap(find.byKey(const ValueKey('pacote-$_conflito')));
+    await tester.pumpAndSettle();
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+
+    expect(session[_conflito]!.bairro, 'Papicu');
+    expect(session[_conflito]!.bairroSource, BairroSource.manual);
+    // Esmaecida e "conferido", e ainda com os dois: o toque errado se
+    // desfaz no outro.
+    expect(find.text('conferido'), findsOneWidget);
+    expectBoth();
+    // Quem lembra os candidatos é a lista; a sessão só tem a escolha.
+    expect(session[_conflito]!.candidates, isEmpty);
+
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+
+    expect(session[_conflito]!.bairro, 'Meireles');
+    expect(session[_conflito]!.bairroSource, BairroSource.manual);
+    expect(find.text('conferido'), findsOneWidget);
+    expectBoth();
+
+    // Fora do "conferido", a linha volta a ser a de um bairro escolhido.
+    await tester.tap(find.byKey(const ValueKey('filtro-todos')));
+    await tester.pumpAndSettle();
+
+    expect(first, findsNothing);
+    expect(find.text('Trocar bairro…'), findsOneWidget);
+  });
+
   testWidgets('no conflito com o CEP, o candidato do CEP diz que é do CEP', (
     tester,
   ) async {

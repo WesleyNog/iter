@@ -587,7 +587,9 @@ enum ReadOutcome {
 
 class PackageSession {
   /// Ordem de inserção: a lista da sessão mostra do mais recente para o mais
-  /// antigo, e "o último lido" é o que os botões R/C/A corrigem.
+  /// antigo. A ordem não escolhe a quem os botões R/C/A dão a letra: eles
+  /// respondem só pelo pacote do cartão, que a tela decide — nunca pelo
+  /// "último lido sem letra", que pode já ter saído da mão.
   final Map<String, PackageEntry> _entries = {};
 
   /// A ordem de chegada de cada pacote, contada desde o primeiro da sessão —
@@ -616,8 +618,9 @@ class PackageSession {
     return ReadOutcome.completed;
   }
 
-  /// A escolha do entregador — nos botões do cartão ou na lista. Sobrescreve
-  /// a leitura, que é o que corrigir quer dizer.
+  /// A escolha do entregador — nos botões R/C/A do painel, pelo pacote do
+  /// cartão, ou na lista. Sobrescreve a leitura, que é o que corrigir quer
+  /// dizer.
   void setType(String shipmentId, PackageType type) {
     final current = _entries[shipmentId];
     if (current == null) return;
@@ -651,8 +654,7 @@ class PackageSession {
 
   /// O "Desfazer" de [remove]: o pacote volta como estava, com a letra e o
   /// bairro corrigidos, e **no mesmo lugar**. No fim do mapa ele subiria
-  /// para o topo da lista e viraria "o último lido", o que os botões R/C/A
-  /// corrigem.
+  /// para o topo da lista, como se tivesse acabado de ser lido.
   ///
   /// O lugar é a ordem de chegada, não um índice: nem os pacotes lidos
   /// depois de tirar, nem outro pacote tirado antes do "Desfazer", o
