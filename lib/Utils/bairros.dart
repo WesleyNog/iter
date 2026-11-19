@@ -83,6 +83,40 @@ const Map<RegionCity, Map<String, String>> correiosAliases = {
   RegionCity.maracanau: {},
 };
 
+/// Nome da tabela de CEPs → nome da lista, por cidade, **antes** do exato.
+///
+/// Só o caminho da tabela (`bairroFromCorreios`, em `cepTable.dart`) usa;
+/// o nome lido na etiqueta nunca passa por aqui. Existe para o nome que a
+/// tabela dá e que **casa exato** com outro da lista: um apelido nunca seria
+/// alcançado, porque o exato vence antes.
+///
+/// "São João do Tauape" é como o CEP Aberto chama CEPs que os Correios dão
+/// como Tauape: medido contra a régua, 45 dos 65 CEPs de Fortaleza que
+/// sairiam com o bairro errado sem aviso nenhum.
+///
+/// Toda cidade tem a sua entrada, mesmo vazia, como em [correiosAliases].
+const Map<RegionCity, Map<String, String>> correiosOverrides = {
+  RegionCity.fortaleza: {'São João do Tauape': 'Tauape'},
+  RegionCity.caucaia: {},
+  RegionCity.maracanau: {},
+};
+
+/// Nomes que a tabela de CEPs dá e que, de propósito, não são bairro da
+/// lista — "Área Rural de Caucaia", por exemplo. Um CEP com esse nome fica
+/// sem bairro pela tabela e cai no nome lido na etiqueta.
+///
+/// Não muda casamento nenhum: é o registro de que o nome foi visto e
+/// decidido, para quem confere a tabela (a ferramenta que gera o asset e o
+/// teste dele) separar "conhecido sem bairro" de "nome novo que ninguém
+/// olhou".
+///
+/// Toda cidade tem a sua entrada, mesmo vazia, como em [correiosAliases].
+const Map<RegionCity, Set<String>> correiosNamesWithoutBairro = {
+  RegionCity.fortaleza: <String>{},
+  RegionCity.caucaia: <String>{},
+  RegionCity.maracanau: <String>{},
+};
+
 List<String> fortaleza_bairros = [
   "Aerolândia",
   "Aeroporto",

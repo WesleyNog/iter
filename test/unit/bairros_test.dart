@@ -118,6 +118,19 @@ void main() {
       }
     });
 
+    test('todo alvo de override está na lista da cidade', () {
+      for (final MapEntry(key: city, value: overrides)
+          in correiosOverrides.entries) {
+        for (final target in overrides.values) {
+          expect(
+            city.bairros,
+            contains(target),
+            reason: '${city.label}: $target',
+          );
+        }
+      }
+    });
+
     test('nenhum apelido é chave exata da mesma cidade', () {
       // O exato vem antes do apelido, então esse apelido nunca seria usado.
       for (final MapEntry(key: city, value: aliases)
@@ -143,6 +156,29 @@ void main() {
 
     test('toda cidade tem a sua entrada, mesmo vazia', () {
       expect(correiosAliases.keys, unorderedEquals(RegionCity.values));
+    });
+  });
+
+  group('correiosOverrides', () {
+    test('São João do Tauape → Tauape, em Fortaleza', () {
+      // O exato venceria um apelido: "São João do Tauape" está na lista.
+      expect(
+        correiosOverrides[RegionCity.fortaleza],
+        containsPair('São João do Tauape', 'Tauape'),
+      );
+    });
+
+    test('toda cidade tem a sua entrada, mesmo vazia', () {
+      expect(correiosOverrides.keys, unorderedEquals(RegionCity.values));
+    });
+  });
+
+  group('correiosNamesWithoutBairro', () {
+    test('toda cidade tem a sua entrada, mesmo vazia', () {
+      expect(
+        correiosNamesWithoutBairro.keys,
+        unorderedEquals(RegionCity.values),
+      );
     });
   });
 }

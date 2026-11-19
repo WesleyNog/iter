@@ -6,7 +6,10 @@
 /// `bairros.dart` e `text.dart` também ficam puros.
 library;
 
+import 'dart:convert' show LineSplitter;
+
 import 'package:iter/Utils/bairros.dart';
+import 'package:iter/Utils/text.dart';
 
 final _cepDigits = RegExp(r'^\d{8}$');
 
@@ -45,4 +48,188 @@ bool isDistrictCep(String cep) {
   if (number == null) return false;
 
   return number >= 61677000 && number <= 61699999 && number % 1000 == 0;
+}
+
+// ---------------------------------------------------------------------------
+// A tabela de CEPs
+
+/// O crédito que a ODbL exige de quem usa o CEP Aberto. Uma frase só, para o
+/// cabeçalho do asset e o crédito no app nunca dizerem coisas diferentes. A
+/// tabela derivada fica sob a mesma licença.
+const cepAbertoNotice =
+    'Contém informações do CEP Aberto (cepaberto.com), sob a licença ODbL.';
+
+/// Uma linha da tabela de CEPs: o que o CEP Aberto diz de um CEP. Só existe
+/// na memória do aparelho; nada daqui vai para o banco.
+class CepEntry {
+  const CepEntry({
+    required this.cep,
+    required this.city,
+    this.correiosBairro,
+    this.street,
+  });
+
+  /// Os 8 dígitos, sem hífen.
+  final String cep;
+
+  /// A cidade da linha, que é sempre a da faixa do CEP ([cityOfCep]):
+  /// [CepTable.parse] recusa a linha que diz outra.
+  final RegionCity city;
+
+  /// O bairro como a tabela o escreve ("Toco (Jurema)", "Dionisio Torres"),
+  /// ou `null` quando a tabela não dá bairro.
+  final String? correiosBairro;
+
+  /// O logradouro, ou `null` quando o CEP cobre a localidade inteira
+  /// ([coversLocality]).
+  final String? street;
+
+  /// O nome da lista para [correiosBairro] ([bairroFromCorreios]), ou `null`
+  /// quando ele não casa exato.
+  ///
+  /// Derivado a cada leitura, e não guardado no asset: mexer na lista, nos
+  /// apelidos ou nos overrides muda o bairro de todo CEP na hora, sem
+  /// regerar a tabela.
+  String? get bairro {
+    final name = correiosBairro;
+    return name == null ? null : bairroFromCorreios(city, name);
+  }
+
+  /// O CEP cobre a localidade inteira, sem logradouro — os distritos de
+  /// Caucaia. Ruas diferentes dividem o CEP, então CEP + número não é uma
+  /// parada: juntar contaria **menos** paradas.
+  bool get coversLocality => street == null;
+}
+
+/// A tabela de CEPs do asset, consultada sem rede.
+///
+/// O asset é texto, uma linha por CEP — `CEP⇥cidade⇥bairro⇥logradouro` —,
+/// com o crédito e a data do download nas linhas `#` do começo.
+class CepTable {
+  CepTable._(this._byCep, this.header, this.malformedLines);
+
+  /// Lê o texto do asset. Nunca lança: linha que não serve é contada em
+  /// [malformedLines] e fica de fora.
+  ///
+  /// Não serve a linha que não tem exatamente 4 campos (um tab a mais
+  /// cortaria o logradouro), cujo CEP não tem 8 dígitos, cuja cidade não é
+  /// uma das três ou não é a da faixa do CEP ([cityOfCep]) — a cidade vem do
+  /// CEP, e uma linha que diz outra se contradiz — e a de um CEP repetido:
+  /// fica o primeiro, porque escolher entre dois bairros do mesmo CEP seria
+  /// chute. O asset sai da ferramenta sem nenhuma; o teste dele exige zero.
+  factory CepTable.parse(String tsv) {
+    final byCep = <int, CepEntry>{};
+    final header = <String>[];
+    var malformed = 0;
+
+    for (final line in LineSplitter.split(tsv)) {
+      if (line.trim().isEmpty) continue;
+      if (line.startsWith('#')) {
+        header.add(line.substring(1).trim());
+        continue;
+      }
+
+      final entry = _entryOf(line);
+      final number = entry == null ? null : _cepNumber(entry.cep);
+      if (entry == null || number == null || byCep.containsKey(number)) {
+        malformed++;
+        continue;
+      }
+      byCep[number] = entry;
+    }
+
+    return CepTable._(byCep, header.join('\n'), malformed);
+  }
+
+  final Map<int, CepEntry> _byCep;
+
+  /// As linhas `#` do asset, sem o `#`, uma por linha: o crédito do CEP
+  /// Aberto, a licença e a data do download.
+  final String header;
+
+  /// Quantas linhas do texto ficaram de fora — ver [CepTable.parse].
+  final int malformedLines;
+
+  /// A linha do [cep], ou `null` quando ele não está na tabela ou não tem
+  /// 8 dígitos. Um CEP fora da tabela não erra: o bairro fica com o nome
+  /// lido na etiqueta, como antes da tabela.
+  CepEntry? operator [](String? cep) {
+    final number = _cepNumber(cep);
+    return number == null ? null : _byCep[number];
+  }
+
+  /// Quantos CEPs a tabela tem.
+  int get length => _byCep.length;
+
+  /// As linhas, na ordem do texto.
+  Iterable<CepEntry> get entries => _byCep.values;
+}
+
+/// Uma linha de dados do asset, ou `null` quando ela não serve.
+CepEntry? _entryOf(String line) {
+  final fields = line.split('\t');
+  if (fields.length != 4) return null;
+
+  final [cep, cityName, bairro, street] = [
+    for (final field in fields) field.trim(),
+  ];
+  final city = cityOfCep(cep);
+  if (city == null || city.label != cityName) return null;
+
+  return CepEntry(
+    cep: cep,
+    city: city,
+    correiosBairro: bairro.isEmpty ? null : bairro,
+    street: street.isEmpty ? null : street,
+  );
+}
+
+final _finalQualifier = RegExp(r'\s*\([^()]*\)\s*$');
+
+/// O nome sem o qualificador entre parênteses que os Correios penduram no
+/// fim ("Toco (Jurema)" → "Toco"). Só o **último**, e só no fim: um
+/// parêntese no meio é parte do nome.
+String stripCorreiosQualifier(String name) =>
+    name.trim().replaceFirst(_finalQualifier, '').trim();
+
+/// O nome da lista de [city] para um bairro escrito como a tabela de CEPs o
+/// escreve, ou `null`.
+///
+/// Tira o qualificador ([stripCorreiosQualifier]) e tenta, nesta ordem, com
+/// [normalizeKey] dos dois lados:
+///
+/// 1. [overrides] (`correiosOverrides`), **antes** do exato — é para o nome
+///    que casa exato com o bairro errado;
+/// 2. o exato entre os nomes da cidade ([bairroKeysOf]);
+/// 3. o apelido dos Correios na cidade ([correiosAliases]).
+///
+/// **Nunca o aproximado.** Ele existe para absorver erro de OCR; num texto
+/// limpo só fabrica falso positivo — transformava "Catuana", distrito de
+/// Caucaia, em "Capuan". Uma grafia diferente de um nome da lista
+/// ("Meirelles") só casa quando alguém a escreve como apelido. E nunca fora
+/// de [city]: o "Centro" de um CEP de Caucaia é o Centro de Caucaia.
+String? bairroFromCorreios(
+  RegionCity city,
+  String name, {
+  Map<RegionCity, Map<String, String>> overrides = correiosOverrides,
+}) {
+  final key = normalizeKey(stripCorreiosQualifier(name));
+  if (key.isEmpty) return null;
+
+  return _byKey(overrides[city], key) ??
+      bairroKeysOf(city)[key] ??
+      _byKey(correiosAliases[city], key);
+}
+
+/// O valor de [names] cuja chave, normalizada, é [key].
+///
+/// Percorre em vez de indexar porque os mapas são de poucas entradas e
+/// escritos à mão, com acento e hífen: "Sapiranga-Coité" e "SAPIRANGA COITE"
+/// são o mesmo nome.
+String? _byKey(Map<String, String>? names, String key) {
+  if (names == null) return null;
+  for (final MapEntry(key: written, value: name) in names.entries) {
+    if (normalizeKey(written) == key) return name;
+  }
+  return null;
 }
