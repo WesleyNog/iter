@@ -180,6 +180,48 @@ ScannedCode _qr(String id, {Rect box = _qrBox}) =>
 ScannedCode _linear(String raw, {Rect box = _codigoDeCima}) =>
     ScannedCode(raw, CodeKind.linear, corners: _cantos(box));
 
+// CEP sem a âncora. Os testes daqui só escrevem valores fictícios: o CEP das
+// fotos antigas é trocado por [_replacing] antes de qualquer conta, e o envio
+// é o [_envio] inventado acima.
+
+/// O CEP fictício da etiqueta na mira.
+const _cep = '60999001';
+
+/// O CEP fictício de uma etiqueta vizinha na pilha.
+const _cepVizinha = '60999002';
+
+bool _isCepLine(OcrLine line) => line.text.startsWith(RegExp('CE[PF]'));
+
+/// A foto com [cep] no lugar do CEP dela. O rótulo fica como o OCR leu —
+/// "CEF." inclusive.
+List<OcrLine> _withCep(List<OcrLine> lines, String cep) {
+  final line = lines.firstWhere(_isCepLine);
+  return _replacing(
+    lines,
+    line.text,
+    line.text.replaceFirst(RegExp(r'\d{8}'), cep),
+  );
+}
+
+/// A foto sem o bloco do endereço — da linha "Endereço:" até antes da do
+/// CEP —, que é o que a impressão gasta leva primeiro. A linha do CEP fica.
+List<OcrLine> _withoutAddress(List<OcrLine> lines) {
+  final anchor = lines.firstWhere((line) => line.text.startsWith('Endereço'));
+  final cep = lines.firstWhere(_isCepLine);
+  return [
+    for (final line in lines)
+      if (line.box.top < anchor.box.top || line.box.top >= cep.box.top) line,
+  ];
+}
+
+/// A leitura com a mira, para um envio fictício.
+LabelRead _readIn(
+  List<OcrLine> lines, {
+  List<Offset> qr = _foto1Qr,
+  Rect? window,
+}) =>
+    readLabel(shipmentId: _envio, qrCorners: qr, lines: lines, window: window);
+
 void main() {
   group('shipmentIdFromQr', () {
     test('o QR da etiqueta dá o número do envio', () {
@@ -480,6 +522,147 @@ void main() {
     });
   });
 
+  group('CEP sem a âncora, só dentro da mira', () {
+    for (final (name, foto, size, qr) in [
+      ('foto 1', _foto1, _foto1Size, _foto1Qr),
+      ('foto 2', _foto2, _foto2Size, _foto2Qr),
+      ('foto A', _fotoA, _fotoASize, _fotoAQr),
+    ]) {
+      test('$name sem o endereço, mira no quadro todo: o CEP é lido', () {
+        final read = _readIn(
+          _withoutAddress(_withCep(foto(), _cep)),
+          qr: qr,
+          window: Offset.zero & size,
+        );
+
+        expect(read.cep, _cep);
+        // Sem o endereço não há bairro nem número — e sem número, nenhuma
+        // parada: o CEP sozinho juntaria casas diferentes numa parada só.
+        expect(read.bairro, isNull);
+        expect(read.houseNumber, isNull);
+        expect(read.stopKey, isNull);
+      });
+
+      test('$name sem o endereço e sem mira: nenhum CEP', () {
+        final read = _readIn(_withoutAddress(_withCep(foto(), _cep)), qr: qr);
+
+        expect(read.cep, isNull);
+        expect(read.stopKey, isNull);
+      });
+    }
+
+    test(
+      'dois CEPs rotulados sem a âncora: nenhum — o CEP nunca é chutado',
+      () {
+        final l = _on(_foto1Size);
+        final read = _readIn([
+          ..._withoutAddress(_withCep(_foto1(), _cep)),
+          l('CEP: $_cepVizinha', .90, .09, .21, .02),
+        ], window: Offset.zero & _foto1Size);
+
+        expect(read.cep, isNull);
+      },
+    );
+
+    test('o mesmo CEP em duas linhas é um CEP só', () {
+      final l = _on(_foto1Size);
+      final read = _readIn([
+        ..._withoutAddress(_withCep(_foto1(), _cep)),
+        l('CEP: $_cep', .90, .09, .21, .02),
+      ], window: Offset.zero & _foto1Size);
+
+      expect(read.cep, _cep);
+    });
+
+    test('com a âncora, um CEP rotulado acima dela não conta', () {
+      final l = _on(_foto1Size);
+      // Sem o CEP de baixo, o de cima é o único da etiqueta — e ainda assim
+      // não é o do destinatário, que fica abaixo do endereço.
+      final read = _readIn([
+        for (final line in _foto1())
+          if (!_isCepLine(line)) line,
+        l('CEP: $_cep', .50, .09, .21, .02),
+      ], window: Offset.zero & _foto1Size);
+
+      expect(read.bairro, 'Papicu');
+      expect(read.cep, isNull);
+      expect(read.stopKey, isNull);
+    });
+
+    test(
+      'com a âncora, a mira não filtra: o CEP abaixo dela vale fora dela',
+      () {
+        final lines = _withCep(_foto1(), _cep);
+        // Uma mira que só pega o alto da etiqueta, longe do CEP.
+        final read = _readIn(
+          lines,
+          window: const Rect.fromLTRB(0, 0, 720, 600),
+        );
+
+        expect(read.cep, _cep);
+        expect(read.stopKey, isNotNull);
+        expect(read.stopKey, _readIn(lines).stopKey);
+      },
+    );
+
+    test('a vizinha fora da mira: sem o próprio CEP, o dela não entra', () {
+      final l = _on(_foto1Size);
+      final lines = [
+        // A base da etiqueta de cima da pilha, no alto do quadro: a rua, sem
+        // o rótulo que a impressão gastou, e o CEP.
+        l('Rua das Flores Ficticias 120, Centro', .02, .10, .48, .03),
+        l('CEP: $_cepVizinha', .05, .09, .21, .02),
+        for (final line in _withoutAddress(_foto1()))
+          if (!_isCepLine(line)) line,
+      ];
+
+      // A mira começa abaixo da vizinha.
+      final read = _readIn(
+        lines,
+        window: const Rect.fromLTRB(0, 128, 720, 1280),
+      );
+      expect(read.cep, isNull);
+      expect(read.bairro, isNull);
+
+      // Com a mira no quadro todo, o CEP da vizinha seria lido: é a mira que
+      // o barra.
+      expect(_readIn(lines, window: Offset.zero & _foto1Size).cep, _cepVizinha);
+    });
+
+    test('a vizinha fora da mira não atrapalha: o CEP de dentro é lido', () {
+      final l = _on(_foto1Size);
+      // A pilha do CD: o CEP da vizinha aparece no alto do quadro, e o da
+      // etiqueta na mira está dentro dela. Só o de fora fica de fora.
+      final read = _readIn([
+        l('CEP: $_cepVizinha', .05, .09, .21, .02),
+        ..._withoutAddress(_withCep(_foto1(), _cep)),
+      ], window: const Rect.fromLTRB(0, 128, 720, 1280));
+
+      expect(read.cep, _cep);
+      expect(read.stopKey, isNull);
+    });
+
+    test('a contagem do diagnóstico, sem o número', () {
+      final l = _on(_foto1Size);
+      final lines = [
+        l('CEP: $_cepVizinha', .05, .09, .21, .02),
+        ..._withoutAddress(_withCep(_foto1(), _cep)),
+      ];
+
+      final comMira = labelDiagnostics(
+        qrCorners: _foto1Qr,
+        lines: lines,
+        window: const Rect.fromLTRB(0, 128, 720, 1280),
+      );
+      expect(comMira, contains('ceps rotulados 2, 1 na mira'));
+      expect(comMira, isNot(contains(_cep)));
+      expect(comMira, isNot(contains(_cepVizinha)));
+
+      final semMira = labelDiagnostics(qrCorners: _foto1Qr, lines: lines);
+      expect(semMira, contains('ceps rotulados 2, sem mira'));
+    });
+  });
+
   group('endereço', () {
     List<OcrLine> withAddress(String first, String? second) {
       final l = _on(_foto1Size);
@@ -540,6 +723,37 @@ void main() {
       final read = _read(_without(_foto1(), 'CEP: 60175045'));
 
       expect(read.bairro, 'Papicu');
+      expect(read.stopKey, isNull);
+    });
+
+    test('com endereço, o número da casa e o CEP fazem a parada', () {
+      final read = _readIn(
+        _withCep(withAddress('Endereço: Rua Tal 100,', 'Papicu'), _cep),
+      );
+
+      expect(read.houseNumber, '100');
+      expect(read.cep, _cep);
+      expect(read.stopKey, '$_cep 100');
+    });
+
+    test('sem a linha do CEP, o número da casa continua lido', () {
+      final read = _readIn([
+        for (final line in withAddress('Endereço: Rua Tal 100,', 'Papicu'))
+          if (!_isCepLine(line)) line,
+      ]);
+
+      expect(read.houseNumber, '100');
+      expect(read.cep, isNull);
+      expect(read.stopKey, isNull);
+    });
+
+    test('sem o número, o CEP continua lido — só a parada some', () {
+      final read = _readIn(
+        _withCep(withAddress('Endereço: Rua Sem Saída S/N,', 'Papicu'), _cep),
+      );
+
+      expect(read.cep, _cep);
+      expect(read.houseNumber, isNull);
       expect(read.stopKey, isNull);
     });
   });
@@ -675,6 +889,16 @@ void main() {
       expect(read.type, PackageType.agencia);
       expect(read.bairro, 'Papicu');
       expect(read.stopKey, '60175045 575');
+    });
+
+    test('withType também não apaga o CEP nem o número da casa', () {
+      final read = _readIn(
+        _withCep(_without(_foto1(), 'R'), _cep),
+      ).withType(PackageType.agencia);
+
+      expect(read.type, PackageType.agencia);
+      expect(read.cep, _cep);
+      expect(read.houseNumber, isNotNull);
     });
   });
 }

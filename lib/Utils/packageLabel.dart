@@ -13,8 +13,9 @@
 /// cima, que carrega o mesmo número, conta o pacote — ver [identityFrom].
 ///
 /// A etiqueta carrega dados de **terceiros**: nome, rua, CEP e complemento de
-/// quem vai receber. Daqui só sai o bairro, a letra e uma chave de parada que
-/// vive na memória da sessão — nada disso vai para log nem para o banco.
+/// quem vai receber. Daqui só sai o bairro e a letra; o CEP, o número da casa
+/// e a chave de parada vivem na memória da sessão — nada disso vai para log
+/// nem para o banco.
 library;
 
 import 'dart:convert';
@@ -72,6 +73,8 @@ class LabelRead {
     this.type,
     this.bairro,
     this.rawBairro,
+    this.cep,
+    this.houseNumber,
     this.stopKey,
   });
 
@@ -88,6 +91,19 @@ class LabelRead {
   /// mostrar o que não casou com a lista.
   final String? rawBairro;
 
+  /// O CEP do destinatário, da linha rotulada "CEP". Só existe na memória da
+  /// sessão, como [stopKey].
+  ///
+  /// Com a âncora "Endereço:", é o primeiro abaixo dela; sem a âncora, o único
+  /// dentro da mira — ver [readLabel].
+  final String? cep;
+
+  /// O número da casa, tirado do bloco do endereço. Só na memória, como [cep].
+  ///
+  /// `null` sem a âncora: fora do endereço, um número solto na etiqueta é o
+  /// horário, a Venda ou a NF.
+  final String? houseNumber;
+
   /// CEP + número da casa: mesmo prédio, qualquer apartamento, é uma parada —
   /// como o app do Mercado Livre conta. Só existe na memória da sessão.
   final String? stopKey;
@@ -99,6 +115,8 @@ class LabelRead {
     type: type ?? this.type,
     bairro: bairro,
     rawBairro: rawBairro,
+    cep: cep,
+    houseNumber: houseNumber,
     stopKey: stopKey,
   );
 }
@@ -243,20 +261,30 @@ identityFrom(List<ScannedCode> codes, {Rect? window}) {
 bool _allInside(List<Offset> corners, Rect? window) =>
     window != null && corners.isNotEmpty && corners.every(window.contains);
 
+/// O que a etiqueta diz, a partir das linhas do OCR.
+///
+/// [window] é a mira, em coordenadas do quadro. Ela só decide o CEP quando a
+/// âncora "Endereço:" sumiu ([_recipientCep]); sem [window], esse caminho fica
+/// desligado e o CEP sem âncora é nenhum.
 LabelRead readLabel({
   required String shipmentId,
   required List<Offset> qrCorners,
   required List<OcrLine> lines,
+  Rect? window,
 }) {
   final address = _addressOf(lines);
   final bairro = address == null ? null : _bairroOf(address);
+  final cep = _recipientCep(address, lines, window);
+  final number = address == null ? null : _houseNumberOf(address);
 
   return LabelRead(
     shipmentId: shipmentId,
     type: _typeOf(qrCorners, lines),
     bairro: bairro?.name,
     rawBairro: bairro?.raw,
-    stopKey: address == null ? null : _stopKeyOf(address, lines),
+    cep: cep,
+    houseNumber: number,
+    stopKey: _stopKeyOf(cep, number),
   );
 }
 
@@ -272,6 +300,7 @@ LabelRead readLabel({
 String labelDiagnostics({
   required List<Offset> qrCorners,
   required List<OcrLine> lines,
+  Rect? window,
 }) {
   String box(Rect? r) => r == null
       ? '-'
@@ -286,6 +315,13 @@ String labelDiagnostics({
       for (final piece in [line, ...line.elements])
         if (_letterOf(piece.text) != null) piece,
   ];
+
+  // Quantos CEPs rotulados distintos, e quantos com o centro na mira — o que
+  // decide o CEP sem a âncora ([_recipientCep]). Nunca o número.
+  final labeled = _labeledCeps(lines).length;
+  final inWindow = window == null
+      ? 'sem mira'
+      : '${_labeledCeps(lines, within: window).length} na mira';
 
   // A linha mais parecida com o rótulo, em letras trocadas — o número que diz
   // se a tolerância de 2 está curta, sem mostrar o que a linha dizia.
@@ -303,6 +339,7 @@ String labelDiagnostics({
     'bloco ${address?.lineCount ?? 0} linhas',
     'vírgula ${address != null && address.text.contains(',') ? 'sim' : 'não'}',
     'cep ${cep == null ? 'não' : box(cep.box)}',
+    'ceps rotulados $labeled, $inWindow',
     'letras soltas ${letters.isEmpty ? 'nenhuma' : letters.map((p) => box(p.box)).join(' ')}',
   ].join('; ');
 }
@@ -496,24 +533,55 @@ String? _bairroText(String address) {
 /// própria: o erro vai para o lado de **mais** paradas, que a revisão mostra,
 /// em vez de juntar dois endereços diferentes num só.
 ///
-/// Sem a vírgula, o número é o último da linha do rótulo — que é onde ele fica
-/// quando o bairro quebrou para a linha de baixo, o caso em que a vírgula
-/// some.
-String? _stopKeyOf(_Address address, List<OcrLine> lines) {
+/// Sem a âncora nunca há número ([_houseNumberOf]), então o CEP lido só pela
+/// mira não faz parada: sozinho, juntaria casas diferentes numa parada só.
+String? _stopKeyOf(String? cep, String? number) =>
+    cep == null || number == null ? null : '$cep $number';
+
+/// O número da casa: o último número antes da vírgula do bairro.
+///
+/// Sem a vírgula, é o último da linha do rótulo — que é onde ele fica quando o
+/// bairro quebrou para a linha de baixo, o caso em que a vírgula some.
+String? _houseNumberOf(_Address address) {
   final comma = address.text.lastIndexOf(',');
   final street = comma < 0
       ? address.lines.first
       : address.text.substring(0, comma);
 
   final digits = RegExp(r'\d+').allMatches(street);
-  if (digits.isEmpty) return null;
-  final number = digits.last.group(0)!;
-
-  final cep = _cepBelow(address.anchor, lines);
-  if (cep == null) return null;
-
-  return '$cep $number';
+  return digits.isEmpty ? null : digits.last.group(0);
 }
+
+/// O CEP do destinatário.
+///
+/// - **Com a âncora**, o primeiro CEP abaixo dela ([_cepBelow]), como sempre
+///   foi — um CEP acima dela nunca conta, e a mira não filtra: o bloco do
+///   endereço já diz de qual etiqueta é.
+/// - **Sem a âncora**, o CEP rotulado com o centro dentro da mira. O CEP, só
+///   dígito e negrito, resiste ao desbotamento mais que a linha do endereço
+///   (19 contra 18 de 20 variações, medido em 2026-11-18), e perder o
+///   endereço não pode levar o CEP junto. Contado por valor: o mesmo CEP em
+///   duas linhas é um só, e dois valores é a etiqueta vizinha no quadro — aí
+///   nenhum, porque o CEP nunca é chutado.
+/// - **Sem âncora e sem mira, nenhum**: sem saber onde a etiqueta está, o CEP
+///   da pilha ao lado é tão provável quanto o dela.
+///
+/// O CEP do remetente não tem rótulo ([_cepOf]) e fica de fora nos dois
+/// caminhos.
+String? _recipientCep(_Address? address, List<OcrLine> lines, Rect? window) {
+  if (address != null) return _cepBelow(address.anchor, lines);
+  if (window == null) return null;
+
+  final found = _labeledCeps(lines, within: window);
+  return found.length == 1 ? found.single : null;
+}
+
+/// Os CEPs rotulados distintos de [lines]; com [within], só os das linhas
+/// com o centro dentro dele.
+Set<String> _labeledCeps(List<OcrLine> lines, {Rect? within}) => {
+  for (final line in lines)
+    if (within == null || within.contains(line.box.center)) ?_cepOf(line.text),
+};
 
 /// Rótulo de até 3 letras colado a 8 dígitos, depois de [normalizeKey]:
 /// "CEP: 60175045" e "CEF. 60165090" viram `cep60175045` e `cef60165090`.
