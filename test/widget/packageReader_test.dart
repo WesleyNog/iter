@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/screens/packageReader.dart';
 import 'package:iter/services/textReader.dart';
+import 'package:iter/widget/packageReview.dart';
 import 'package:iter/widget/scanFrame.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -130,6 +131,15 @@ List<Map<String, Object?>> _completeLabel(Offset qr) => [
   ),
 ];
 
+/// Só o endereço, inventado, com o QR centrado em [qr]: lida, a etiqueta
+/// conta com o [bairro] e sem letra — o "?" que a revisão manda conferir.
+List<Map<String, Object?>> _labelWithoutLetter(Offset qr, String bairro) => [
+  _line(
+    'Endereço: Rua Exemplo 200, $bairro',
+    Rect.fromLTWH(qr.dx - 300, qr.dy - 400, 600, 30),
+  ),
+];
+
 const _qrSide = 120.0;
 
 List<Offset> _square(Offset center) => [
@@ -166,6 +176,10 @@ Finder _inCard(Finder finder) =>
 
 Finder _inPanel(Finder finder) =>
     find.descendant(of: _key('painel'), matching: finder);
+
+/// Dentro da revisão: o painel, por baixo da folha, tem o seu "A conferir".
+Finder _inReview(Finder finder) =>
+    find.descendant(of: find.byType(PackageReview), matching: finder);
 
 Future<_FakeScanner> _pump(
   WidgetTester tester, {
@@ -264,6 +278,32 @@ Future<void> _removeInList(
   }
   // Fora da folha, na faixa de cima: a barreira fecha a lista.
   await tester.tapAt(const Offset(195, 20));
+  await tester.pumpAndSettle();
+}
+
+/// Fecha a folha de cima tocando fora dela, na faixa de cima: a barreira.
+Future<void> _closeSheet(WidgetTester tester) async {
+  await tester.tapAt(const Offset(195, 20));
+  await tester.pumpAndSettle();
+}
+
+/// Os chips de bairro da revisão, pelo nome.
+Finder _bairroChip(String bairro) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Chip &&
+      widget.label is Text &&
+      (widget.label as Text).data!.startsWith(bairro),
+);
+
+/// Abre a linha de [id] na lista e toca na [letter].
+Future<void> _setLetterInList(
+  WidgetTester tester,
+  String id,
+  String letter,
+) async {
+  await tester.tap(_key('pacote-$id'));
+  await tester.pumpAndSettle();
+  await tester.tap(_key('letra-$id-$letter'));
   await tester.pumpAndSettle();
 }
 
@@ -641,5 +681,91 @@ void main() {
 
     expect(_inCard(find.text('Já lido · Papicu')), findsOneWidget);
     expect(find.textContaining('Tirado da carga'), findsNothing);
+  });
+
+  group('a revisão leva à lista filtrada e volta', () {
+    testWidgets('Finalizar, "sem letra", a lista em "A conferir", corrigir e '
+        'fechar: a revisão volta com um grupo a menos, e a câmera não religa '
+        'no meio', (tester) async {
+      final scanner = await _pump(tester);
+      // Contado sem imagem: sem letra e sem bairro, duas razões.
+      await _show(tester, scanner, _capture([_qr(_a, _inside(tester))]));
+
+      await tester.tap(_key('finalizar'));
+      await tester.pumpAndSettle();
+      expect(_key('grupo-semBairro'), findsOneWidget);
+      expect(_key('grupo-semLetra'), findsOneWidget);
+
+      await tester.tap(_key('grupo-semLetra'));
+      await tester.pumpAndSettle();
+
+      // A revisão fechou, e a lista abriu já filtrada: uma folha por vez.
+      expect(_key('salvar-carga'), findsNothing);
+      expect(
+        tester.widget<ChoiceChip>(_key('filtro-aConferir')).selected,
+        isTrue,
+      );
+
+      await _setLetterInList(tester, _a, 'R');
+      await _closeSheet(tester);
+
+      // Uma revisão nova, montada da sessão que a lista mudou.
+      expect(_key('salvar-carga'), findsOneWidget);
+      expect(_key('grupo-semLetra'), findsNothing);
+      expect(_key('grupo-semBairro'), findsOneWidget);
+      // A câmera parou na revisão e continua parada: a lista é parte dela.
+      expect(scanner.stops, 1);
+      expect(scanner.starts, 1);
+
+      // Pacote que chega à câmera parada não conta por baixo das folhas.
+      await _show(tester, scanner, _capture([_qr(_b, _inside(tester))]));
+      expect(_inPanel(find.textContaining('1 pacote')), findsOneWidget);
+    });
+
+    testWidgets('Editar tira Meireles, a lista corrige, e a revisão nova '
+        'continua sem Meireles', (tester) async {
+      final ocr = _Ocr();
+      final scanner = await _pump(tester, ocr: ocr);
+      final inside = _inside(tester);
+
+      ocr.lines = _completeLabel(inside);
+      await _show(tester, scanner, _capture([_qr(_a, inside)], image: true));
+      await _finishReading(tester);
+      ocr.lines = _labelWithoutLetter(inside, 'Meireles');
+      await _show(tester, scanner, _capture([_qr(_b, inside)], image: true));
+      await _finishReading(tester);
+
+      await tester.tap(_key('finalizar'));
+      await tester.pumpAndSettle();
+      expect(_bairroChip('Papicu'), findsOneWidget);
+      expect(_bairroChip('Meireles'), findsOneWidget);
+
+      await tester.tap(_key('editar-bairros'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Buscar bairro...'),
+        'Meireles',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Meireles'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirmar'));
+      await tester.pumpAndSettle();
+      expect(_bairroChip('Meireles'), findsNothing);
+
+      await tester.tap(_key('grupo-semLetra'));
+      await tester.pumpAndSettle();
+      await _setLetterInList(tester, _b, 'C');
+      await _closeSheet(tester);
+
+      // Sem nada a conferir, e com o que foi tirado em Editar ainda fora: o
+      // pacote de Meireles continua na sessão, mas não volta em silêncio
+      // para os bairros da rota.
+      expect(_key('salvar-carga'), findsOneWidget);
+      expect(_inReview(_key('a-conferir')), findsNothing);
+      expect(_bairroChip('Papicu'), findsOneWidget);
+      expect(_bairroChip('Meireles'), findsNothing);
+      expect(scanner.starts, 1);
+    });
   });
 }

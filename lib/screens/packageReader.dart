@@ -610,10 +610,19 @@ class _PackageReaderState extends State<PackageReader>
   // -------------------------------------------------------------------------
   // Folhas
 
+  /// A lista pedida pelo painel, com a câmera rodando: enquanto ela está
+  /// aberta, a câmera não conta nada por baixo.
   Future<void> _openList(PackageListFilter filter) async {
     setState(() => _sheetOpen = true);
+    await _listSheet(filter);
+    if (mounted) setState(() => _sheetOpen = false);
+  }
 
-    await showModalBottomSheet<void>(
+  /// A folha da lista, sem mexer em [_sheetOpen] nem na câmera: quem a abre
+  /// é o painel ([_openList]) ou a revisão ([_openReview]), e cada um sabe o
+  /// que vem depois dela.
+  Future<void> _listSheet(PackageListFilter filter) {
+    return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -640,10 +649,21 @@ class _PackageReaderState extends State<PackageReader>
         );
       },
     );
-
-    if (mounted) setState(() => _sheetOpen = false);
   }
 
+  /// A conferência, num laço: Salvar devolve a carga, Voltar a ler religa a
+  /// câmera, e um grupo de "A conferir" leva à lista e volta.
+  ///
+  /// Corrigir **fecha** a revisão, abre a lista já filtrada e, quando ela
+  /// fecha, monta uma revisão nova a partir da sessão, com o [ReviewDraft]
+  /// do que o entregador tinha mudado. Uma folha sobre a outra o deixaria sem
+  /// saber qual fechar, e a revisão de baixo mostraria o total de antes da
+  /// correção. Sem o rascunho, um bairro tirado em Editar voltaria em
+  /// silêncio para `adress` e `pacotesPorBairro`.
+  ///
+  /// A câmera fica parada a volta inteira, e [_reviewing] e [_sheetOpen]
+  /// também: a lista aberta daqui é parte da conferência, e voltar do
+  /// segundo plano no meio dela não pode religar nada.
   Future<void> _openReview() async {
     setState(() => _sheetOpen = true);
     // A leitura que estava no meio entra antes da conferência; senão o
@@ -654,7 +674,34 @@ class _PackageReaderState extends State<PackageReader>
     _reviewing = true;
     unawaited(_controller.stop());
 
-    final load = await showModalBottomSheet<PackageLoad>(
+    ReviewDraft? draft;
+    while (true) {
+      final exit = await _reviewSheet(draft);
+      if (!mounted) return;
+
+      switch (exit) {
+        case _ReviewSave(:final load):
+          Navigator.of(context).pop(load);
+          return;
+        case _ReviewFix(:final filter, draft: final kept):
+          draft = kept;
+          await _listSheet(filter);
+          if (!mounted) return;
+        // Arrastar a folha para baixo, ou tocar fora dela, é o mesmo "Voltar
+        // a ler".
+        case _ReviewBack() || null:
+          _reviewing = false;
+          unawaited(_startCamera());
+          setState(() => _sheetOpen = false);
+          return;
+      }
+    }
+  }
+
+  /// Uma revisão, montada da sessão de agora com o [draft] por cima, e como
+  /// ela fechou. `null` quando a folha foi arrastada ou tocada fora.
+  Future<_ReviewExit?> _reviewSheet(ReviewDraft? draft) {
+    return showModalBottomSheet<_ReviewExit>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -672,23 +719,16 @@ class _PackageReaderState extends State<PackageReader>
             child: PackageReview(
               session: _session,
               previousBairros: widget.route.adress ?? const [],
-              onSave: (load) => Navigator.of(sheet).pop(load),
-              onBack: () => Navigator.of(sheet).pop(),
+              initialDraft: draft,
+              onSave: (load) => Navigator.of(sheet).pop(_ReviewExit.save(load)),
+              onBack: () => Navigator.of(sheet).pop(const _ReviewExit.back()),
+              onOpenList: (filter, changed) =>
+                  Navigator.of(sheet).pop(_ReviewExit.fix(filter, changed)),
             ),
           ),
         );
       },
     );
-    if (!mounted) return;
-
-    if (load != null) {
-      Navigator.of(context).pop(load);
-      return;
-    }
-
-    _reviewing = false;
-    unawaited(_startCamera());
-    setState(() => _sheetOpen = false);
   }
 
   Future<void> _confirmDiscard() async {
@@ -956,6 +996,35 @@ void _purgeTempFiles() {
       }
     }
   } catch (_) {}
+}
+
+/// Como uma revisão fechou: salvar com a carga, voltar a ler, ou corrigir na
+/// lista em [_ReviewFix.filter], levando o [_ReviewFix.draft] para a revisão
+/// que vem depois dela.
+sealed class _ReviewExit {
+  const _ReviewExit();
+
+  const factory _ReviewExit.save(PackageLoad load) = _ReviewSave;
+  const factory _ReviewExit.back() = _ReviewBack;
+  const factory _ReviewExit.fix(PackageListFilter filter, ReviewDraft draft) =
+      _ReviewFix;
+}
+
+final class _ReviewSave extends _ReviewExit {
+  const _ReviewSave(this.load);
+
+  final PackageLoad load;
+}
+
+final class _ReviewBack extends _ReviewExit {
+  const _ReviewBack();
+}
+
+final class _ReviewFix extends _ReviewExit {
+  const _ReviewFix(this.filter, this.draft);
+
+  final PackageListFilter filter;
+  final ReviewDraft draft;
 }
 
 /// O que o cartão mostra do último pacote. [reading] é o código já lido com
