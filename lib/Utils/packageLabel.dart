@@ -121,32 +121,35 @@ class LabelRead {
   /// CEP + número da casa: mesmo prédio, qualquer apartamento, é uma parada —
   /// como o app do Mercado Livre conta. Só existe na memória da sessão.
   ///
-  /// `null` num CEP de distrito de Caucaia ([isDistrictCep]), mesmo com [cep]
-  /// e [houseNumber]: o pacote vira parada própria.
+  /// `null` quando o CEP cobre a localidade inteira, mesmo com [cep] e
+  /// [houseNumber]: o pacote vira parada própria. Quem diz é a tabela de
+  /// CEPs (logradouro vazio); sem a linha dela, a faixa dos distritos de
+  /// Caucaia ([isDistrictCep]).
   final String? stopKey;
 
   /// O lado do CEP: o bairro que a tabela de CEPs dá para [cep] — sempre um
-  /// nome de `bairrosDaRegiao`, ou `null`. Nasce vazio, porque só a consulta
-  /// à tabela o preenche; até lá, [decideBairro] decide com o lado da
-  /// etiqueta sozinho, como antes.
+  /// nome de `bairrosDaRegiao`, ou `null`. Vazio sem a tabela, com um CEP
+  /// fora dela, ou com um bairro dos Correios que não casa exato; aí
+  /// [decideBairro] decide com o lado da etiqueta sozinho, como antes.
   final String? cepBairro;
 
   /// O logradouro que a tabela dá para [cep]. Só na memória da sessão, como
   /// [cep]: é a entrada que a roteirização vai pedir, nunca vai para o banco.
   final String? street;
 
-  /// O logradouro de [street] aparece no texto lido. É o que tira o bairro
-  /// do CEP da marca: um CEP lido errado aponta para outra rua, e a palavra
-  /// não bate.
+  /// O logradouro de [street] aparece no bloco do endereço do destinatário
+  /// ([streetSeen]). É o que tira o bairro do CEP da marca: um CEP lido
+  /// errado aponta para outra rua, e a palavra não bate.
   final bool streetConfirmed;
 
-  /// De onde veio o bairro **desta leitura**.
+  /// De onde veio o bairro **desta leitura**: a decisão de [decideBairro]
+  /// sobre os dois lados que [readLabel] leu.
   ///
   /// Sem origem e com [bairro], é [BairroSource.label]: quem monta a leitura
   /// sem a tabela de CEPs não precisa dizer a origem, e o bairro dela é o
-  /// lido na etiqueta. [bairro] continua sendo o que o **texto** diz; a
-  /// decisão sobre os dois lados é de [decideBairro], e quem a guarda é a
-  /// sessão.
+  /// lido na etiqueta. [bairro] continua sendo o que o **texto** diz — num
+  /// conflito, o nome lido; com [BairroSource.cepOnly], nenhum. Quem guarda
+  /// a decisão do pacote é a sessão, que a refaz sobre todas as leituras.
   final BairroSource? bairroSource;
 
   /// A mesma leitura com a letra que a segunda olhada achou — a da tarja
@@ -352,16 +355,34 @@ Rect? windowForRead(LabelIdentity label, Rect? window) {
 /// A cidade sai da faixa do CEP ([cityOfCep]) e restringe o casamento do
 /// bairro à lista dela ([matchBairro]). Sem CEP, ou com um fora das três
 /// faixas, o casamento é o de sempre.
+///
+/// [ceps] é a tabela de CEPs, consultada sem rede. A linha do CEP lido dá
+/// o lado do CEP — o bairro dela ([CepEntry.bairro]), a rua, e se a rua
+/// está no bloco do endereço ([streetSeen]) —, e [decideBairro] dá a
+/// origem desta leitura. Sem a tabela, ou com um CEP fora dela, a leitura
+/// é a de antes da tabela.
 LabelRead readLabel({
   required String shipmentId,
   required List<Offset> qrCorners,
   required List<OcrLine> lines,
   Rect? window,
+  CepTable? ceps,
 }) {
   final address = _addressOf(lines);
   final cep = _recipientCep(address, lines, window);
   final bairro = address == null ? null : _bairroOf(address, cityOfCep(cep));
   final number = address == null ? null : _houseNumberOf(address);
+
+  final entry = ceps?[cep];
+  final cepBairro = entry?.bairro;
+  final streetConfirmed = streetSeen(entry?.street, lines, window: window);
+  final decision = decideBairro(
+    labelBairro: bairro?.name,
+    rawLabel: bairro?.raw,
+    otherCityBairro: bairro?.otherCity,
+    cepBairro: cepBairro,
+    streetConfirmed: streetConfirmed,
+  );
 
   return LabelRead(
     shipmentId: shipmentId,
@@ -371,7 +392,11 @@ LabelRead readLabel({
     otherCityBairro: bairro?.otherCity,
     cep: cep,
     houseNumber: number,
-    stopKey: _stopKeyOf(cep, number),
+    stopKey: _stopKeyOf(cep, number, entry),
+    cepBairro: cepBairro,
+    street: entry?.street,
+    streetConfirmed: streetConfirmed,
+    bairroSource: decision.source,
   );
 }
 
@@ -528,7 +553,7 @@ Rect _bounds(List<Offset> points) {
 // Endereço
 
 class _Address {
-  const _Address(this.lines, this.anchor);
+  const _Address(this.lines, this.anchor, this.block);
 
   /// As linhas do bloco, a primeira já sem o rótulo "Endereço:".
   final List<String> lines;
@@ -538,6 +563,10 @@ class _Address {
 
   /// A linha do rótulo — o CEP do destinatário é o primeiro **abaixo** dela.
   final OcrLine anchor;
+
+  /// As linhas do OCR que entraram no bloco, o rótulo incluído, com a
+  /// posição: é só nelas que a rua do CEP é conferida ([streetSeen]).
+  final List<OcrLine> block;
 
   /// Quantas linhas entraram no bloco, o rótulo incluído.
   int get lineCount => lines.length;
@@ -561,6 +590,7 @@ _Address? _addressOf(List<OcrLine> lines) {
   final anchor = sorted[start];
   final lineHeight = anchor.box.height;
   final parts = [_withoutLabel(anchor.text)];
+  final block = [anchor];
   var bottom = anchor.box.bottom;
 
   for (final line in sorted.skip(start + 1)) {
@@ -570,10 +600,11 @@ _Address? _addressOf(List<OcrLine> lines) {
     if (line.box.top > bottom + lineHeight * 1.2) break;
 
     parts.add(line.text.trim());
+    block.add(line);
     bottom = line.box.bottom;
   }
 
-  return _Address(parts, anchor);
+  return _Address(parts, anchor, block);
 }
 
 /// O bairro do bloco: o nome da lista e o texto de onde ele saiu.
@@ -629,11 +660,17 @@ String? _bairroText(String address) {
 /// Sem a âncora nunca há número ([_houseNumberOf]), então o CEP lido só pela
 /// mira não faz parada: sozinho, juntaria casas diferentes numa parada só.
 ///
-/// Pelo mesmo motivo, um CEP de distrito de Caucaia ([isDistrictCep]) não faz
-/// parada: ali um CEP cobre o distrito inteiro, e o mesmo número em ruas
-/// diferentes viraria uma parada só — **menos** paradas, o lado que esconde.
-String? _stopKeyOf(String? cep, String? number) =>
-    cep == null || number == null || isDistrictCep(cep) ? null : '$cep $number';
+/// Pelo mesmo motivo, um CEP que cobre a localidade inteira não faz parada:
+/// o mesmo número em ruas diferentes viraria uma parada só — **menos**
+/// paradas, o lado que esconde. Quem diz é a linha da tabela de CEPs
+/// ([CepEntry.coversLocality], o logradouro vazio); sem ela, a faixa dos
+/// distritos de Caucaia ([isDistrictCep]).
+String? _stopKeyOf(String? cep, String? number, CepEntry? entry) =>
+    cep == null ||
+        number == null ||
+        (entry?.coversLocality ?? isDistrictCep(cep))
+    ? null
+    : '$cep $number';
 
 /// O número da casa: o último número antes da vírgula do bairro.
 ///
@@ -754,6 +791,136 @@ String _withoutLabel(String anchorText) {
   final space = anchorText.indexOf(' ');
   return space < 0 ? '' : anchorText.substring(space + 1).trim();
 }
+
+// ---------------------------------------------------------------------------
+// A rua do CEP
+
+/// A rua [street] — o logradouro que a tabela de CEPs dá para o CEP lido —
+/// aparece no bloco do endereço do destinatário.
+///
+/// É o que tira o bairro do CEP da marca ([decideBairro]): um CEP lido errado
+/// num dígito costuma ser outro CEP válido, de outra rua, e as palavras dela
+/// não estão na etiqueta.
+///
+/// **Só no bloco do endereço do destinatário**, por geometria, e nunca no
+/// quadro inteiro: o nome de quem recebe, o remetente e a etiqueta vizinha
+/// também têm palavras, e um sobrenome que é nome de rua confirmaria o CEP
+/// errado.
+///
+/// - Com a âncora "Endereço:", as linhas do bloco dela ([_addressOf]).
+/// - Sem a âncora, as linhas logo acima da linha do CEP rotulado
+///   ([_linesAboveCep]).
+/// - Nos dois, linha com o centro fora de [window] não conta.
+///
+/// A rua confirma com **duas** palavras distintas dela, de 4 letras ou mais
+/// depois de [normalizeKey], encontradas inteiras no bloco. As do molde da
+/// etiqueta, do tipo do logradouro e de título não contam
+/// ([_neverConfirms]). Uma rua com menos de duas palavras que contam —
+/// "Rua Ceará", "Rua Paula Ney" — nunca confirma: o bairro fica marcado, o
+/// lado de mais marca.
+bool streetSeen(String? street, List<OcrLine> lines, {Rect? window}) {
+  if (street == null) return false;
+  final words = _streetWords(street);
+  if (words.length < 2) return false;
+
+  final address = _addressOf(lines);
+  final block = address?.block ?? _linesAboveCep(lines, window);
+  final seen = {
+    for (final line in block)
+      if (window == null || window.contains(line.box.center))
+        ..._wordsOf(line.text),
+  };
+  return words.where(seen.contains).length >= 2;
+}
+
+/// Sem a âncora, o bloco do endereço é o que fica logo acima da linha do CEP
+/// do destinatário — o CEP rotulado que [_recipientCep] leu na mira: até
+/// três linhas, alinhadas à esquerda dela e contíguas, com as tolerâncias de
+/// [_addressOf]. Uma linha de outra coluna é pulada; um vão, ou o fim de
+/// outro bloco (outro CEP, "Complemento"), encerra.
+///
+/// Logo acima do CEP pode estar o nome do destinatário. A contiguidade e a
+/// exigência de duas palavras contêm o risco: sem as linhas do endereço, o
+/// nome fica a algumas alturas de linha do CEP e não entra.
+List<OcrLine> _linesAboveCep(List<OcrLine> lines, Rect? window) {
+  if (window == null) return const [];
+  final cep = _recipientCep(null, lines, window);
+  if (cep == null) return const [];
+
+  // De baixo para cima. Com o mesmo CEP em duas linhas, a de cima.
+  final sorted = [...lines]..sort((a, b) => b.box.top.compareTo(a.box.top));
+  final cepLine = sorted.lastWhere(
+    (line) => window.contains(line.box.center) && _cepOf(line.text) == cep,
+  );
+
+  final lineHeight = cepLine.box.height;
+  final block = <OcrLine>[];
+  var top = cepLine.box.top;
+  for (final line in sorted) {
+    if (line.box.top >= cepLine.box.top) continue;
+    final aligned =
+        (line.box.left - cepLine.box.left).abs() <= lineHeight * 1.5;
+    if (!aligned) continue;
+    if (_isTerminator(line.text)) break;
+    if (line.box.bottom < top - lineHeight * 1.2) break;
+
+    block.add(line);
+    top = line.box.top;
+    if (block.length == 3) break;
+  }
+  return block;
+}
+
+/// As palavras do logradouro que podem confirmá-lo: de 4 letras ou mais
+/// depois de [normalizeKey], sem dígito, fora de [_neverConfirms].
+Set<String> _streetWords(String street) => {
+  for (final word in _wordsOf(street))
+    if (_countingWord.hasMatch(word) && !_neverConfirms.contains(word)) word,
+};
+
+final _countingWord = RegExp(r'^[a-z]{4,}$');
+
+/// As palavras de [text], cada uma por [normalizeKey]. Separa em tudo que
+/// não é letra nem dígito — espaço, vírgula, ponto, hífen, parêntese —, para
+/// "Mata," e "(Mata)" serem "mata", e o OCR que come o espaço depois da
+/// vírgula não grudar duas palavras.
+Iterable<String> _wordsOf(String text) =>
+    text.split(_wordBreak).map(normalizeKey).where((word) => word.isNotEmpty);
+
+final _wordBreak = RegExp(r'[^0-9A-Za-zÀ-ÖØ-öø-ÿ]+');
+
+/// Palavras que nunca confirmam a rua, já por [normalizeKey]. A lista só
+/// tira confirmação: a mais, deixa um pacote marcado, nunca um bairro
+/// errado sem marca.
+///
+/// - **O molde da etiqueta**: os rótulos e a cidade que toda etiqueta
+///   imprime perto do endereço. Uma "Rua Ceará" nunca é confirmada pelo
+///   "Ceará" de "Cidade de destino", mesmo quando o OCR junta as linhas de
+///   outro jeito.
+/// - **O tipo do logradouro**: "Rua" e "Avenida" estão em ruas de todos os
+///   bairros, e o CEP com um dígito errado também é de uma "Avenida".
+/// - **O título**: "Doutor", "Padre" e "Senador" abrem o nome de muitas
+///   ruas, e o CEP errado acharia outro Doutor.
+final Set<String> _neverConfirms = {
+  // O molde da etiqueta.
+  ...'endereco complemento cidade destino fortaleza caucaia maracanau ceara '
+          'despachar venda retira referencia'
+      .split(' '),
+  // O tipo do logradouro.
+  ...'rua avenida travessa alameda rodovia estrada praca largo ladeira beco '
+          'vila viela passagem acesso via viaduto vereda caminho quadra '
+          'conjunto loteamento residencial condominio parque jardim setor '
+          'trecho trevo anel contorno marginal servidao sitio chacara fazenda '
+          'projetada'
+      .split(' '),
+  // O título.
+  ...'doutor doutora padre senador presidente coronel general governador '
+          'deputado vereador prefeito professor professora marechal almirante '
+          'brigadeiro capitao tenente major sargento comandante desembargador '
+          'ministro monsenhor conselheiro engenheiro dona frei irma madre '
+          'santo santa nossa senhora papa bispo cardeal dom juiz prof'
+      .split(' '),
+};
 
 // ---------------------------------------------------------------------------
 // Bairro

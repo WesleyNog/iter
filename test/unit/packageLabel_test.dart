@@ -2,7 +2,10 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/Utils/bairros.dart';
+import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/Utils/packageLabel.dart';
+import 'package:iter/Utils/packageSession.dart';
+import 'package:iter/Utils/text.dart';
 
 /// Converte a posição normalizada (topo, esquerda, largura, altura em fração
 /// da imagem) para pixels, que é o espaço dos cantos do QR.
@@ -563,6 +566,36 @@ const _cepDistrito = '61680000';
 /// e [cep] no lugar do CEP dela.
 List<OcrLine> _foto1Em(String bairro, String cep) =>
     _withCep(_replacing(_foto1(), 'Papicu', bairro), cep);
+
+// A evidência do CEP: a tabela e a rua. As tabelas são TSV escrito em cada
+// teste, no formato do asset, com CEPs fictícios e ruas inventadas — nas
+// etiquetas do leitor 2, o CEP e a rua fictícios dos fixtures delas.
+
+/// A leitura com a tabela [ceps], para um envio fictício.
+LabelRead _readWith(
+  List<OcrLine> lines,
+  CepTable ceps, {
+  List<Offset> qr = _foto1Qr,
+  Rect? window,
+}) => readLabel(
+  shipmentId: _envio,
+  qrCorners: qr,
+  lines: lines,
+  window: window,
+  ceps: ceps,
+);
+
+/// A foto sem o rótulo "Endereço:" — a linha fica, na mesma caixa, só com o
+/// que vinha depois dele. A impressão gasta levou a âncora, não a rua.
+List<OcrLine> _withoutAnchorLabel(List<OcrLine> lines) => [
+  for (final line in lines)
+    line.text.startsWith('Endereço')
+        ? OcrLine(
+            line.text.replaceFirst(RegExp(r'^Endereço:\s*'), ''),
+            line.box,
+          )
+        : line,
+];
 
 void main() {
   group('shipmentIdFromQr', () {
@@ -1818,6 +1851,448 @@ void main() {
       expect(typed.street, 'Rua Inventada Qualquer');
       expect(typed.streetConfirmed, isTrue);
       expect(typed.bairroSource, BairroSource.conflict);
+    });
+  });
+
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 19. O CEP das fotos antigas é
+  // trocado por [_cep] antes de qualquer conta; as etiquetas do leitor 2 já
+  // têm CEP e rua fictícios.
+  group('a evidência do CEP — a tabela e a rua', () {
+    final fotos = [
+      (
+        'foto 1',
+        () => _withCep(_foto1(), _cep),
+        _foto1Size,
+        _foto1Qr,
+        _cep,
+        'Papicu',
+        'Rua Inventada Qualquer',
+      ),
+      (
+        'foto 2',
+        () => _withCep(_foto2(), _cep),
+        _foto2Size,
+        _foto2Qr,
+        _cep,
+        'Meireles',
+        'Rua Inventada Qualquer',
+      ),
+      (
+        'etiqueta 1',
+        _etiqueta1,
+        _etiqueta1Size,
+        _etiqueta1Qr,
+        _etiqueta1Cep,
+        'Rodolfo Teófilo',
+        'Rua Dom Exemplo da Mata',
+      ),
+      (
+        'etiqueta 2',
+        _etiqueta2,
+        _etiqueta2Size,
+        _etiqueta2Qr,
+        _etiqueta2Cep,
+        'Henrique Jorge',
+        'Rua Modelo Ensaio',
+      ),
+    ];
+
+    for (final (name, foto, size, qr, cep, bairro, rua) in fotos) {
+      final tabela = CepTable.parse('$cep\tFortaleza\t$bairro\t$rua');
+      final mira = Offset.zero & size;
+
+      test('critério 1: $name sem as linhas do endereço, com a do CEP e a '
+          'mira — $bairro pelo CEP, sem confirmação', () {
+        final read = _readWith(
+          _withoutAddress(foto()),
+          tabela,
+          qr: qr,
+          window: mira,
+        );
+
+        // O texto não disse bairro nenhum: ele sai da tabela, marcado.
+        expect(read.bairro, isNull);
+        expect(read.cep, cep);
+        expect(read.cepBairro, bairro);
+        expect(read.street, rua);
+        expect(read.streetConfirmed, isFalse);
+        expect(read.bairroSource, BairroSource.cepOnly);
+        expect(PackageEntry.fromRead(read).bairro, bairro);
+      });
+
+      test('critério 1: $name com o endereço inteiro — os dois lados', () {
+        final read = _readWith(foto(), tabela, qr: qr, window: mira);
+
+        expect(read.bairro, bairro);
+        expect(read.cepBairro, bairro);
+        expect(read.bairroSource, BairroSource.both);
+        expect(PackageEntry.fromRead(read).bairro, bairro);
+      });
+    }
+
+    for (final (name, foto, size, qr, cep, bairro, rua) in fotos.where(
+      (foto) => foto.$1.startsWith('etiqueta'),
+    )) {
+      test('$name sem o rótulo "Endereço:", com a rua fictícia dela na '
+          'tabela: confirmado pela rua', () {
+        final read = _readWith(
+          _withoutAnchorLabel(foto()),
+          CepTable.parse('$cep\tFortaleza\t$bairro\t$rua'),
+          qr: qr,
+          window: Offset.zero & size,
+        );
+
+        // Sem a âncora não há endereço, e o texto não diz bairro; a rua do
+        // CEP está nas linhas logo acima da linha do CEP.
+        expect(read.bairro, isNull);
+        expect(read.rawBairro, isNull);
+        expect(read.cep, cep);
+        expect(read.streetConfirmed, isTrue);
+        expect(read.bairroSource, BairroSource.cepStreet);
+        expect(PackageEntry.fromRead(read).bairro, bairro);
+      });
+    }
+
+    test('o dígito errado: "Henrique Jorge" lido com o CEP vizinho, que a '
+        'tabela dá como Pici, é conflito', () {
+      // Duas linhas feitas à mão, soltas de qualquer etiqueta: o CEP n e o
+      // n + 10, que é o n com um dígito lido errado.
+      final tabela = CepTable.parse(
+        '60999040\tFortaleza\tHenrique Jorge\tRua Alfa Beta\n'
+        '60999050\tFortaleza\tPici\tRua Gama Delta\n',
+      );
+
+      final certo = _readWith(_foto1Em('Henrique Jorge', '60999040'), tabela);
+      expect(certo.bairroSource, BairroSource.both);
+
+      final vizinho = _readWith(_foto1Em('Henrique Jorge', '60999050'), tabela);
+      expect(vizinho.bairro, 'Henrique Jorge');
+      expect(vizinho.cepBairro, 'Pici');
+      expect(vizinho.bairroSource, BairroSource.conflict);
+
+      final entry = PackageEntry.fromRead(vizinho);
+      expect(entry.bairro, isNull);
+      expect(entry.candidates, ['Henrique Jorge', 'Pici']);
+    });
+
+    test('foto 1 sem o endereço, contra "Rua Ceará" e "Rua Paula Ney": sem '
+        'confirmação, nunca pela rua', () {
+      // As duas caem pela regra das duas palavras: "Ceará" é do molde da
+      // etiqueta, e "Ney" tem três letras.
+      final lines = _withoutAddress(_withCep(_foto1(), _cep));
+
+      for (final rua in ['Rua Ceará', 'Rua Paula Ney']) {
+        final read = _readWith(
+          lines,
+          CepTable.parse('$_cep\tFortaleza\tPapicu\t$rua'),
+          window: Offset.zero & _foto1Size,
+        );
+
+        expect(read.cepBairro, 'Papicu', reason: rua);
+        expect(read.streetConfirmed, isFalse, reason: rua);
+        expect(read.bairroSource, BairroSource.cepOnly, reason: rua);
+      }
+    });
+
+    test('foto 1 sem o endereço: duas palavras do sobrenome do destinatário, '
+        'dentro da mira e fora do bloco, não confirmam', () {
+      final foto = _foto1();
+      // As duas linhas logo acima do rótulo são o nome do destinatário, que
+      // quebrou em duas. As palavras vêm do fixture e não são escritas aqui;
+      // o primeiro nome e o apelido entre parênteses ficam de fora.
+      final rotulo = foto.indexWhere(
+        (line) => line.text.startsWith('Endereço'),
+      );
+      final nome = [
+        for (final line in foto.sublist(rotulo - 2, rotulo))
+          ...line.text.split(' '),
+      ];
+      final sobrenome = [
+        for (final word in nome.skip(1))
+          if (RegExp(r'^[a-z]{4,}$').hasMatch(normalizeKey(word))) word,
+      ];
+      expect(sobrenome.length, greaterThanOrEqualTo(2));
+      final [a, b] = sobrenome.sublist(sobrenome.length - 2);
+
+      final tabela = CepTable.parse('$_cep\tFortaleza\tPapicu\tRua $a $b');
+      final mira = Offset.zero & _foto1Size;
+      final lines = _withoutAddress(_withCep(foto, _cep));
+
+      // As duas estão no quadro, dentro da mira: ler o quadro inteiro
+      // confirmaria o CEP pelo nome de quem recebe.
+      final naMira = [
+        for (final line in lines)
+          if (mira.contains(line.box.center)) normalizeKey(line.text),
+      ].join(' ');
+      expect(naMira, contains(normalizeKey(a)));
+      expect(naMira, contains(normalizeKey(b)));
+
+      // Sem as linhas do endereço, a linha do nome fica a ~3 alturas de
+      // linha do CEP: não é contígua, e não é o bloco.
+      final read = _readWith(lines, tabela, window: mira);
+      expect(read.streetConfirmed, isFalse);
+      expect(read.bairroSource, BairroSource.cepOnly);
+
+      // As mesmas palavras numa linha colada acima do CEP confirmam: é a
+      // geometria do bloco que barra o nome, não a regra das palavras.
+      final l = _on(_foto1Size);
+      final colada = _readWith(
+        [...lines, l('$a $b', .70, .09, .40, .02)],
+        tabela,
+        window: mira,
+      );
+      expect(colada.bairroSource, BairroSource.cepStreet);
+    });
+
+    test('a rua de uma vizinha fora da mira não confirma', () {
+      final l = _on(_foto1Size);
+      // A etiqueta na mira perdeu o endereço. Colada acima da linha do CEP,
+      // alinhada e fora da mira, a última linha da etiqueta de cima da
+      // pilha, com a rua que a tabela dá para o CEP lido.
+      final lines = [
+        l('Rua Alfa Beta 120, Centro', .70, .09, .45, .02),
+        ..._withoutAddress(_withCep(_foto1(), _cep)),
+      ];
+      final tabela = CepTable.parse('$_cep\tFortaleza\tPapicu\tRua Alfa Beta');
+
+      // A mira começa logo acima da linha do CEP (0,73).
+      final read = _readWith(
+        lines,
+        tabela,
+        window: const Rect.fromLTRB(0, .725 * 1280, 720, 1280),
+      );
+      expect(read.cep, _cep);
+      expect(read.streetConfirmed, isFalse);
+      expect(read.bairroSource, BairroSource.cepOnly);
+
+      // Com a mira no quadro todo, a mesma linha confirmaria: é a mira que a
+      // barra.
+      expect(
+        _readWith(lines, tabela, window: Offset.zero & _foto1Size).bairroSource,
+        BairroSource.cepStreet,
+      );
+    });
+
+    test('com a âncora, só as linhas do endereço contam, e só dentro da '
+        'mira', () {
+      final l = _on(_foto1Size);
+      // Um endereço inventado de uma linha só, sem vírgula nem bairro: o
+      // texto não diz bairro nenhum, e é a rua que decide a marca.
+      List<OcrLine> comRua(String endereco) => [
+        for (final line in _withCep(_foto1(), _cep))
+          if (line.text.startsWith('Endereço'))
+            OcrLine(endereco, line.box)
+          else if (line.text != 'Papicu')
+            line,
+      ];
+      final tabela = CepTable.parse('$_cep\tFortaleza\tPapicu\tRua Alfa Beta');
+
+      final read = _readWith(comRua('Endereço: Rua Alfa Beta 100'), tabela);
+      expect(read.bairro, isNull);
+      expect(read.rawBairro, isNull);
+      expect(read.cep, _cep);
+      expect(read.bairroSource, BairroSource.cepStreet);
+
+      // A mira que deixa a linha do endereço de fora: a rua não conta.
+      final foraDaMira = _readWith(
+        comRua('Endereço: Rua Alfa Beta 100'),
+        tabela,
+        window: const Rect.fromLTRB(0, .72 * 1280, 720, 1280),
+      );
+      expect(foraDaMira.cep, _cep);
+      expect(foraDaMira.bairroSource, BairroSource.cepOnly);
+
+      // A rua numa linha acima do rótulo, fora do bloco, não conta.
+      final acima = _readWith([
+        ...comRua('Endereço: Rua Gama Delta 100'),
+        l('Alfa Beta Inventada', .58, .10, .30, .02),
+      ], tabela);
+      expect(acima.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('a rua confirma com duas palavras distintas dela, de 4 letras ou '
+        'mais, fora do molde, do tipo e do título', () {
+      // Um quadro feito à mão, sem a âncora: uma linha colada acima do CEP
+      // com todas as palavras que as ruas abaixo procuram. Só a regra das
+      // palavras decide.
+      final l = _on(_foto1Size);
+      final quadro = [
+        l(
+          'Rua Paula Ney Ceará Fortaleza Senador Pompeu Doutor Alfa Beta 100',
+          .70,
+          .09,
+          .80,
+          .02,
+        ),
+        l('CEP: $_cep', .73, .09, .21, .02),
+      ];
+      BairroSource? origem(String rua) => _readWith(
+        quadro,
+        CepTable.parse('$_cep\tFortaleza\tBenfica\t$rua'),
+        window: Offset.zero & _foto1Size,
+      ).bairroSource;
+
+      expect(origem('Rua Alfa Beta'), BairroSource.cepStreet);
+      // O tipo e o título não contam, nem atrapalham.
+      expect(origem('Travessa Doutor Alfa Beta'), BairroSource.cepStreet);
+
+      // Uma palavra só que conta nunca confirma.
+      expect(origem('Rua Paula Ney'), BairroSource.cepOnly);
+      expect(origem('Rua Senador Pompeu'), BairroSource.cepOnly);
+      expect(origem('Rua Alfa Alfa'), BairroSource.cepOnly);
+      // Duas que contam, mas só uma no bloco.
+      expect(origem('Rua Alfa Gama'), BairroSource.cepOnly);
+      // Nenhuma que conta: o molde da etiqueta, o tipo e o título.
+      expect(origem('Rua Ceará'), BairroSource.cepOnly);
+      expect(origem('Avenida Fortaleza Ceará'), BairroSource.cepOnly);
+      expect(origem('Rua Doutor Senador'), BairroSource.cepOnly);
+    });
+
+    test('sem a âncora, o bloco é o das linhas logo acima do CEP: '
+        'alinhadas, contíguas e no máximo três', () {
+      final l = _on(_foto1Size);
+      final tabela = CepTable.parse('$_cep\tFortaleza\tBenfica\tRua Alfa Beta');
+      final cep = l('CEP: $_cep', .73, .09, .21, .02);
+      BairroSource? origem(List<OcrLine> acima) => _readWith(
+        [...acima, cep],
+        tabela,
+        window: Offset.zero & _foto1Size,
+      ).bairroSource;
+
+      // Colada acima do CEP e alinhada com ele.
+      expect(
+        origem([l('Rua Alfa Beta 100', .70, .09, .40, .02)]),
+        BairroSource.cepStreet,
+      );
+      // Em outra coluna: pulada.
+      expect(
+        origem([l('Rua Alfa Beta 100', .70, .50, .40, .02)]),
+        BairroSource.cepOnly,
+      );
+      // A três alturas de linha: não é contígua.
+      expect(
+        origem([l('Rua Alfa Beta 100', .65, .09, .40, .02)]),
+        BairroSource.cepOnly,
+      );
+
+      // Quatro linhas coladas, a rua numa delas: a terceira acima do CEP
+      // ainda é o bloco, a quarta já não.
+      List<OcrLine> pilha(int rua) => [
+        for (var i = 0; i < 4; i++)
+          l(
+            i == rua ? 'Rua Alfa Beta 100' : 'Linha Qualquer $i',
+            .70 - .025 * i,
+            .09,
+            .40,
+            .02,
+          ),
+      ];
+      expect(origem(pilha(2)), BairroSource.cepStreet);
+      expect(origem(pilha(3)), BairroSource.cepOnly);
+    });
+
+    test('um CEP de logradouro vazio na tabela vira parada própria', () {
+      final lines = _withCep(_foto1(), _cep);
+
+      final semRua = _readWith(
+        lines,
+        CepTable.parse('$_cep\tFortaleza\tPapicu\t'),
+      );
+      expect(semRua.cep, _cep);
+      expect(semRua.houseNumber, isNotNull);
+      expect(semRua.street, isNull);
+      // O CEP cobre a localidade inteira: CEP + número juntaria ruas
+      // diferentes numa parada só.
+      expect(semRua.stopKey, isNull);
+
+      // Com a rua, o CEP e o número fazem a parada, como sem a tabela.
+      final comRua = _readWith(
+        lines,
+        CepTable.parse('$_cep\tFortaleza\tPapicu\tRua Inventada Qualquer'),
+      );
+      expect(comRua.stopKey, isNotNull);
+      expect(comRua.stopKey, _readIn(lines).stopKey);
+
+      // A tabela decide antes da faixa: um CEP de distrito que ela dá com
+      // rua faz parada, e sem ela, pela faixa, não faz.
+      final distrito = _foto1Em('Cumbuco', _cepDistrito);
+      expect(_readIn(distrito).stopKey, isNull);
+      expect(
+        _readWith(
+          distrito,
+          CepTable.parse(
+            '$_cepDistrito\tCaucaia\tCumbuco\tRua Inventada Qualquer',
+          ),
+        ).stopKey,
+        isNotNull,
+      );
+    });
+
+    test('com ceps nulo, ou com um CEP fora da tabela, todos os fixtures '
+        'saem como antes', () {
+      final semEles = CepTable.parse(
+        '60999099\tFortaleza\tPapicu\tRua Inventada Qualquer',
+      );
+
+      for (final (name, foto, size, qr) in [
+        ('foto 1', _foto1, _foto1Size, _foto1Qr),
+        ('foto 2', _foto2, _foto2Size, _foto2Qr),
+        ('foto A', _fotoA, _fotoASize, _fotoAQr),
+        ('etiqueta 1', _etiqueta1, _etiqueta1Size, _etiqueta1Qr),
+        ('etiqueta 2', _etiqueta2, _etiqueta2Size, _etiqueta2Qr),
+      ]) {
+        for (final lines in [foto(), _withoutAddress(foto())]) {
+          for (final window in [null, Offset.zero & size]) {
+            LabelRead read([CepTable? ceps]) => readLabel(
+              shipmentId: _envio,
+              qrCorners: qr,
+              lines: lines,
+              window: window,
+              ceps: ceps,
+            );
+            final antes = read();
+
+            for (final ceps in [null, semEles]) {
+              final depois = read(ceps);
+              expect(
+                (
+                  depois.bairro,
+                  depois.rawBairro,
+                  depois.otherCityBairro,
+                  depois.type,
+                  depois.cep,
+                  depois.houseNumber,
+                  depois.stopKey,
+                  depois.bairroSource,
+                ),
+                (
+                  antes.bairro,
+                  antes.rawBairro,
+                  antes.otherCityBairro,
+                  antes.type,
+                  antes.cep,
+                  antes.houseNumber,
+                  antes.stopKey,
+                  antes.bairroSource,
+                ),
+                reason: name,
+              );
+              expect(depois.cepBairro, isNull, reason: name);
+              expect(depois.street, isNull, reason: name);
+              expect(depois.streetConfirmed, isFalse, reason: name);
+              // `antes` também passa por readLabel, então a comparação acima
+              // não pega uma origem nova sem a tabela. A da 7 era o padrão
+              // de LabelRead: a etiqueta quando ela disse um bairro, senão
+              // nenhuma.
+              expect(
+                depois.bairroSource,
+                depois.bairro == null ? isNull : BairroSource.label,
+                reason: name,
+              );
+            }
+          }
+        }
+      }
     });
   });
 }

@@ -1026,6 +1026,127 @@ void main() {
     });
   });
 
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 19: o CEP, o bairro pela
+  // tabela, a rua e a confirmação dela vêm sempre da mesma leitura. CEPs e
+  // ruas inventados.
+  group('o lado do CEP é uma unidade', () {
+    const primeiro = '60999001';
+    const segundo = '60999002';
+
+    test('um CEP fora da tabela e depois outro na tabela, com a rua: a '
+        'unidade do segundo, mas sem confirmação', () {
+      final session = PackageSession()..add(_evidence('1', cep: primeiro));
+      final segundaLeitura = _evidence(
+        '1',
+        cep: segundo,
+        cepBairro: 'Rodolfo Teófilo',
+        street: 'Rua Inventada Qualquer',
+        confirmed: true,
+      );
+
+      final outcome = session.add(segundaLeitura);
+
+      var entry = session['1']!;
+      expect(outcome, ReadOutcome.completed);
+      expect(entry.cep, segundo);
+      expect(entry.street, 'Rua Inventada Qualquer');
+      expect(entry.cepBairro, 'Rodolfo Teófilo');
+      expect(entry.bairro, 'Rodolfo Teófilo');
+      // Dois CEPs lidos para o mesmo pacote: um deles está errado, e a rua
+      // não diz qual.
+      expect(entry.bairroSource, BairroSource.cepOnly);
+      expect(entry.checkReasons, [CheckReason.cepSemConfirmacao]);
+
+      // O segundo CEP com a rua de novo não tira a marca.
+      session.add(segundaLeitura);
+      entry = session['1']!;
+      expect(entry.bairroSource, BairroSource.cepOnly);
+      expect(session.pacotesPorBairro, {'Rodolfo Teófilo': 1});
+    });
+
+    test('outro CEP com outro bairro pela tabela: conflito, e a unidade fica '
+        'a do primeiro', () {
+      final session = PackageSession()
+        ..add(
+          _evidence(
+            '1',
+            cep: primeiro,
+            cepBairro: 'Henrique Jorge',
+            street: 'Rua Inventada Qualquer',
+          ),
+        )
+        ..add(
+          _evidence(
+            '1',
+            cep: segundo,
+            cepBairro: 'Pici',
+            street: 'Avenida Outra Inventada',
+            confirmed: true,
+          ),
+        );
+
+      final entry = session['1']!;
+      expect(entry.bairro, isNull);
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.conflictKind, ConflictKind.ceps);
+      expect(entry.candidates, ['Henrique Jorge', 'Pici']);
+      expect(entry.cep, primeiro);
+      expect(entry.street, 'Rua Inventada Qualquer');
+      expect(entry.streetConfirmed, isFalse);
+    });
+
+    test('outro CEP com o mesmo bairro: nada muda — nem a rua dele entra ao '
+        'lado do primeiro', () {
+      // O primeiro CEP cobre a localidade inteira, sem rua.
+      final session = PackageSession()
+        ..add(_evidence('1', cep: primeiro, cepBairro: 'Benfica'));
+
+      final outcome = session.add(
+        _evidence(
+          '1',
+          cep: segundo,
+          cepBairro: 'Benfica',
+          street: 'Rua Inventada Qualquer',
+          confirmed: true,
+        ),
+      );
+
+      final entry = session['1']!;
+      expect(outcome, ReadOutcome.repeated);
+      expect(entry.cep, primeiro);
+      expect(entry.street, isNull);
+      expect(entry.streetConfirmed, isFalse);
+      expect(entry.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('o mesmo CEP de novo acrescenta a rua que confirma', () {
+      final session = PackageSession()
+        ..add(
+          _evidence(
+            '1',
+            cep: primeiro,
+            cepBairro: 'Benfica',
+            street: 'Rua Inventada Qualquer',
+          ),
+        );
+
+      final outcome = session.add(
+        _evidence(
+          '1',
+          cep: primeiro,
+          cepBairro: 'Benfica',
+          street: 'Rua Inventada Qualquer',
+          confirmed: true,
+        ),
+      );
+
+      final entry = session['1']!;
+      expect(outcome, ReadOutcome.completed);
+      expect(entry.streetConfirmed, isTrue);
+      expect(entry.bairroSource, BairroSource.cepStreet);
+    });
+  });
+
   // docs/specs/leitor-de-pacotes-2.md, tarefa 7b: num quadro o CEP sumiu e
   // "Centro" casou sem cidade, que é o de Fortaleza; em outro, o CEP de
   // Caucaia deu "Centro - Caucaia". O texto impresso é um só, e só um dos

@@ -96,10 +96,12 @@ class PackageEntry {
     this.street,
     this.stopKey,
     Set<RegionCity> cepCities = const {},
+    bool cepReplaced = false,
     BairroDecision decision = const BairroDecision.none(),
     ConflictKind? conflictKind,
   }) : _labelCity = labelCity,
        _cepCities = cepCities,
+       _cepReplaced = cepReplaced,
        _decision = decision,
        _conflictKind = conflictKind;
 
@@ -159,12 +161,13 @@ class PackageEntry {
   /// CEP, que não precisa ser a que trouxe o nome.
   final RegionCity? _labelCity;
 
-  // O lado do CEP.
+  // O lado do CEP: uma unidade. [cep], [cepBairro], [street] e
+  // [streetConfirmed] vêm sempre da mesma leitura ([_filledFrom]).
 
-  /// O bairro que a tabela de CEPs dá ([LabelRead.cepBairro]).
+  /// O bairro que a tabela de CEPs dá para [cep] ([LabelRead.cepBairro]).
   final String? cepBairro;
 
-  /// A rua do CEP de [cepBairro] apareceu no texto lido.
+  /// A rua de [cep] apareceu no bloco do endereço da mesma leitura.
   final bool streetConfirmed;
 
   // Só na memória da sessão: a entrada que a roteirização vai pedir (D4).
@@ -173,7 +176,7 @@ class PackageEntry {
   final String? cep;
   final String? houseNumber;
 
-  /// O logradouro que a tabela dá, da mesma leitura que deu [cepBairro].
+  /// O logradouro que a tabela dá para [cep].
   final String? street;
 
   final String? stopKey;
@@ -189,6 +192,12 @@ class PackageEntry {
   /// vizinha —, sem como saber qual, e aí o pacote fica sem cidade, em
   /// "cidade não bate" ([_twoCities]).
   final Set<RegionCity> _cepCities;
+
+  /// O lado do CEP é o de um **segundo** CEP, que tomou o lugar de um
+  /// primeiro fora da tabela. Dois CEPs lidos para o mesmo pacote querem
+  /// dizer que um deles está errado, e a rua de um não diz qual: o bairro
+  /// pelo CEP fica no máximo [BairroSource.cepOnly].
+  final bool _cepReplaced;
 
   final BairroDecision _decision;
 
@@ -291,6 +300,7 @@ class PackageEntry {
         street: street,
         stopKey: stopKey,
         cepCities: _cepCities,
+        cepReplaced: _cepReplaced,
         decision: decision ?? _decision,
         conflictKind: decision == null ? _conflictKind : null,
       );
@@ -305,8 +315,20 @@ class PackageEntry {
   /// entre os dois: uma das leituras errou, e não há como saber qual.
   ///
   /// O texto lido anda com o nome do mesmo lado, para a revisão nunca
-  /// mostrar um bairro de uma leitura com o texto bruto de outra; a rua anda
-  /// com o bairro pelo CEP, pela mesma razão.
+  /// mostrar um bairro de uma leitura com o texto bruto de outra.
+  ///
+  /// **O lado do CEP é uma unidade**: [cep], [cepBairro], [street] e
+  /// [streetConfirmed] vêm sempre da mesma leitura, a primeira que trouxe um
+  /// CEP — nunca o CEP de uma ao lado da rua de outra. O mesmo CEP de novo
+  /// só acrescenta o que faltava, como a rua que confirma. Outro CEP:
+  ///
+  /// - com outro bairro pela tabela, é conflito, como qualquer discordância
+  ///   do mesmo lado;
+  /// - com o mesmo bairro, ou sem bairro pela tabela, nada muda;
+  /// - se o primeiro não tinha bairro pela tabela e o novo tem, a unidade
+  ///   inteira passa a ser a do novo, mas no máximo
+  ///   [BairroSource.cepOnly] ([_cepReplaced]): dois CEPs lidos para o
+  ///   mesmo pacote querem dizer que um deles está errado.
   ///
   /// O nome de outra cidade conta como o mesmo nome lido sem cidade, e os
   /// dois ficam: [decideBairro] dá a vez ao de outra cidade, então a cidade
@@ -344,7 +366,6 @@ class PackageEntry {
   /// trocada pela leitura seguinte — nem o "R" que finalmente apareceu
   /// depois de o entregador ter tocado em "A".
   PackageEntry _filledFrom(LabelRead read) {
-    final cep = this.cep ?? read.cep;
     final cities = {..._cepCities, ?cityOfCep(read.cep)};
     final stored = _inCity((
       bairro: this.labelBairro,
@@ -388,22 +409,42 @@ class PackageEntry {
       clashKind = ConflictKind.labels;
     }
 
+    var cep = this.cep;
     var cepBairro = this.cepBairro;
-    var streetConfirmed = this.streetConfirmed;
     var street = this.street;
-    if (cepBairro == null && read.cepBairro != null) {
-      cepBairro = read.cepBairro;
-      streetConfirmed = read.streetConfirmed;
+    var streetConfirmed = this.streetConfirmed;
+    var cepReplaced = _cepReplaced;
+    final otherCep = cep != null && read.cep != null && read.cep != cep;
+    final readCepBairro = read.cepBairro;
+    if (cep == null && cepBairro == null && street == null) {
+      // O primeiro CEP: a unidade inteira desta leitura.
+      cep = read.cep;
+      cepBairro = readCepBairro;
       street = read.street;
-    } else if (cepBairro == null) {
+      streetConfirmed = read.streetConfirmed;
+    } else if (cepBairro != null &&
+        readCepBairro != null &&
+        readCepBairro != cepBairro) {
+      // Dois bairros pelo CEP: um dos CEPs errou, e não há como saber qual.
+      if (clash == null) {
+        clash = BairroDecision.conflict(cepBairro, readCepBairro);
+        clashKind = ConflictKind.ceps;
+      }
+    } else if (!otherCep) {
+      // O mesmo CEP de novo: só o que faltava, como a rua que confirma.
+      cep ??= read.cep;
+      cepBairro ??= readCepBairro;
       street ??= read.street;
-    } else if (read.cepBairro == cepBairro) {
       streetConfirmed = streetConfirmed || read.streetConfirmed;
-      street ??= read.street;
-    } else if (read.cepBairro != null && clash == null) {
-      clash = BairroDecision.conflict(cepBairro, read.cepBairro!);
-      clashKind = ConflictKind.ceps;
+    } else if (cepBairro == null && readCepBairro != null) {
+      // Outro CEP, e só ele com bairro pela tabela: a unidade dele, marcada.
+      cep = read.cep;
+      cepBairro = readCepBairro;
+      street = read.street;
+      streetConfirmed = read.streetConfirmed;
+      cepReplaced = true;
     }
+    // Outro CEP com o mesmo bairro, ou sem bairro pela tabela: nada muda.
 
     final stuck =
         bairroSource == BairroSource.manual ||
@@ -417,7 +458,7 @@ class PackageEntry {
                   rawLabel: rawBairro,
                   otherCityBairro: otherCityBairro,
                   cepBairro: cepBairro,
-                  streetConfirmed: streetConfirmed,
+                  streetConfirmed: streetConfirmed && !cepReplaced,
                 ),
                 cities: cities,
               );
@@ -436,6 +477,7 @@ class PackageEntry {
       street: street,
       stopKey: stopKey ?? read.stopKey,
       cepCities: cities,
+      cepReplaced: cepReplaced,
       decision: decision,
       conflictKind: stuck
           ? _conflictKind
@@ -459,6 +501,7 @@ class PackageEntry {
       stopKey == other.stopKey &&
       _cepCities.length == other._cepCities.length &&
       _cepCities.containsAll(other._cepCities) &&
+      _cepReplaced == other._cepReplaced &&
       bairro == other.bairro &&
       bairroSource == other.bairroSource &&
       _sameList(candidates, other.candidates) &&
