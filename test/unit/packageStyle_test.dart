@@ -60,25 +60,8 @@ PackageEntry _manual() {
 
 void main() {
   group('chipColors', () {
-    test('dark é o chip de hoje, nível por nível', () {
-      // Os valores de hoje escritos à mão, e não lidos do ReaderTone: é o
-      // que garante que nenhum widget troca de cor nesta tarefa.
-      expect(chipColors(ChipEmphasis.normal, surface: ReaderSurface.dark), (
-        fill: Colors.transparent,
-        border: Colors.white38,
-        text: Colors.white,
-      ));
-      expect(chipColors(ChipEmphasis.alerta, surface: ReaderSurface.dark), (
-        fill: Colors.amber.shade400.withValues(alpha: 0.18),
-        border: Colors.amber.shade400,
-        text: Colors.amber.shade400,
-      ));
-      expect(chipColors(ChipEmphasis.forte, surface: ReaderSurface.dark), (
-        fill: Colors.deepOrange.shade500,
-        border: Colors.deepOrange.shade500,
-        text: Colors.white,
-      ));
-    });
+    // O painel preto saiu com a tarefa 13, e com ele o `ReaderSurface.dark`:
+    // o chip só existe no painel, que agora é vidro.
 
     test('em glass, o forte é cheio, o alerta só tem véu e o normal não tem '
         'cor', () {
@@ -114,6 +97,21 @@ void main() {
         );
       }
     });
+  });
+
+  test('o texto do painel se lê no vidro claro', () {
+    // O total e as paradas eram brancos sobre o painel preto; sobre o vidro,
+    // somem. O piso é o do texto comum, contra o branco do vidro.
+    for (final (name, color) in [
+      ('ink', ReaderTone.ink),
+      ('inkSoft', ReaderTone.inkSoft),
+    ]) {
+      expect(
+        _contrast(color, Colors.white),
+        greaterThanOrEqualTo(4.5),
+        reason: name,
+      );
+    }
   });
 
   group('badgeColors', () {

@@ -447,6 +447,22 @@ class _PackageReaderState extends State<PackageReader>
   // -------------------------------------------------------------------------
   // Correções
 
+  /// O pacote cujo tipo o painel pede: o do cartão, e só ele — lido agora
+  /// ([_FlashKind.read]) e sem letra. O pacote já conta, e o entregador
+  /// responde com ele na mão; ler o próximo sem responder deixa este como
+  /// "?".
+  ///
+  /// Outro pacote lido, um repetido ou um removido tiram os botões. "O
+  /// último lido sem letra" poria a agência num pacote que já saiu da mão:
+  /// um palpite de letra por outra via.
+  String? get _askLetterFor {
+    final flash = _flash;
+    if (flash == null || flash.kind != _FlashKind.read) return null;
+    final entry = _session[flash.shipmentId];
+    if (entry == null || entry.type != null) return null;
+    return entry.shipmentId;
+  }
+
   void _setType(String id, PackageType type) =>
       setState(() => _session.setType(id, type));
 
@@ -602,19 +618,9 @@ class _PackageReaderState extends State<PackageReader>
         backgroundColor: Colors.black,
         appBar: AppBar(
           title: const Text('Ler pacotes'),
+          // A lanterna foi para o painel de baixo, ao lado do Finalizar: na
+          // zona do polegar, e não no canto oposto ao dele.
           actions: [
-            ValueListenableBuilder<MobileScannerState>(
-              valueListenable: _controller,
-              builder: (context, state, _) => IconButton(
-                tooltip: 'Lanterna',
-                onPressed: _controller.toggleTorch,
-                icon: Icon(
-                  state.torchState == TorchState.on
-                      ? Icons.flash_on
-                      : Icons.flash_off,
-                ),
-              ),
-            ),
             if (kDebugMode)
               IconButton(
                 tooltip: 'Depurar leitura',
@@ -693,10 +699,20 @@ class _PackageReaderState extends State<PackageReader>
                             ),
                           ),
                         ),
-                      PackageCounterBar(
-                        session: _session,
-                        onOpenList: _openList,
-                        onFinish: _openReview,
+                      // O estado da câmera chega pelo controller: é dele que
+                      // a lanterna sabe se está acesa — e se já dá para
+                      // mexer nela.
+                      ValueListenableBuilder<MobileScannerState>(
+                        valueListenable: _controller,
+                        builder: (context, state, _) => PackageCounterBar(
+                          session: _session,
+                          torchOn: _torchOf(state),
+                          onTorch: () => unawaited(_controller.toggleTorch()),
+                          askLetterFor: _askLetterFor,
+                          onPickType: _setType,
+                          onOpenList: _openList,
+                          onFinish: _openReview,
+                        ),
                       ),
                     ],
                   ),
@@ -710,9 +726,10 @@ class _PackageReaderState extends State<PackageReader>
   }
 
   /// O que o cartão de cima e a barra de baixo cobrem. Medido nos dois no
-  /// iPhone: o cartão de uma linha tem ~76 pt, a barra ~190 pt. Quando o
-  /// cartão ganha os botões R/C/A ele avança um pouco sobre a janela — é o
-  /// momento em que o entregador está olhando para o cartão, não para ela.
+  /// iPhone, antes do painel de vidro: o cartão de uma linha tem ~76 pt, a
+  /// barra ~190 pt. O painel ganhou a linha "A conferir" e passa um pouco
+  /// disso — a borda de baixo da janela fica sob ele até a mira ser medida
+  /// pelo espaço que sobra (tarefa 16 de `docs/specs/leitor-de-pacotes-2.md`).
   EdgeInsets _frameInsets(BuildContext context) => EdgeInsets.fromLTRB(
     24,
     100,
@@ -781,51 +798,24 @@ class _PackageReaderState extends State<PackageReader>
       title = 'Sem letra · $bairro';
     }
 
+    // Sem letra, os botões R/C/A ficam no painel de baixo
+    // ([_askLetterFor]), na zona do polegar.
     return _card(
       color: color,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          Row(
-            children: [
-              PackageTypeBadge(type: type),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+          PackageTypeBadge(type: type),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
               ),
-            ],
-          ),
-          // A letra não veio: o pacote já conta, e o entregador responde com
-          // ele na mão. Ler o próximo sem responder deixa este como "?".
-          if (type == null && !repeated) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                for (final option in PackageType.values)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: FilledButton(
-                        key: ValueKey('escolher-${packageTypeLetter(option)}'),
-                        onPressed: () => _setType(entry.shipmentId, option),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: Colors.black,
-                        ),
-                        child: Text(packageTypeLetter(option)),
-                      ),
-                    ),
-                  ),
-              ],
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -836,6 +826,19 @@ class _PackageReaderState extends State<PackageReader>
     borderRadius: BorderRadius.circular(16),
     child: Padding(padding: const EdgeInsets.all(14), child: child),
   );
+}
+
+/// A lanterna como o painel a mostra: acesa, apagada, ou `null` enquanto não
+/// dá para mexer nela — a câmera ainda não roda (`toggleTorch` lança
+/// `controllerUninitialized` antes de ela iniciar) ou o aparelho não tem
+/// lanterna.
+bool? _torchOf(MobileScannerState state) {
+  if (!state.isInitialized || !state.isRunning) return null;
+  return switch (state.torchState) {
+    TorchState.unavailable => null,
+    TorchState.on => true,
+    TorchState.off || TorchState.auto => false,
+  };
 }
 
 /// O formato do plugin no tipo do parser. Só os dois que o controller pede

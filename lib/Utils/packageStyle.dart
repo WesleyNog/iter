@@ -103,15 +103,16 @@ abstract final class ReaderTone {
   /// O texto de apoio: as paradas, a origem do bairro.
   static const Color inkSoft = Colors.black54;
 
-  /// O contorno do que não tem destaque — o espelho do `white38` de hoje.
+  /// O contorno do que não tem destaque — o espelho do `white38` do painel
+  /// preto de antes.
   static const Color inkLine = Colors.black38;
 
-  /// O A. Um tom mais fundo que o do painel preto: o laranja de hoje sob
-  /// letra branca, sobre o vidro claro, não chega ao contraste de texto.
+  /// O A. Um tom mais fundo que o do painel preto de antes: aquele laranja
+  /// sob letra branca, sobre o vidro claro, não chega ao contraste de texto.
   static const Color forte = Color(0xFFBF360C); // deepOrange 900
 
-  /// O C sobre o vidro: contorno e texto. O âmbar de hoje some no branco; este
-  /// é o mesmo matiz escurecido até ler como texto.
+  /// O C sobre o vidro: contorno e texto. O âmbar do painel preto some no
+  /// branco; este é o mesmo matiz escurecido até ler como texto.
   static const Color alerta = Color(0xFF8A5A00);
 
   /// O âmbar cheio: o quadrado do C e, translúcido, o véu dele.
@@ -124,22 +125,31 @@ abstract final class ReaderTone {
   /// letra, e ainda com a letra branca legível.
   static const Color unknown = Color(0xFF757575); // grey 600
 
-  // O painel preto de hoje — [ReaderSurface.dark]. Sai com ele.
+  /// O fundo do que não responde ao toque sobre o vidro — o Finalizar sem
+  /// pacote. O preto a 12% que o Material usa para desabilitado: escrito
+  /// aqui, o painel não depende do tema do app para se ler sobre o vidro.
+  static const Color disabledFill = Color.from(
+    alpha: 0.12,
+    red: 0,
+    green: 0,
+    blue: 0,
+  );
 
-  static const Color darkInk = Colors.white;
-  static const Color darkLine = Colors.white38;
-  static const Color darkAlerta = Color(0xFFFFCA28); // amber 400
-  static const Color darkForte = Color(0xFFFF5722); // deepOrange 500
+  /// O texto e o ícone do que não responde ao toque — o Finalizar sem
+  /// pacote, a lanterna sem câmera. O preto a 38% do Material.
+  static const Color disabledInk = Colors.black38;
 }
 
 /// Sobre o que o chip é desenhado. As cores de um chip só valem sobre o
 /// fundo para o qual foram escolhidas: o âmbar e o R branco do painel preto
-/// somem no vidro claro.
+/// de antes sumiam no vidro claro.
+///
+/// Hoje é um só — o painel preto saiu, e o chip só existe no painel. O
+/// parâmetro fica porque diz, em cada chamada, para qual fundo as cores
+/// foram escolhidas: um fundo novo é um valor novo, com o conjunto dele
+/// escolhido junto.
 enum ReaderSurface {
-  /// O painel preto de hoje.
-  dark,
-
-  /// O vidro claro do painel novo.
+  /// O vidro claro: o cartão de cima e o painel de baixo.
   glass,
 }
 
@@ -148,28 +158,9 @@ typedef ChipColors = ({Color fill, Color border, Color text});
 /// As cores de um contador da barra.
 ///
 /// O forte é cheio; o alerta, só contorno e um véu da cor; o normal não tem
-/// cor nenhuma. Três níveis que se distinguem até sem ver cor — nos dois
-/// fundos.
+/// cor nenhuma. Três níveis que se distinguem até sem ver cor.
 ChipColors chipColors(ChipEmphasis emphasis, {required ReaderSurface surface}) {
   switch (surface) {
-    case ReaderSurface.dark:
-      return switch (emphasis) {
-        ChipEmphasis.normal => (
-          fill: Colors.transparent,
-          border: ReaderTone.darkLine,
-          text: ReaderTone.darkInk,
-        ),
-        ChipEmphasis.alerta => (
-          fill: ReaderTone.darkAlerta.withValues(alpha: 0.18),
-          border: ReaderTone.darkAlerta,
-          text: ReaderTone.darkAlerta,
-        ),
-        ChipEmphasis.forte => (
-          fill: ReaderTone.darkForte,
-          border: ReaderTone.darkForte,
-          text: ReaderTone.onFilled,
-        ),
-      };
     case ReaderSurface.glass:
       return switch (emphasis) {
         ChipEmphasis.normal => (
