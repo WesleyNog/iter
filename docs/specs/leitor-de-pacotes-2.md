@@ -1031,6 +1031,15 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - `blur: 0` sem `BackdropFilter`.
   - Arquivos: `lib/Utils/packageStyle.dart`, `lib/widget/packageCounterBar.dart`, `lib/widget/glassSurface.dart`, `test/unit/packageStyle_test.dart`, `test/widget/glassSurface_test.dart`
 
+  **Resultado no iPhone 13 (iOS 27.2.1), 2026-11-19**, com etiquetas reais e a foto na tela do computador, build de depuração por cabo:
+  - "1D=QR sim" em toda captura com os dois códigos; nenhum "não".
+  - Pacote contado só pelo código de cima: conta com "?", bairro e parada saem do texto.
+  - Letras R, C e A lidas no aparelho, a primeira vez para C e A.
+  - CEP lido sem a âncora, dentro da mira, em várias etiquetas onde "Endereço:" não foi achado — os pacotes que a tabela vai resolver.
+  - 200–450 ms por leitura; 8,4 s na primeira, com o aquecimento do OCR.
+  - Daqui saiu a 8c: o pacote incompleto mostrado de novo não ganhava outra leitura.
+  - Falta a confirmação visual de três passos (1D fora da mira não conta; só a chave da DANFE não faz nada; cantos do 1D no desenho de depuração) e o S21.
+
 - [ ] **10. A mira pelo espaço que sobra**
   A mira passa a ser calculada pelo que o cartão e o painel ocupam de fato.
   - Aceite:
