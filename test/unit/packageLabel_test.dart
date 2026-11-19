@@ -145,6 +145,41 @@ List<OcrLine> _replacing(List<OcrLine> lines, String text, String by) => [
 LabelRead _read(List<OcrLine> lines, {List<Offset> qr = _foto1Qr}) =>
     readLabel(shipmentId: '47806623578', qrCorners: qr, lines: lines);
 
+// Uma captura inventada num quadro de 720×1280, no leiaute da foto 1: o
+// código de cima no alto, o QR embaixo à direita. Os números são fictícios —
+// nenhum envio, venda ou chave de etiqueta real.
+
+/// O número do envio: o mesmo no JSON do QR e no código de cima.
+const _envio = '12345678901';
+
+/// Um envio de 11 dígitos que não é o desta etiqueta.
+const _outroEnvio = '10987654321';
+
+/// A chave da DANFE, 44 dígitos.
+final _chave = '35${'1' * 42}';
+
+/// Venda e Pack ID: 16 dígitos, começando com 2000.
+final _venda = '2000${'0' * 11}7';
+
+const _codigoDeCima = Rect.fromLTRB(300, 380, 560, 430);
+const _qrBox = Rect.fromLTRB(465, 840, 670, 1060);
+
+/// A mira, em coordenadas do quadro.
+const _mira = Rect.fromLTRB(60, 300, 680, 1100);
+
+List<Offset> _cantos(Rect r) => [
+  r.topLeft,
+  r.topRight,
+  r.bottomRight,
+  r.bottomLeft,
+];
+
+ScannedCode _qr(String id, {Rect box = _qrBox}) =>
+    ScannedCode('{"id":"$id","t":"lm"}', CodeKind.qr, corners: _cantos(box));
+
+ScannedCode _linear(String raw, {Rect box = _codigoDeCima}) =>
+    ScannedCode(raw, CodeKind.linear, corners: _cantos(box));
+
 void main() {
   group('shipmentIdFromQr', () {
     test('o QR da etiqueta dá o número do envio', () {
@@ -164,6 +199,182 @@ void main() {
       expect(shipmentIdFromQr('{"id":"abc123"}'), isNull);
       expect(shipmentIdFromQr('[47806623578]'), isNull);
       expect(shipmentIdFromQr(''), isNull);
+    });
+  });
+
+  group('identityFrom — o QR vence, o código de cima conta sem ele', () {
+    test('só o QR: um pacote, com os cantos do QR', () {
+      final result = identityFrom([_qr(_envio)], window: _mira);
+
+      final label = result.labels.single;
+      expect(label.shipmentId, _envio);
+      expect(label.fromQr, isTrue);
+      expect(label.qrCorners, _cantos(_qrBox));
+      expect(result.rejected, isNull);
+      expect(result.sameIdOnBoth, isNull);
+    });
+
+    test('QR e código de cima com o mesmo id: um pacote só', () {
+      final result = identityFrom([
+        _linear(_envio),
+        _qr(_envio),
+      ], window: _mira);
+
+      expect(result.labels.map((label) => label.shipmentId), [_envio]);
+      expect(result.labels.single.fromQr, isTrue);
+      expect(result.sameIdOnBoth, isTrue);
+    });
+
+    test('só o código de cima, dentro da mira: conta, com a letra "?"', () {
+      final result = identityFrom([_linear(_envio)], window: _mira);
+
+      final label = result.labels.single;
+      expect(label.shipmentId, _envio);
+      expect(label.fromQr, isFalse);
+      // Sem os cantos de um QR não há onde procurar a tarja: a letra fica
+      // para os botões R/C/A.
+      expect(label.qrCorners, isEmpty);
+      expect(letterWindow(label.qrCorners), isNull);
+      expect(result.rejected, isNull);
+      expect(result.sameIdOnBoth, isNull);
+    });
+
+    test('só o código de cima, fora da mira: não conta', () {
+      // A etiqueta de cima da pilha, lida de longe.
+      final result = identityFrom([
+        _linear(_envio, box: const Rect.fromLTRB(300, 100, 560, 150)),
+      ], window: _mira);
+
+      expect(result.labels, isEmpty);
+      expect(result.rejected, isNull);
+    });
+
+    test('com um canto só fora da mira também não conta', () {
+      final result = identityFrom([
+        _linear(_envio, box: const Rect.fromLTRB(300, 280, 560, 330)),
+      ], window: _mira);
+
+      expect(result.labels, isEmpty);
+    });
+
+    test('sem mira, nenhum código de cima conta', () {
+      expect(identityFrom([_linear(_envio)]).labels, isEmpty);
+    });
+
+    test('a chave da DANFE é ignorada em silêncio — sem rejeitar', () {
+      final result = identityFrom([
+        _linear(_chave, box: const Rect.fromLTRB(100, 900, 400, 960)),
+      ], window: _mira);
+
+      expect(result.labels, isEmpty);
+      expect(result.rejected, isNull);
+      expect(result.sameIdOnBoth, isNull);
+    });
+
+    test('Venda e Pack ID (16 dígitos, começando com 2000) são ignorados', () {
+      final result = identityFrom([_linear(_venda)], window: _mira);
+
+      expect(result.labels, isEmpty);
+      expect(result.rejected, isNull);
+    });
+
+    test('QR e código de cima com ids diferentes: vale o QR', () {
+      // Duas etiquetas no quadro: o QR de uma, o código de cima da outra.
+      final result = identityFrom([
+        _linear(_outroEnvio),
+        _qr(_envio),
+      ], window: _mira);
+
+      expect(result.labels.map((label) => label.shipmentId), [_envio]);
+      expect(result.labels.single.fromQr, isTrue);
+      expect(result.sameIdOnBoth, isFalse);
+    });
+
+    test('os cantos do código de cima nunca chegam à janela da letra', () {
+      final soCodigo = identityFrom([_linear(_envio)], window: _mira);
+      final osDois = identityFrom([
+        _linear(_envio),
+        _qr(_envio),
+      ], window: _mira);
+
+      expect(soCodigo.labels.single.qrCorners, isEmpty);
+      // Com os dois, os cantos são os do QR — nunca os do código de cima,
+      // que tem as caixas pretas logo abaixo.
+      expect(osDois.labels.single.qrCorners, _cantos(_qrBox));
+    });
+
+    test('QR que não é etiqueta é rejeitado só quando nada conta', () {
+      const convite = ScannedCode('iter://amigo/meu-yzwy', CodeKind.qr);
+
+      expect(identityFrom([convite], window: _mira).rejected, convite.raw);
+
+      final comQr = identityFrom([convite, _qr(_envio)], window: _mira);
+      expect(comQr.labels.map((label) => label.shipmentId), [_envio]);
+      expect(comQr.rejected, isNull);
+
+      final comCodigo = identityFrom([convite, _linear(_envio)], window: _mira);
+      expect(comCodigo.labels.map((label) => label.shipmentId), [_envio]);
+      expect(comCodigo.rejected, isNull);
+    });
+
+    test('o mesmo id duas vezes na captura vira um', () {
+      final doisQr = identityFrom([_qr(_envio), _qr(_envio)], window: _mira);
+      final doisCodigos = identityFrom([
+        _linear(_envio),
+        _linear(_envio, box: const Rect.fromLTRB(300, 500, 560, 550)),
+      ], window: _mira);
+
+      expect(doisQr.labels, hasLength(1));
+      expect(doisCodigos.labels, hasLength(1));
+    });
+
+    test('código de cima sem cantos não conta', () {
+      const semCantos = ScannedCode(_envio, CodeKind.linear);
+
+      expect(identityFrom([semCantos], window: _mira).labels, isEmpty);
+    });
+
+    test('"1D=QR" só compara o código no formato do envio', () {
+      // A chave junto do QR: não há o que comparar — nulo, nunca falso.
+      expect(
+        identityFrom([
+          _qr(_envio),
+          _linear(_chave),
+        ], window: _mira).sameIdOnBoth,
+        isNull,
+      );
+      expect(
+        identityFrom([
+          _qr(_envio),
+          _linear(_venda),
+        ], window: _mira).sameIdOnBoth,
+        isNull,
+      );
+      // A comparação não depende da mira: é o achado do código de cima ser
+      // o id do QR, medido no aparelho.
+      expect(identityFrom([_qr(_envio), _linear(_envio)]).sameIdOnBoth, isTrue);
+    });
+
+    test('readLabel com os cantos vazios de um código de cima: um "A" logo '
+        'abaixo dele não vira letra', () {
+      const letra = OcrLine('A', Rect.fromLTRB(420, 440, 440, 465));
+      // Se os cantos do código de cima fossem os do QR, o "A" estaria na
+      // janela da letra — é isso que o teste impede.
+      expect(
+        letterWindow(_cantos(_codigoDeCima))!.contains(letra.box.center),
+        isTrue,
+      );
+
+      final label = identityFrom([
+        _linear(_envio),
+      ], window: _mira).labels.single;
+      final read = readLabel(
+        shipmentId: label.shipmentId,
+        qrCorners: label.qrCorners,
+        lines: const [letra],
+      );
+
+      expect(read.type, isNull);
     });
   });
 

@@ -9,7 +9,8 @@
 /// **O QR não traz endereço nem tipo.** O conteúdo inteiro é
 /// `{"id":"47806623578","t":"lm"}` — o número do envio. Ele é a identidade do
 /// pacote (o que impede contar a mesma etiqueta duas vezes); bairro e letra
-/// vêm do texto impresso.
+/// vêm do texto impresso. Quando o QR não decodifica, o código de barras de
+/// cima, que carrega o mesmo número, conta o pacote — ver [identityFrom].
 ///
 /// A etiqueta carrega dados de **terceiros**: nome, rua, CEP e complemento de
 /// quem vai receber. Daqui só sai o bairro, a letra e uma chave de parada que
@@ -123,6 +124,124 @@ String? shipmentIdFromQr(String raw) {
   if (text is! String || !_shipmentId.hasMatch(text)) return null;
   return text;
 }
+
+// ---------------------------------------------------------------------------
+// Identidade: o QR, ou o código de cima
+
+/// Os dois formatos que a câmera procura. `linear` é o Code 128 — o código de
+/// barras de cima da etiqueta. Codabar, ITF e Code 39 ficam de fora: sem
+/// dígito verificador obrigatório, abririam a porta a leitura falsa.
+enum CodeKind { qr, linear }
+
+/// Um código que a câmera decodificou, com os cantos no quadro.
+///
+/// Tipo próprio pelo mesmo motivo de [OcrLine]: [identityFrom] se testa sem
+/// câmera, e nenhum tipo do plugin entra na assinatura.
+class ScannedCode {
+  const ScannedCode(this.raw, this.kind, {this.corners = const []});
+
+  final String raw;
+  final CodeKind kind;
+
+  /// No mesmo sistema de coordenadas das [OcrLine] e da mira.
+  final List<Offset> corners;
+}
+
+/// Uma etiqueta que a captura mostra.
+class LabelIdentity {
+  const LabelIdentity({
+    required this.shipmentId,
+    this.qrCorners = const [],
+    required this.fromQr,
+  });
+
+  final String shipmentId;
+
+  /// Os cantos do **QR**, que ancoram a janela da letra ([letterWindow]).
+  ///
+  /// Vazio quando o pacote veio só do código de cima — e então a letra fica
+  /// "?". Os cantos do código 1D nunca vêm para cá: logo abaixo dele ficam as
+  /// caixas pretas ("67 FSP02"), e a janela da letra leria letra onde não há.
+  final List<Offset> qrCorners;
+
+  /// `false` = contado pelo código de cima, sem QR.
+  final bool fromQr;
+}
+
+/// O número do envio no código de cima: 11 dígitos nas etiquetas vistas.
+/// Venda e Pack ID têm 16, a chave da DANFE 44 — nenhum deles é um envio.
+final _linearShipmentId = RegExp(r'^\d{10,12}$');
+
+/// Quais etiquetas uma captura da câmera mostra.
+///
+/// - **O QR vence sempre.** Com algum QR do Mercado Livre na captura, nenhum
+///   código 1D conta — nem um de outro número, que é a etiqueta vizinha.
+/// - **Sem QR, o código de cima conta**, porque carrega o mesmo número do
+///   envio, e as barras largas resistem ao desbotamento melhor que o QR
+///   (20 de 20 contra 16 de 20, medido em 2026-11-18). Mas só um 1D com o
+///   formato do envio, e só com **todos** os cantos dentro de [window] (a
+///   mira, em coordenadas do quadro): no CD os pacotes ficam empilhados, e o
+///   código de cima lê de longe. Sem [window], nenhum 1D conta.
+/// - **Qualquer outro 1D é ignorado em silêncio** — a chave da DANFE, a Venda,
+///   o Pack ID. Eles vêm na mesma captura da etiqueta, e "esse código não é
+///   uma etiqueta" piscaria em todas.
+///
+/// `rejected` é o conteúdo de um QR que não é etiqueta (o convite do iter, um
+/// cartaz), e só quando nada contou. `sameIdOnBoth` diz se o código de cima é
+/// o número de algum QR da captura — o achado que a depuração confere no
+/// aparelho. É `null` quando não há os dois para comparar: um QR do Mercado
+/// Livre e um 1D no formato do envio. A chave ao lado do QR não é "diferente",
+/// é outra coisa.
+({List<LabelIdentity> labels, String? rejected, bool? sameIdOnBoth})
+identityFrom(List<ScannedCode> codes, {Rect? window}) {
+  // Mapas, para o mesmo número lido duas vezes no quadro virar um pacote.
+  final byQr = <String, LabelIdentity>{};
+  final byLinear = <String, LabelIdentity>{};
+  final linearIds = <String>{};
+  String? rejected;
+
+  for (final code in codes) {
+    final raw = code.raw.trim();
+    if (raw.isEmpty) continue;
+
+    if (code.kind == CodeKind.qr) {
+      final id = shipmentIdFromQr(raw);
+      if (id == null) {
+        rejected ??= code.raw;
+      } else {
+        byQr.putIfAbsent(
+          id,
+          () => LabelIdentity(
+            shipmentId: id,
+            qrCorners: code.corners,
+            fromQr: true,
+          ),
+        );
+      }
+    } else if (_linearShipmentId.hasMatch(raw)) {
+      linearIds.add(raw);
+      if (_allInside(code.corners, window)) {
+        byLinear.putIfAbsent(
+          raw,
+          () => LabelIdentity(shipmentId: raw, fromQr: false),
+        );
+      }
+    }
+  }
+
+  final labels = [...(byQr.isNotEmpty ? byQr : byLinear).values];
+  return (
+    labels: labels,
+    rejected: labels.isEmpty ? rejected : null,
+    sameIdOnBoth: byQr.isEmpty || linearIds.isEmpty
+        ? null
+        : linearIds.any(byQr.containsKey),
+  );
+}
+
+/// Sem cantos não há como saber se o código é o da etiqueta na mira.
+bool _allInside(List<Offset> corners, Rect? window) =>
+    window != null && corners.isNotEmpty && corners.every(window.contains);
 
 LabelRead readLabel({
   required String shipmentId,
