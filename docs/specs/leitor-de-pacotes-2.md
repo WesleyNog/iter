@@ -949,6 +949,15 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - uma frase por tipo de conflito, e cada candidato com a sua origem.
   - Arquivos: `lib/Utils/packageSession.dart`, `lib/Utils/packageStyle.dart`, `test/unit/packageSession_test.dart`, `test/unit/packageStyle_test.dart`
 
+- [ ] **7d. Dois CEPs de cidades diferentes no mesmo pacote marcam**
+  Decidido depois da revisão da 7c. Hoje vale o primeiro CEP: "só o CEP de Caucaia" e depois "Centro" com CEP de Fortaleza grava "Centro" sem marca, e a ordem decide o resultado.
+  - Aceite:
+    - Quando leituras do mesmo pacote trazem CEPs de **cidades** diferentes (`cityOfCep`), a cidade do pacote fica indefinida e o pacote ganha a razão "cidade não bate", a não ser que o bairro seja escolhido à mão (`manual`).
+    - CEPs diferentes da **mesma** cidade não mudam nada aqui; a 19 trata como unidade.
+    - O resultado não depende da ordem das leituras.
+  - Verificar: `flutter test test/unit/packageSession_test.dart`. Testes: as duas ordens de "só CEP de Caucaia" + "Centro com CEP de Fortaleza" → marcado; "manual" sobrevive; dois CEPs de Fortaleza → como hoje.
+  - Arquivos: `lib/Utils/packageSession.dart`, `test/unit/packageSession_test.dart`
+
 - [ ] **8. A tela de hoje lê o código de cima, com a mira**
   O núcleo entra na tela atual, para o 1D ir ao aparelho antes da tela nova.
   - Aceite:
@@ -1104,6 +1113,15 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
 
     O "Já lido" depois do Desfazer é testado na tela, na 16.
   - Arquivos: `lib/widget/packageList.dart`, `lib/widget/selectAdress.dart`, `lib/screens/packageReader.dart`, `test/widget/packageList_test.dart`
+
+- [ ] **12b. Desfazer a escolha do conflito, e a mira de hoje acima do painel novo**
+  Decidido depois das revisões da 12 e da 13.
+  - Aceite:
+    - Uma linha de conflito corrigida continua mostrando os **dois** candidatos enquanto fica na lista (esmaecida, "conferido"); tocar no outro troca a escolha. A lista guarda os candidatos que mostrou; a sessão não muda. É o "um toque errado se desfaz tocando de novo" valendo também para o bairro.
+    - Em `packageReader.dart`, `_frameInsets` reserva embaixo a altura do painel novo (~250 em vez de 210), para a mira desenhada e a que decide não passarem por trás dele. É provisório: a 16 troca os insets pela mira medida da 10.
+    - Os comentários de `packageSession.dart` que falam de "o último lido" e de "botões do cartão" passam a dizer o que a 13 decidiu: os botões respondem só pelo pacote do cartão.
+  - Verificar: `flutter test test/widget/packageList_test.dart` (escolher X num conflito, depois tocar Y → Y; a linha continua com os dois) e `flutter test test/widget/scanFrame_test.dart`.
+  - Arquivos: `lib/widget/packageList.dart`, `test/widget/packageList_test.dart`, `lib/screens/packageReader.dart`, `lib/Utils/packageSession.dart`
 
 - [ ] **13. O painel de baixo**
   "A conferir", a lanterna e os botões R/C/A grandes, na zona do polegar.
