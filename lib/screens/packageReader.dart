@@ -683,6 +683,9 @@ class _PackageReaderState extends State<PackageReader>
   /// correção. Sem o rascunho, um bairro tirado em Editar voltaria em
   /// silêncio para `adress` e `pacotesPorBairro`.
   ///
+  /// Se a lista tirou o último pacote, não sobra o que conferir: uma revisão
+  /// de zero pacotes só teria "Voltar a ler", e o laço sai por ele.
+  ///
   /// A câmera fica parada a volta inteira, e [_reviewing] e [_sheetOpen]
   /// também: a lista aberta daqui é parte da conferência, e voltar do
   /// segundo plano no meio dela não pode religar nada.
@@ -709,15 +712,24 @@ class _PackageReaderState extends State<PackageReader>
           draft = kept;
           await _listSheet(filter);
           if (!mounted) return;
+          if (_session.isEmpty) {
+            _backToReading();
+            return;
+          }
         // Arrastar a folha para baixo, ou tocar fora dela, é o mesmo "Voltar
         // a ler".
         case _ReviewBack() || null:
-          _reviewing = false;
-          unawaited(_startCamera());
-          setState(() => _sheetOpen = false);
+          _backToReading();
           return;
       }
     }
+  }
+
+  /// "Voltar a ler": a conferência acaba sem salvar, e a câmera religa.
+  void _backToReading() {
+    _reviewing = false;
+    unawaited(_startCamera());
+    setState(() => _sheetOpen = false);
   }
 
   /// Uma revisão, montada da sessão de agora com o [draft] por cima, e como

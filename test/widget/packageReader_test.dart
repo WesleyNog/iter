@@ -789,6 +789,96 @@ void main() {
       expect(_bairroChip('Meireles'), findsNothing);
       expect(scanner.starts, 1);
     });
+
+    testWidgets('tirar o único pacote na lista da revisão: nenhuma revisão de '
+        'zero pacotes, e a câmera volta a ler', (tester) async {
+      final scanner = await _pump(tester);
+      // Contado sem imagem: sem letra, vai para "A conferir".
+      await _show(tester, scanner, _capture([_qr(_a, _inside(tester))]));
+
+      await tester.tap(_key('finalizar'));
+      await tester.pumpAndSettle();
+      expect(scanner.stops, 1);
+
+      await tester.tap(_key('grupo-semLetra'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ChoiceChip>(_key('filtro-aConferir')).selected,
+        isTrue,
+      );
+
+      await tester.drag(_key('pacote-$_a'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      await _closeSheet(tester);
+
+      // Uma revisão de zero pacotes só teria "Voltar a ler": o laço sai por
+      // ele, e a câmera religa uma vez.
+      expect(find.byType(PackageReview), findsNothing);
+      expect(scanner.starts, 2);
+      expect(_inCard(find.text('Enquadre a etiqueta')), findsOneWidget);
+
+      // As folhas fecharam de verdade: a câmera conta de novo.
+      await _show(tester, scanner, _capture([_qr(_b, _inside(tester))]));
+      expect(_inPanel(find.textContaining('1 pacote')), findsOneWidget);
+      expect(_inCard(find.text('…00002')), findsOneWidget);
+    });
+
+    testWidgets('tirar um de dois na lista da revisão: a revisão volta, com '
+        'o pacote que ficou', (tester) async {
+      final scanner = await _pump(tester);
+      await _show(tester, scanner, _capture([_qr(_a, _inside(tester))]));
+      await _show(tester, scanner, _capture([_qr(_b, _inside(tester))]));
+
+      await tester.tap(_key('finalizar'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('grupo-semLetra'));
+      await tester.pumpAndSettle();
+
+      await tester.drag(_key('pacote-$_a'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      await _closeSheet(tester);
+
+      expect(_key('salvar-carga'), findsOneWidget);
+      expect(_inReview(_key('grupo-semLetra')), findsOneWidget);
+      expect(scanner.starts, 1);
+    });
+
+    // A sessão esvaziada sai pelo mesmo caminho: estes fixam o caminho.
+    testWidgets('"Voltar a ler" fecha a revisão, e a câmera religa uma vez e '
+        'conta de novo', (tester) async {
+      final scanner = await _pump(tester);
+      await _show(tester, scanner, _capture([_qr(_a, _inside(tester))]));
+
+      await tester.tap(_key('finalizar'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(_key('voltar-a-ler'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('voltar-a-ler'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PackageReview), findsNothing);
+      expect(scanner.starts, 2);
+
+      await _show(tester, scanner, _capture([_qr(_b, _inside(tester))]));
+      expect(_inPanel(find.textContaining('2 pacotes')), findsOneWidget);
+    });
+
+    testWidgets('tocar fora da revisão é o mesmo "Voltar a ler"', (
+      tester,
+    ) async {
+      final scanner = await _pump(tester);
+      await _show(tester, scanner, _capture([_qr(_a, _inside(tester))]));
+
+      await tester.tap(_key('finalizar'));
+      await tester.pumpAndSettle();
+      await _closeSheet(tester);
+
+      expect(find.byType(PackageReview), findsNothing);
+      expect(scanner.starts, 2);
+
+      await _show(tester, scanner, _capture([_qr(_b, _inside(tester))]));
+      expect(_inPanel(find.textContaining('2 pacotes')), findsOneWidget);
+    });
   });
 
   group('a tabela de CEPs', () {
