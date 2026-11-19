@@ -1,6 +1,6 @@
 # Spec: Leitor de pacotes 2 — o CEP no lugar do endereço, o código de cima no lugar do QR, e a tela nova
 
-Status: **decisões D1–D6 respondidas (2026-11-18); plano e tarefas em revisão**
+Status: **em implementação na branch `feat/leitor-2`** · tarefas sem aparelho feitas até a 15; próximo: checkpoints A e B no aparelho
 · Escrita em 2026-11-18 · Continua `docs/specs/leitor-de-pacotes.md`, que segue
 valendo em tudo que esta não muda.
 
@@ -734,7 +734,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
 
 ## Tarefas
 
-- [ ] **1. Identidade pelo código de cima**
+- [x] **1. Identidade pelo código de cima**
   Uma função pura decide quais etiquetas a captura mostra. O QR sempre vence.
   - Aceite:
     - Em `packageLabel.dart`, os tipos novos:
@@ -756,7 +756,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - `readLabel` com os `qrCorners` vazios de um 1D e um "A" logo abaixo do código → tipo `null`.
   - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
-- [ ] **2. CEP sem a âncora, só dentro da mira**
+- [x] **2. CEP sem a âncora, só dentro da mira**
   O CEP rotulado deixa de depender da linha "Endereço:", sem nunca ler o da etiqueta vizinha.
   - Aceite:
     - `readLabel` (L127) ganha `Rect? window`, a mira em coordenadas do quadro.
@@ -778,7 +778,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - os testes de hoje das três fotos verdes sem edição.
   - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
-- [ ] **3. A cidade pela faixa do CEP**
+- [x] **3. A cidade pela faixa do CEP**
   A cidade vem da faixa do CEP, e cada cidade ganha a sua lista de chaves.
   - Aceite:
     - Em `bairros.dart`:
@@ -800,7 +800,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - `isDistrictCep` em 61676000, 61677000, 61680000, 61680001, 61699000 e 61700000.
   - Arquivos: `lib/Utils/bairros.dart`, `lib/Utils/cepTable.dart`, `test/unit/bairros_test.dart`, `test/unit/cepTable_test.dart`
 
-- [ ] **4. Casamento restrito à cidade**
+- [x] **4. Casamento restrito à cidade**
   O bairro lido só casa sozinho com a lista da cidade do CEP.
   - Aceite:
     - `matchBairro(String raw, {RegionCity? city})` (L498):
@@ -827,7 +827,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     O caso do Parque Santa Maria fica para a 21, com a resposta do Wesley.
   - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
-- [ ] **5. Fixtures das duas fotos novas, anonimizadas**
+- [x] **5. Fixtures das duas fotos novas, anonimizadas**
   As linhas OCR das fotos do pedido viram fixture, sem nenhum dado real.
   - Aceite:
     - O Vision lê as duas fotos no Mac, fora do repositório, pelo procedimento de 2026-10-06. As fotos nunca entram no repositório.
@@ -846,7 +846,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Verificar: `flutter test test/unit/packageLabel_test.dart`. E `git diff HEAD -- test/ | grep -F -f <lista>` antes do commit e `git show HEAD | grep -F -f <lista>` depois dele não imprimem nada, com `<lista>` = todos os valores reais trocados, guardada na pasta da régua. `git diff` sozinho não vê o que já está no índice.
   - Arquivos: `test/unit/packageLabel_test.dart`
 
-- [ ] **6. A decisão do bairro, sobre a evidência**
+- [x] **6. A decisão do bairro, sobre a evidência**
   A tabela de decisão da seção 1 vira uma função pura sobre o que cada lado disse. O lado do CEP nasce aqui e só a 19 o preenche.
   - Aceite:
     - Em `packageLabel.dart`:
@@ -867,7 +867,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - `withType` não apaga nenhum campo novo.
   - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
-- [ ] **7. A sessão guarda a evidência**
+- [x] **7. A sessão guarda a evidência**
   A sessão guarda o que cada lado disse, recalcula a decisão a cada leitura e conta o que precisa de conferência.
   - Aceite:
     - `PackageEntry` (L18) guarda a **evidência**:
@@ -913,7 +913,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     E `git diff --stat d993051 -- lib/controller/routeController.dart test/unit/routeController_test.dart` não imprime nada (critério 5).
   - Arquivos: `lib/Utils/packageSession.dart`, `test/unit/packageSession_test.dart`
 
-- [ ] **7b. O mesmo nome, com e sem cidade, não é conflito**
+- [x] **7b. O mesmo nome, com e sem cidade, não é conflito**
   Decidido depois da revisão da 7. Num quadro o CEP sumiu e "Centro" casou sem cidade, que é o de Fortaleza; em outro, o CEP de Caucaia deu "Centro - Caucaia". O texto impresso é um só, e só um dos quadros sabia a cidade.
   - Aceite:
     - Em `_filledFrom`, dois nomes do lado da etiqueta com a **mesma chave** (`normalizeKey` sem o sufixo de cidade) não são conflito: fica o que casou com cidade.
@@ -937,7 +937,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     O CEP sem âncora segue desligado, porque a mira só chega na 8.
   - No aparelho, o leitor lê etiquetas de Fortaleza, e bairro, letra e paradas saem iguais aos do build de `d993051` nas mesmas etiquetas.
 
-- [ ] **7c. A cidade do pacote vale para o nome lido sem cidade, e o conflito diz de onde veio**
+- [x] **7c. A cidade do pacote vale para o nome lido sem cidade, e o conflito diz de onde veio**
   Decidido depois da revisão da 7b e da 9.
   - Aceite:
     - Um nome que casou **sem cidade** (a leitura não tinha CEP) é recasado com `matchBairro(textoLido, city: cityOfCep(entry.cep))` quando o pacote ganhou um CEP de outra leitura, nas duas ordens. O resultado segue a regra da 4: exato na cidade → esse nome; exato em outra cidade → "cidade não bate". Sem isso, um quadro só com o CEP de Caucaia e outro só com "Centro" davam o Centro de Fortaleza, sem marca.
@@ -949,7 +949,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - uma frase por tipo de conflito, e cada candidato com a sua origem.
   - Arquivos: `lib/Utils/packageSession.dart`, `lib/Utils/packageStyle.dart`, `test/unit/packageSession_test.dart`, `test/unit/packageStyle_test.dart`
 
-- [ ] **7d. Dois CEPs de cidades diferentes no mesmo pacote marcam**
+- [x] **7d. Dois CEPs de cidades diferentes no mesmo pacote marcam**
   Decidido depois da revisão da 7c. Hoje vale o primeiro CEP: "só o CEP de Caucaia" e depois "Centro" com CEP de Fortaleza grava "Centro" sem marca, e a ordem decide o resultado.
   - Aceite:
     - Quando leituras do mesmo pacote trazem CEPs de **cidades** diferentes (`cityOfCep`), a cidade do pacote fica indefinida e o pacote ganha a razão "cidade não bate", a não ser que o bairro seja escolhido à mão (`manual`).
@@ -958,7 +958,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Verificar: `flutter test test/unit/packageSession_test.dart`. Testes: as duas ordens de "só CEP de Caucaia" + "Centro com CEP de Fortaleza" → marcado; "manual" sobrevive; dois CEPs de Fortaleza → como hoje.
   - Arquivos: `lib/Utils/packageSession.dart`, `test/unit/packageSession_test.dart`
 
-- [ ] **8. A tela de hoje lê o código de cima, com a mira**
+- [x] **8. A tela de hoje lê o código de cima, com a mira**
   O núcleo entra na tela atual, para o 1D ir ao aparelho antes da tela nova.
   - Aceite:
     - `formats: [qrCode, code128]` (L55).
@@ -977,7 +977,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Verificar: `flutter test test/widget/scanFrame_test.dart`. Testes: ida e volta, e um quadro de 1080×1920 numa tela de 390×844 com o resultado conhecido.
   - Arquivos: `lib/screens/packageReader.dart`, `lib/widget/scanFrame.dart`, `test/widget/scanFrame_test.dart`
 
-- [ ] **8b. A mira só serve ao CEP da etiqueta que está nela, e o cartão aguenta fonte grande**
+- [x] **8b. A mira só serve ao CEP da etiqueta que está nela, e o cartão aguenta fonte grande**
   Decidido depois da revisão da 8 e da 11.
   - Aceite:
     - `_read` só passa `window` ao `readLabel` quando a etiqueta está na mira: um 1D (que só conta dentro dela) ou um QR com **todos** os cantos dentro. Um QR fora da mira lê como hoje, sem o CEP sem âncora. Sem isso, o QR legível de uma vizinha fora da mira pegava o CEP da etiqueta gasta que está na mira.
@@ -998,7 +998,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Se os cantos não caírem no código, o `capture.size` não é o espaço deles naquela plataforma. A correção é em `coverToFrame`, antes da 10.
   - Anotar o tempo por leitura: com `code128`, um quadro só com a chave também vira JPEG.
 
-- [ ] **9. Cores e frases num lugar só**
+- [x] **9. Cores e frases num lugar só**
   Todas as cores e frases do leitor num arquivo, sem mudar nada na tela ainda, e o vidro sem segundo desfoque.
   - Aceite:
     - `lib/Utils/packageStyle.dart` é novo, no molde de `routeStyle.dart`.
@@ -1050,7 +1050,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - os testes de hoje de `windowFor` verdes sem edição.
   - Arquivos: `lib/widget/scanFrame.dart`, `lib/widget/readerLayout.dart`, `test/widget/scanFrame_test.dart`, `test/widget/readerLayout_test.dart`
 
-- [ ] **11. O cartão do topo**
+- [x] **11. O cartão do topo**
   Um cartão de altura fixa, que já mostra a leitura enquanto o OCR trabalha.
   - Aceite:
     - `lib/widget/readerCard.dart` é novo:
@@ -1075,7 +1075,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - a altura é a mesma nos seis estados, no mesmo `textScaler`.
   - Arquivos: `lib/widget/readerCard.dart`, `lib/widget/packageCounterBar.dart`, `test/widget/readerCard_test.dart`
 
-- [ ] **12. A lista**
+- [x] **12. A lista**
   Busca, desfazer e correção de letra e bairro na própria linha.
   - Aceite:
     - `PackageListFilter` (L11) ganha `aConferir`, com o rótulo "A conferir"; `_passes` usa `entry.needsCheck`.
@@ -1114,7 +1114,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     O "Já lido" depois do Desfazer é testado na tela, na 16.
   - Arquivos: `lib/widget/packageList.dart`, `lib/widget/selectAdress.dart`, `lib/screens/packageReader.dart`, `test/widget/packageList_test.dart`
 
-- [ ] **12b. Desfazer a escolha do conflito, e a mira de hoje acima do painel novo**
+- [x] **12b. Desfazer a escolha do conflito, e a mira de hoje acima do painel novo**
   Decidido depois das revisões da 12 e da 13.
   - Aceite:
     - Uma linha de conflito corrigida continua mostrando os **dois** candidatos enquanto fica na lista (esmaecida, "conferido"); tocar no outro troca a escolha. A lista guarda os candidatos que mostrou; a sessão não muda. É o "um toque errado se desfaz tocando de novo" valendo também para o bairro.
@@ -1123,7 +1123,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Verificar: `flutter test test/widget/packageList_test.dart` (escolher X num conflito, depois tocar Y → Y; a linha continua com os dois) e `flutter test test/widget/scanFrame_test.dart`.
   - Arquivos: `lib/widget/packageList.dart`, `test/widget/packageList_test.dart`, `lib/screens/packageReader.dart`, `lib/Utils/packageSession.dart`
 
-- [ ] **13. O painel de baixo**
+- [x] **13. O painel de baixo**
   "A conferir", a lanterna e os botões R/C/A grandes, na zona do polegar.
   - Aceite:
     - `PackageCounterBar` (chave `painel`) ganha:
@@ -1159,7 +1159,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     A regra do `askLetterFor` na tela é testada na 16.
   - Arquivos: `lib/widget/packageCounterBar.dart`, `lib/screens/packageReader.dart`, `lib/Utils/packageStyle.dart`, `test/widget/packageCounterBar_test.dart`, `test/unit/packageStyle_test.dart`
 
-- [ ] **14. A revisão**
+- [x] **14. A revisão**
   R, C e A como os três números grandes do topo, o que falta conferir acima de tudo, e um rascunho que sobrevive à ida até a lista.
   - Aceite:
     - `_typeSummary` (L102–106 e L252–256) vira três números grandes de largura igual (chaves `total-R/C/A`). Só a cor da ênfase muda entre eles.
@@ -1182,7 +1182,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - com o total da sessão diferente do rascunho, aparece "era N".
   - Arquivos: `lib/widget/packageReview.dart`, `test/widget/packageReview_test.dart`
 
-- [ ] **15. A câmera negada em pt-BR**
+- [x] **15. A câmera negada em pt-BR**
   Uma tela de erro própria, com "Abrir ajustes", no lugar do erro do plugin em inglês.
   - Aceite:
     - `lib/widget/cameraError.dart` é novo, com:
