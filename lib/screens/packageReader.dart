@@ -15,13 +15,6 @@ import 'package:iter/widget/packageReview.dart';
 import 'package:iter/widget/scanFrame.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-/// Quantas olhadas um pacote ganha para a leitura completar o que faltou (a
-/// letra, o bairro), e por quanto tempo. Depois disso, fecha com o que tem —
-/// o "?" e o "Sem bairro" se resolvem na lista ou na revisão, não segurando a
-/// fila de pacotes.
-const _maxAttempts = 3;
-const _retryWindow = Duration(milliseconds: 1500);
-
 /// O quadro vai para um arquivo porque o OCR lê de arquivo; o prefixo é o que
 /// deixa apagar sobra de uma sessão que morreu no meio.
 const _tempPrefix = 'iter_etiqueta_';
@@ -77,7 +70,10 @@ class _PackageReaderState extends State<PackageReader>
 
   final _session = PackageSession();
 
-  final _attempts = <String, _Attempts>{};
+  /// Quando um pacote já lido ganha outra olhada: a rajada logo depois da
+  /// leitura e, enquanto faltar algo, uma por segundo — o entregador que
+  /// ajusta a etiqueta para outro ângulo está pedindo outra leitura.
+  final _looks = LookBudget();
 
   /// Tirados da carga pela lista. Não voltam sozinhos: a etiqueta da agência
   /// fechada continua na frente da câmera logo depois de ser tirada.
@@ -242,16 +238,10 @@ class _PackageReaderState extends State<PackageReader>
     );
   }
 
-  /// Faltou letra ou bairro, ou o bairro é só do CEP, e a janela de novas
-  /// olhadas ainda está aberta — ver [PackageEntry.wantsAnotherLook].
-  bool _wantsAnotherLook(String id, PackageEntry entry) {
-    if (!entry.wantsAnotherLook) return false;
-
-    final attempts = _attempts[id];
-    if (attempts == null) return false;
-    return attempts.count < _maxAttempts &&
-        DateTime.now().difference(attempts.first) < _retryWindow;
-  }
+  /// Faltou letra ou bairro, ou o bairro é só do CEP, e o [LookBudget]
+  /// deixa olhar agora — ver [PackageEntry.wantsAnotherLook].
+  bool _wantsAnotherLook(String id, PackageEntry entry) =>
+      _looks.allows(entry, DateTime.now());
 
   /// Lê a etiqueta [label] no quadro [jpeg].
   ///
@@ -383,11 +373,16 @@ class _PackageReaderState extends State<PackageReader>
     final id = read.shipmentId;
     final before = _session[id]?.type;
     final outcome = _session.add(read);
-    _attempts.putIfAbsent(id, () => _Attempts(DateTime.now())).count++;
+    _looks.spend(id, DateTime.now());
 
-    // Uma olhada a mais que não trouxe nada novo: o pacote continua na mão,
-    // o cartão continua o mesmo.
-    if (outcome == ReadOutcome.repeated) return;
+    // Uma olhada a mais que não trouxe nada novo. Logo depois da leitura, o
+    // pacote continua na mão e o cartão continua o mesmo — [_show] não troca
+    // o cartão do mesmo pacote. Mas o pacote mostrado de novo mais tarde,
+    // com outro já no cartão, diz "Já lido", como diria sem a olhada.
+    if (outcome == ReadOutcome.repeated) {
+      _show(_Flash(id, _FlashKind.repeated));
+      return;
+    }
 
     final entry = _session[id]!;
     _vibrate(
@@ -471,7 +466,7 @@ class _PackageReaderState extends State<PackageReader>
 
   void _remove(String id) => setState(() {
     _session.remove(id);
-    _attempts.remove(id);
+    _looks.forget(id);
     _removed.add(id);
     if (_flash?.shipmentId == id) _flash = null;
   });
@@ -921,13 +916,6 @@ void _purgeTempFiles() {
       }
     }
   } catch (_) {}
-}
-
-class _Attempts {
-  _Attempts(this.first);
-
-  final DateTime first;
-  int count = 0;
 }
 
 enum _FlashKind { read, repeated, removed }

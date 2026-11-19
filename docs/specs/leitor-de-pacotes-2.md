@@ -986,6 +986,16 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Verificar: `flutter test test/widget/readerCard_test.dart` e o teste da regra da mira (função pura `windowForRead(identity, window)` ou equivalente, com QR dentro, QR com um canto fora e 1D).
   - Arquivos: `lib/screens/packageReader.dart`, `lib/widget/readerCard.dart`, `test/widget/readerCard_test.dart`, e o teste da regra da mira
 
+- [x] **8c. O pacote incompleto mostrado de novo ganha outra leitura**
+  Pedido do Wesley no checkpoint B, no iPhone (2026-11-19): leu 11 pacotes, alguns sem bairro e um sem letra, e ajustar a etiqueta para outro ângulo não adiantava — passada a rajada de 3 olhadas em 1,5 s, o pacote virava "Já lido" para sempre.
+  - Aceite:
+    - `LookBudget` em `packageSession.dart`, puro: a rajada de hoje (3 olhadas em 1,5 s logo depois da leitura) e, depois dela, **uma olhada por segundo** enquanto `wantsAnotherLook` (falta letra, falta bairro fora de conflito, ou o bairro é só do CEP). Sem teto de tempo: o intervalo é o teto do custo — uma etiqueta ilegível na frente da câmera gasta no máximo um OCR por segundo.
+    - O que a olhada traz passa pelo `add` de sempre: preenche o que falta, nunca troca o que foi lido; conflito e escolha do entregador fecham a olhada.
+    - Pacote que voltou pelo "Desfazer" (sem olhada registrada) e ainda incompleto ganha uma olhada.
+    - Uma olhada que não trouxe nada novo mostra "Já lido" quando outro pacote estava no cartão; logo depois da leitura, o cartão do mesmo pacote não muda.
+  - Verificar: `flutter test test/unit/packageSession_test.dart` (grupo "outra olhada no pacote já lido") e no iPhone.
+  - Arquivos: `lib/Utils/packageSession.dart`, `lib/screens/packageReader.dart`, `test/unit/packageSession_test.dart`, esta spec
+
   **Checkpoint B (aparelho, antes da tela nova):**
   - Preparar: `df -h` antes do build iOS. iPhone **por cabo** (Developer Mode, `flutter run -d <id>`) e S21.
   - Com uma das fotos na tela do computador:

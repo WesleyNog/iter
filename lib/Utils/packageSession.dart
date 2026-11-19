@@ -808,3 +808,64 @@ PackageLoad loadOf(
     total: packages,
   ),
 );
+
+/// Quando um pacote já lido, e ainda com algo faltando, ganha outra olhada.
+///
+/// Logo depois da leitura, até [burst] olhadas seguidas dentro de
+/// [burstWindow]: os quadros seguintes do mesmo enquadramento costumam
+/// completar a letra. Passada a rajada, **uma olhada a cada [interval]**
+/// enquanto faltar algo ([PackageEntry.wantsAnotherLook]) — o entregador que
+/// ajusta a etiqueta para pegar outro ângulo está pedindo outra leitura, e
+/// antes disso o pacote virava "Já lido" para sempre. O intervalo é o teto
+/// do custo: uma etiqueta que continua ilegível na frente da câmera gasta no
+/// máximo um OCR por [interval], nunca um por quadro.
+///
+/// Só decide **se** olha. O que a olhada traz passa pela mesma
+/// [PackageSession.add] de sempre: preenche o que falta, nunca troca o que
+/// já foi lido, e a escolha do entregador vence.
+class LookBudget {
+  LookBudget({
+    this.burst = 3,
+    this.burstWindow = const Duration(milliseconds: 1500),
+    this.interval = const Duration(seconds: 1),
+  });
+
+  final int burst;
+  final Duration burstWindow;
+  final Duration interval;
+
+  final _looks = <String, _Looks>{};
+
+  /// Se o pacote [entry], visto de novo em [now], ganha outra leitura.
+  ///
+  /// Sem olhada registrada — o pacote que voltou pelo "Desfazer", depois de
+  /// [forget] — vale uma, se faltar algo.
+  bool allows(PackageEntry entry, DateTime now) {
+    if (!entry.wantsAnotherLook) return false;
+
+    final looks = _looks[entry.shipmentId];
+    if (looks == null) return true;
+    if (looks.count < burst && now.difference(looks.first) < burstWindow) {
+      return true;
+    }
+    return now.difference(looks.last) >= interval;
+  }
+
+  /// Uma leitura do pacote [id] terminou em [now].
+  void spend(String id, DateTime now) {
+    final looks = _looks.putIfAbsent(id, () => _Looks(now));
+    looks.count++;
+    looks.last = now;
+  }
+
+  /// O pacote saiu da carga: o que ele gastou não vale para quando voltar.
+  void forget(String id) => _looks.remove(id);
+}
+
+class _Looks {
+  _Looks(this.first) : last = first;
+
+  final DateTime first;
+  DateTime last;
+  int count = 0;
+}

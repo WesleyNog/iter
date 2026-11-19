@@ -123,6 +123,98 @@ void main() {
     });
   });
 
+  group('outra olhada no pacote já lido', () {
+    final t0 = DateTime(2026, 11, 19, 10);
+    PackageEntry entryOf(LabelRead read) =>
+        (PackageSession()..add(read))[read.shipmentId]!;
+
+    test('completo não pede outra olhada, nem muito depois', () {
+      final budget = LookBudget()..spend('1', t0);
+      final entry = entryOf(_read('1'));
+
+      expect(budget.allows(entry, t0), isFalse);
+      expect(budget.allows(entry, t0.add(const Duration(minutes: 5))), isFalse);
+    });
+
+    test('logo depois da leitura: até três olhadas seguidas em 1,5 s', () {
+      final budget = LookBudget();
+      final entry = entryOf(_read('1', type: null));
+
+      budget.spend('1', t0);
+      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 300))), isTrue);
+      budget.spend('1', t0.add(const Duration(milliseconds: 300)));
+      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 600))), isTrue);
+      budget.spend('1', t0.add(const Duration(milliseconds: 600)));
+      // A terceira olhada gastou a rajada: a próxima espera o intervalo.
+      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 900))), isFalse);
+    });
+
+    test('faltando algo, o pacote mostrado de novo ganha outra olhada', () {
+      // O caso do Wesley: leu num ângulo ruim, ajustou a etiqueta e mostrou
+      // de novo. Antes, passada a rajada, era "Já lido" para sempre.
+      final budget = LookBudget();
+      final entry = entryOf(_read('1', bairro: null, raw: null));
+      for (var i = 0; i < 3; i++) {
+        budget.spend('1', t0.add(Duration(milliseconds: 300 * i)));
+      }
+
+      // A última olhada da rajada foi em 600 ms: até 1,6 s, espera.
+      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 1200))), isFalse);
+      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 1600))), isTrue);
+      expect(budget.allows(entry, t0.add(const Duration(minutes: 10))), isTrue);
+    });
+
+    test('ilegível na frente da câmera custa no máximo uma olhada por segundo', () {
+      final budget = LookBudget();
+      final entry = entryOf(_read('1', type: null));
+      for (var i = 0; i < 3; i++) {
+        budget.spend('1', t0.add(Duration(milliseconds: 300 * i)));
+      }
+
+      var now = t0.add(const Duration(seconds: 2));
+      var looks = 0;
+      for (var ms = 0; ms < 10000; ms += 100) {
+        final at = now.add(Duration(milliseconds: ms));
+        if (budget.allows(entry, at)) {
+          budget.spend('1', at);
+          looks++;
+        }
+      }
+
+      expect(looks, lessThanOrEqualTo(10));
+      expect(looks, greaterThanOrEqualTo(9));
+    });
+
+    test('conflito não pede outra olhada: nenhuma leitura o desfaz', () {
+      final session = PackageSession()
+        ..add(_evidence('1', bairro: 'Papicu', raw: 'Papicu'))
+        ..add(_evidence('1', bairro: 'Aldeota', raw: 'Aldeota'));
+      final budget = LookBudget()..spend('1', t0);
+
+      expect(session['1']!.bairroSource, BairroSource.conflict);
+      expect(budget.allows(session['1']!, t0.add(const Duration(minutes: 1))), isFalse);
+    });
+
+    test('a escolha do entregador fecha a olhada', () {
+      final session = PackageSession()..add(_read('1', type: null));
+      session.setType('1', PackageType.agencia);
+      final budget = LookBudget()..spend('1', t0);
+
+      expect(budget.allows(session['1']!, t0.add(const Duration(minutes: 1))), isFalse);
+    });
+
+    test('pacote que voltou da lista, sem olhada registrada, pode ser olhado', () {
+      // O "Desfazer" devolve o pacote, mas [LookBudget.forget] já apagou o
+      // que ele gastou: sem registro, faltando algo, vale uma olhada.
+      final budget = LookBudget()
+        ..spend('1', t0)
+        ..forget('1');
+      final entry = entryOf(_read('1', type: null));
+
+      expect(budget.allows(entry, t0), isTrue);
+    });
+  });
+
   group('corrigir e remover', () {
     test('corrigir o tipo move entre as contagens', () {
       final session = PackageSession()..add(_read('1'));
