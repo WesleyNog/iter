@@ -214,41 +214,55 @@ class PackageTypeChip extends StatelessWidget {
 }
 
 /// A letra do tipo num quadrado, como a tarja da etiqueta. Sem tipo, "?".
+///
+/// As cores são as de [badgeColors]: o quadrado é cheio, e a letra se lê
+/// contra ele — no cartão de vidro, na lista branca ou sobre a câmera.
 class PackageTypeBadge extends StatelessWidget {
-  const PackageTypeBadge({super.key, required this.type});
+  const PackageTypeBadge({super.key, required this.type}) : pending = false;
+
+  /// O código já foi lido e o OCR ainda lê a etiqueta: a letra está a
+  /// caminho. Uma ampulheta **parada** — um spinner prenderia o
+  /// `pumpAndSettle` de qualquer teste com uma leitura em voo.
+  const PackageTypeBadge.pending({super.key}) : type = null, pending = true;
 
   final PackageType? type;
+
+  final bool pending;
 
   @override
   Widget build(BuildContext context) {
     final type = this.type;
-    final emphasis = type == null ? ChipEmphasis.normal : emphasisOf(type);
-    // As cores do painel preto até o cartão novo trocar o badge por
-    // `badgeColors`.
-    final color = type == null
-        ? Colors.grey.shade500
-        : switch (emphasis) {
-            ChipEmphasis.normal => Colors.grey.shade800,
-            ChipEmphasis.alerta => ReaderTone.darkAlerta,
-            ChipEmphasis.forte => ReaderTone.darkForte,
-          };
+    final colors = badgeColors(type);
 
     return Container(
       width: 36,
       height: 36,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: color,
+        color: colors.fill,
         borderRadius: BorderRadius.circular(6),
       ),
-      child: Text(
-        type == null ? '?' : packageTypeLetter(type),
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 18,
-        ),
-      ),
+      child: pending
+          ? Icon(
+              Icons.hourglass_empty,
+              color: colors.text,
+              size: 20,
+              semanticLabel: 'lendo',
+            )
+          // O quadrado tem tamanho fixo; com a fonte do sistema grande, a
+          // letra encolhe para dentro dele em vez de sair cortada.
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                type == null ? '?' : packageTypeLetter(type),
+                maxLines: 1,
+                style: TextStyle(
+                  color: colors.text,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+            ),
     );
   }
 }
