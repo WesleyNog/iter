@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/Utils/packageLabel.dart';
 import 'package:iter/Utils/packageSession.dart';
@@ -132,8 +134,15 @@ void main() {
       final budget = LookBudget()..spend('1', t0);
       final entry = entryOf(_read('1'));
 
-      expect(budget.allows(entry, t0), isFalse);
-      expect(budget.allows(entry, t0.add(const Duration(minutes: 5))), isFalse);
+      expect(budget.allows(entry, t0, presented: true), isFalse);
+      expect(
+        budget.allows(
+          entry,
+          t0.add(const Duration(minutes: 5)),
+          presented: true,
+        ),
+        isFalse,
+      );
     });
 
     test('logo depois da leitura: até três olhadas seguidas em 1,5 s', () {
@@ -141,12 +150,33 @@ void main() {
       final entry = entryOf(_read('1', type: null));
 
       budget.spend('1', t0);
-      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 300))), isTrue);
+      expect(
+        budget.allows(
+          entry,
+          t0.add(const Duration(milliseconds: 300)),
+          presented: true,
+        ),
+        isTrue,
+      );
       budget.spend('1', t0.add(const Duration(milliseconds: 300)));
-      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 600))), isTrue);
+      expect(
+        budget.allows(
+          entry,
+          t0.add(const Duration(milliseconds: 600)),
+          presented: true,
+        ),
+        isTrue,
+      );
       budget.spend('1', t0.add(const Duration(milliseconds: 600)));
       // A terceira olhada gastou a rajada: a próxima espera o intervalo.
-      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 900))), isFalse);
+      expect(
+        budget.allows(
+          entry,
+          t0.add(const Duration(milliseconds: 900)),
+          presented: true,
+        ),
+        isFalse,
+      );
     });
 
     test('faltando algo, o pacote mostrado de novo ganha outra olhada', () {
@@ -159,31 +189,55 @@ void main() {
       }
 
       // A última olhada da rajada foi em 600 ms: até 1,6 s, espera.
-      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 1200))), isFalse);
-      expect(budget.allows(entry, t0.add(const Duration(milliseconds: 1600))), isTrue);
-      expect(budget.allows(entry, t0.add(const Duration(minutes: 10))), isTrue);
+      expect(
+        budget.allows(
+          entry,
+          t0.add(const Duration(milliseconds: 1200)),
+          presented: true,
+        ),
+        isFalse,
+      );
+      expect(
+        budget.allows(
+          entry,
+          t0.add(const Duration(milliseconds: 1600)),
+          presented: true,
+        ),
+        isTrue,
+      );
+      expect(
+        budget.allows(
+          entry,
+          t0.add(const Duration(minutes: 10)),
+          presented: true,
+        ),
+        isTrue,
+      );
     });
 
-    test('ilegível na frente da câmera custa no máximo uma olhada por segundo', () {
-      final budget = LookBudget();
-      final entry = entryOf(_read('1', type: null));
-      for (var i = 0; i < 3; i++) {
-        budget.spend('1', t0.add(Duration(milliseconds: 300 * i)));
-      }
-
-      var now = t0.add(const Duration(seconds: 2));
-      var looks = 0;
-      for (var ms = 0; ms < 10000; ms += 100) {
-        final at = now.add(Duration(milliseconds: ms));
-        if (budget.allows(entry, at)) {
-          budget.spend('1', at);
-          looks++;
+    test(
+      'ilegível na frente da câmera custa no máximo uma olhada por segundo',
+      () {
+        final budget = LookBudget();
+        final entry = entryOf(_read('1', type: null));
+        for (var i = 0; i < 3; i++) {
+          budget.spend('1', t0.add(Duration(milliseconds: 300 * i)));
         }
-      }
 
-      expect(looks, lessThanOrEqualTo(10));
-      expect(looks, greaterThanOrEqualTo(9));
-    });
+        var now = t0.add(const Duration(seconds: 2));
+        var looks = 0;
+        for (var ms = 0; ms < 10000; ms += 100) {
+          final at = now.add(Duration(milliseconds: ms));
+          if (budget.allows(entry, at, presented: true)) {
+            budget.spend('1', at);
+            looks++;
+          }
+        }
+
+        expect(looks, lessThanOrEqualTo(10));
+        expect(looks, greaterThanOrEqualTo(9));
+      },
+    );
 
     test('conflito não pede outra olhada: nenhuma leitura o desfaz', () {
       final session = PackageSession()
@@ -192,7 +246,14 @@ void main() {
       final budget = LookBudget()..spend('1', t0);
 
       expect(session['1']!.bairroSource, BairroSource.conflict);
-      expect(budget.allows(session['1']!, t0.add(const Duration(minutes: 1))), isFalse);
+      expect(
+        budget.allows(
+          session['1']!,
+          t0.add(const Duration(minutes: 1)),
+          presented: true,
+        ),
+        isFalse,
+      );
     });
 
     test('a escolha do entregador fecha a olhada', () {
@@ -200,18 +261,243 @@ void main() {
       session.setType('1', PackageType.agencia);
       final budget = LookBudget()..spend('1', t0);
 
-      expect(budget.allows(session['1']!, t0.add(const Duration(minutes: 1))), isFalse);
+      expect(
+        budget.allows(
+          session['1']!,
+          t0.add(const Duration(minutes: 1)),
+          presented: true,
+        ),
+        isFalse,
+      );
     });
 
-    test('pacote que voltou da lista, sem olhada registrada, pode ser olhado', () {
-      // O "Desfazer" devolve o pacote, mas [LookBudget.forget] já apagou o
-      // que ele gastou: sem registro, faltando algo, vale uma olhada.
-      final budget = LookBudget()
-        ..spend('1', t0)
-        ..forget('1');
+    test(
+      'pacote que voltou da lista, sem olhada registrada, pode ser olhado',
+      () {
+        // O "Desfazer" devolve o pacote, mas [LookBudget.forget] já apagou o
+        // que ele gastou: sem registro, faltando algo, vale uma olhada.
+        final budget = LookBudget()
+          ..spend('1', t0)
+          ..forget('1');
+        final entry = entryOf(_read('1', type: null));
+
+        expect(budget.allows(entry, t0, presented: true), isTrue);
+      },
+    );
+
+    test('passada a rajada, a vizinha fora da mira nunca é relida', () {
+      // No CD os pacotes ficam empilhados: o QR da vizinha incompleta
+      // decodifica no canto do quadro. Relida, ela levaria o endereço da
+      // etiqueta que está na mão.
+      final budget = LookBudget();
+      final entry = entryOf(_read('1', bairro: null, raw: null));
+      budget.spend('1', t0);
+      final later = t0.add(const Duration(seconds: 5));
+
+      expect(budget.allows(entry, later, presented: false), isFalse);
+      expect(budget.allows(entry, later, presented: true), isTrue);
+    });
+
+    test(
+      'na rajada, logo depois da leitura, a mira não importa (como antes)',
+      () {
+        final budget = LookBudget()..spend('1', t0);
+        final entry = entryOf(_read('1', type: null));
+
+        expect(
+          budget.allows(
+            entry,
+            t0.add(const Duration(milliseconds: 300)),
+            presented: false,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test('voltou da lista e está fora da mira: não é olhado', () {
+      final budget = LookBudget();
       final entry = entryOf(_read('1', type: null));
 
-      expect(budget.allows(entry, t0), isTrue);
+      expect(budget.allows(entry, t0, presented: false), isFalse);
+    });
+
+    test(
+      'CEPs de duas cidades: o bairro não pede outra olhada, a letra sim',
+      () {
+        // Nenhuma leitura desfaz as duas cidades (7d): reler pelo bairro seria
+        // OCR a cada segundo por nada.
+        final session = PackageSession()
+          ..add(_evidence('1', cep: '61609001'))
+          ..add(_evidence('1', cep: '60999001'));
+        expect(session['1']!.bairro, isNull);
+        expect(session['1']!.wantsAnotherLook, isFalse);
+
+        final noLetter = PackageSession()
+          ..add(_evidence('2', type: null, cep: '61609001'))
+          ..add(_evidence('2', type: null, cep: '60999001'));
+        expect(noLetter['2']!.wantsAnotherLook, isTrue);
+      },
+    );
+  });
+
+  group('qual etiqueta da captura ler', () {
+    final t0 = DateTime(2026, 11, 19, 10);
+    // A mira, em coordenadas do quadro, e QRs dentro e fora dela.
+    const window = Rect.fromLTWH(200, 400, 600, 1000);
+    const inside = [
+      Offset(300, 600),
+      Offset(500, 600),
+      Offset(500, 800),
+      Offset(300, 800),
+    ];
+    const outside = [
+      Offset(850, 100),
+      Offset(1000, 100),
+      Offset(1000, 250),
+      Offset(850, 250),
+    ];
+    const inside2 = [
+      Offset(300, 1000),
+      Offset(500, 1000),
+      Offset(500, 1200),
+      Offset(300, 1200),
+    ];
+    LabelIdentity qr(String id, List<Offset> corners) =>
+        LabelIdentity(shipmentId: id, qrCorners: corners, fromQr: true);
+
+    test('pacote novo vem antes de qualquer releitura', () {
+      final session = PackageSession()..add(_read('1', type: null));
+      final budget = LookBudget()..spend('1', t0);
+
+      final pick = pickLabel(
+        [qr('1', inside), qr('2', outside)],
+        session: session,
+        removed: const {},
+        budget: budget,
+        window: window,
+        now: t0.add(const Duration(milliseconds: 300)),
+      );
+
+      expect(pick.read?.shipmentId, '2');
+    });
+
+    test('a vizinha incompleta fora da mira vira "Já lido", não releitura', () {
+      final session = PackageSession()
+        ..add(_read('1', bairro: null, raw: null));
+      final budget = LookBudget()..spend('1', t0);
+
+      final pick = pickLabel(
+        [qr('1', outside)],
+        session: session,
+        removed: const {},
+        budget: budget,
+        window: window,
+        now: t0.add(const Duration(seconds: 5)),
+      );
+
+      expect(pick.read, isNull);
+      expect(pick.repeated, '1');
+    });
+
+    test('a etiqueta apresentada, sozinha na mira, é relida', () {
+      final session = PackageSession()
+        ..add(_read('1', bairro: null, raw: null));
+      final budget = LookBudget()..spend('1', t0);
+
+      final pick = pickLabel(
+        [qr('2', outside), qr('1', inside)],
+        session: session..add(_read('2')),
+        removed: const {},
+        budget: budget..spend('2', t0),
+        window: window,
+        now: t0.add(const Duration(seconds: 5)),
+      );
+
+      expect(pick.read?.shipmentId, '1');
+      expect(pick.presented, isTrue);
+    });
+
+    test('duas etiquetas na mira: nenhuma é relida', () {
+      final session = PackageSession()
+        ..add(_read('1', type: null))
+        ..add(_read('2', type: null));
+      final budget = LookBudget()
+        ..spend('1', t0)
+        ..spend('2', t0);
+
+      final pick = pickLabel(
+        [qr('1', inside), qr('2', inside2)],
+        session: session,
+        removed: const {},
+        budget: budget,
+        window: window,
+        now: t0.add(const Duration(seconds: 5)),
+      );
+
+      expect(pick.read, isNull);
+    });
+
+    test('na rajada, a releitura fora da mira continua (como antes)', () {
+      final session = PackageSession()..add(_read('1', type: null));
+      final budget = LookBudget()..spend('1', t0);
+
+      final pick = pickLabel(
+        [qr('1', outside)],
+        session: session,
+        removed: const {},
+        budget: budget,
+        window: window,
+        now: t0.add(const Duration(milliseconds: 300)),
+      );
+
+      expect(pick.read?.shipmentId, '1');
+      expect(pick.presented, isFalse);
+    });
+
+    test('um pacote tirado da carga não impede o novo ao lado', () {
+      final pick = pickLabel(
+        [qr('1', inside), qr('2', outside)],
+        session: PackageSession(),
+        removed: const {'1'},
+        budget: LookBudget(),
+        window: window,
+        now: t0,
+      );
+
+      expect(pick.read?.shipmentId, '2');
+    });
+
+    test('só o tirado da carga: diz que foi tirado', () {
+      final pick = pickLabel(
+        [qr('1', inside)],
+        session: PackageSession(),
+        removed: const {'1'},
+        budget: LookBudget(),
+        window: window,
+        now: t0,
+      );
+
+      expect(pick.read, isNull);
+      expect(pick.removed, '1');
+    });
+
+    test('tudo completo: "Já lido" da etiqueta da mira', () {
+      final session = PackageSession()
+        ..add(_read('1'))
+        ..add(_read('2'));
+
+      final pick = pickLabel(
+        [qr('1', outside), qr('2', inside)],
+        session: session,
+        removed: const {},
+        budget: LookBudget(),
+        window: window,
+        now: t0,
+      );
+
+      expect(pick.read, isNull);
+      expect(pick.repeated, '2');
     });
   });
 

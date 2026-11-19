@@ -172,41 +172,46 @@ class _PackageReaderState extends State<PackageReader>
       return;
     }
 
-    String? repeated;
-    for (final label in identity.labels) {
-      final id = label.shipmentId;
-
-      if (_removed.contains(id)) {
+    // Pacote novo primeiro; outra olhada num já lido só na rajada ou na
+    // etiqueta apresentada, sozinha na mira — ver [pickLabel].
+    final pick = pickLabel(
+      identity.labels,
+      session: _session,
+      removed: _removed,
+      budget: _looks,
+      window: window,
+      now: DateTime.now(),
+    );
+    final label = pick.read;
+    if (label == null) {
+      if (pick.removed case final id?) {
         _show(_Flash(id, _FlashKind.removed));
-        return;
+      } else if (pick.repeated case final id?) {
+        _show(_Flash(id, _FlashKind.repeated));
       }
-
-      final entry = _session[id];
-      if (entry != null && !_wantsAnotherLook(id, entry)) {
-        repeated ??= id;
-        continue;
-      }
-
-      final image = capture.image;
-      if (image == null) {
-        // Não acontece com `returnImage`; se acontecer, o código basta para
-        // contar, e a letra fica "?".
-        _record(LabelRead(shipmentId: id));
-        return;
-      }
-
-      _inFlight = _read(
-        label,
-        window: window,
-        frameSize: capture.size,
-        jpeg: image,
-        linearCorners: _linearCornersOf(codes),
-        sameIdOnBoth: identity.sameIdOnBoth,
-      ).whenComplete(() => _inFlight = null);
       return;
     }
 
-    if (repeated != null) _show(_Flash(repeated, _FlashKind.repeated));
+    final image = capture.image;
+    if (image == null) {
+      // Não acontece com `returnImage`; se acontecer, o código basta para
+      // contar, e a letra fica "?".
+      _record(
+        LabelRead(shipmentId: label.shipmentId),
+        presented: pick.presented,
+      );
+      return;
+    }
+
+    _inFlight = _read(
+      label,
+      presented: pick.presented,
+      window: window,
+      frameSize: capture.size,
+      jpeg: image,
+      linearCorners: _linearCornersOf(codes),
+      sameIdOnBoth: identity.sameIdOnBoth,
+    ).whenComplete(() => _inFlight = null);
   }
 
   /// A mira desenhada ([ScanFrame.windowFor]), levada ao quadro da câmera —
@@ -238,11 +243,6 @@ class _PackageReaderState extends State<PackageReader>
     );
   }
 
-  /// Faltou letra ou bairro, ou o bairro é só do CEP, e o [LookBudget]
-  /// deixa olhar agora — ver [PackageEntry.wantsAnotherLook].
-  bool _wantsAnotherLook(String id, PackageEntry entry) =>
-      _looks.allows(entry, DateTime.now());
-
   /// Lê a etiqueta [label] no quadro [jpeg].
   ///
   /// A letra se ancora nos cantos do **QR** ([LabelIdentity.qrCorners]). Num
@@ -260,6 +260,7 @@ class _PackageReaderState extends State<PackageReader>
   /// [linearCorners] e [sameIdOnBoth] só servem à depuração.
   Future<void> _read(
     LabelIdentity label, {
+    required bool presented,
     required Rect? window,
     required Size frameSize,
     required Uint8List jpeg,
@@ -334,7 +335,7 @@ class _PackageReaderState extends State<PackageReader>
       } catch (_) {}
     }
 
-    if (mounted) _record(read);
+    if (mounted) _record(read, presented: presented);
   }
 
   /// A segunda olhada: só a tarja abaixo do QR, recortada e ampliada.
@@ -369,16 +370,27 @@ class _PackageReaderState extends State<PackageReader>
     return null;
   }
 
-  void _record(LabelRead read) {
+  /// [presented]: a etiqueta lida era a apresentada, sozinha na mira — a que
+  /// está na mão ([pickLabel]).
+  void _record(LabelRead read, {required bool presented}) {
     final id = read.shipmentId;
     final before = _session[id]?.type;
     final outcome = _session.add(read);
     _looks.spend(id, DateTime.now());
 
-    // Uma olhada a mais que não trouxe nada novo. Logo depois da leitura, o
-    // pacote continua na mão e o cartão continua o mesmo — [_show] não troca
-    // o cartão do mesmo pacote. Mas o pacote mostrado de novo mais tarde,
-    // com outro já no cartão, diz "Já lido", como diria sem a olhada.
+    // Uma olhada a mais só mexe no cartão — e na vibração, e nos botões R/C/A
+    // que respondem pelo pacote do cartão — quando é o pacote na mão: o
+    // apresentado, ou o que o cartão já mostra (a rajada logo depois da
+    // leitura). A olhada de outro pacote, que a rajada ainda permite fora da
+    // mira, completa a sessão em silêncio; tomar o cartão poria a letra
+    // tocada no pacote errado.
+    final ownsCard =
+        outcome == ReadOutcome.added || presented || _flash?.shipmentId == id;
+    if (!ownsCard) return;
+
+    // Uma olhada que não trouxe nada novo: do pacote que o cartão já mostra,
+    // o cartão continua o mesmo — [_show] não troca o cartão do mesmo
+    // pacote. Do apresentado, com outro no cartão, diz "Já lido".
     if (outcome == ReadOutcome.repeated) {
       _show(_Flash(id, _FlashKind.repeated));
       return;

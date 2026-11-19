@@ -13,6 +13,8 @@
 /// bairro, e morrem com ela: nada disso entra em [PackageLoad].
 library;
 
+import 'dart:ui';
+
 import 'package:iter/Utils/bairros.dart';
 import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/Utils/insucessoBairro.dart';
@@ -258,10 +260,14 @@ class PackageEntry {
   /// conflito, ou o bairro é só do CEP, sem a rua — a próxima olhada pode
   /// achar o nome ou a rua.
   ///
-  /// Um conflito não pede outra olhada: nenhuma leitura o desfaz.
+  /// Um conflito não pede outra olhada pelo bairro, nem CEPs de duas
+  /// cidades (7d): nenhuma leitura desfaz um ou outro, e reler seria OCR a
+  /// cada segundo por nada. A letra que falta ainda pede.
   bool get wantsAnotherLook =>
       type == null ||
-      (bairro == null && bairroSource != BairroSource.conflict) ||
+      (bairro == null &&
+          bairroSource != BairroSource.conflict &&
+          !_twoCities(_cepCities)) ||
       bairroSource == BairroSource.cepOnly;
 
   /// A mesma entrada com outra letra, ou outra decisão. Carrega toda a
@@ -816,9 +822,17 @@ PackageLoad loadOf(
 /// completar a letra. Passada a rajada, **uma olhada a cada [interval]**
 /// enquanto faltar algo ([PackageEntry.wantsAnotherLook]) — o entregador que
 /// ajusta a etiqueta para pegar outro ângulo está pedindo outra leitura, e
-/// antes disso o pacote virava "Já lido" para sempre. O intervalo é o teto
-/// do custo: uma etiqueta que continua ilegível na frente da câmera gasta no
-/// máximo um OCR por [interval], nunca um por quadro.
+/// antes disso o pacote virava "Já lido" para sempre.
+///
+/// Passada a rajada, **só a etiqueta apresentada** é relida: a única com o
+/// QR inteiro dentro da mira ([pickLabel]). No CD os pacotes ficam
+/// empilhados, e o QR da vizinha incompleta decodifica no canto do quadro;
+/// relida, ela levaria o endereço da etiqueta que está na mão — o OCR acha
+/// o endereço no quadro, não ao lado do QR.
+///
+/// O custo é por pacote: uma olhada por [interval], e uma olhada sem a
+/// letra são até cinco OCRs (o quadro e os recortes da tarja). Só a
+/// etiqueta apresentada passa da rajada, então é um pacote por vez.
 ///
 /// Só decide **se** olha. O que a olhada traz passa pela mesma
 /// [PackageSession.add] de sempre: preenche o que falta, nunca troca o que
@@ -837,18 +851,21 @@ class LookBudget {
   final _looks = <String, _Looks>{};
 
   /// Se o pacote [entry], visto de novo em [now], ganha outra leitura.
+  /// [presented] diz se ele é a etiqueta apresentada — sozinha, com o QR
+  /// inteiro na mira.
   ///
   /// Sem olhada registrada — o pacote que voltou pelo "Desfazer", depois de
-  /// [forget] — vale uma, se faltar algo.
-  bool allows(PackageEntry entry, DateTime now) {
+  /// [forget] — é olhado se for o apresentado e faltar algo, e a olhada abre
+  /// uma rajada nova.
+  bool allows(PackageEntry entry, DateTime now, {required bool presented}) {
     if (!entry.wantsAnotherLook) return false;
 
     final looks = _looks[entry.shipmentId];
-    if (looks == null) return true;
+    if (looks == null) return presented;
     if (looks.count < burst && now.difference(looks.first) < burstWindow) {
       return true;
     }
-    return now.difference(looks.last) >= interval;
+    return presented && now.difference(looks.last) >= interval;
   }
 
   /// Uma leitura do pacote [id] terminou em [now].
@@ -868,4 +885,83 @@ class _Looks {
   final DateTime first;
   DateTime last;
   int count = 0;
+}
+
+/// Qual etiqueta da captura ler agora — no máximo uma, porque o OCR é um
+/// por vez —, ou o que o cartão diz quando nenhuma.
+///
+/// Nesta ordem:
+/// 1. **Pacote novo** primeiro. Uma releitura nunca ocupa o OCR enquanto há
+///    pacote por contar no quadro.
+/// 2. **Outra olhada** num já lido, pelo [LookBudget]: na rajada logo depois
+///    da leitura, como sempre; passada ela, só a etiqueta **apresentada** —
+///    a única da captura com o QR inteiro dentro da mira ([windowForRead]).
+///    Duas na mira e nenhuma é apresentada.
+/// 3. Um pacote **tirado da carga** — e só agora, para não esconder o novo
+///    ao lado dele.
+/// 4. **"Já lido"**, de preferência o da mira.
+({LabelIdentity? read, bool presented, String? removed, String? repeated})
+pickLabel(
+  List<LabelIdentity> labels, {
+  required PackageSession session,
+  required Set<String> removed,
+  required LookBudget budget,
+  required Rect? window,
+  required DateTime now,
+}) {
+  final inWindow = [
+    for (final label in labels)
+      if (windowForRead(label, window) != null) label.shipmentId,
+  ];
+  final presentedId = inWindow.length == 1 ? inWindow.single : null;
+  bool isPresented(LabelIdentity label) => label.shipmentId == presentedId;
+
+  for (final label in labels) {
+    final id = label.shipmentId;
+    if (!removed.contains(id) && session[id] == null) {
+      return (
+        read: label,
+        presented: isPresented(label),
+        removed: null,
+        repeated: null,
+      );
+    }
+  }
+
+  for (final label in labels) {
+    final entry = session[label.shipmentId];
+    if (entry == null || removed.contains(label.shipmentId)) continue;
+    if (budget.allows(entry, now, presented: isPresented(label))) {
+      return (
+        read: label,
+        presented: isPresented(label),
+        removed: null,
+        repeated: null,
+      );
+    }
+  }
+
+  for (final label in labels) {
+    if (removed.contains(label.shipmentId)) {
+      return (
+        read: null,
+        presented: false,
+        removed: label.shipmentId,
+        repeated: null,
+      );
+    }
+  }
+
+  final known = [
+    for (final label in labels)
+      if (session[label.shipmentId] != null) label.shipmentId,
+  ];
+  return (
+    read: null,
+    presented: false,
+    removed: null,
+    repeated: known.contains(presentedId)
+        ? presentedId
+        : (known.isEmpty ? null : known.first),
+  );
 }

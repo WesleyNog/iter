@@ -996,6 +996,17 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Verificar: `flutter test test/unit/packageSession_test.dart` (grupo "outra olhada no pacote já lido") e no iPhone.
   - Arquivos: `lib/Utils/packageSession.dart`, `lib/screens/packageReader.dart`, `test/unit/packageSession_test.dart`, esta spec
 
+- [x] **8d. A releitura é só da etiqueta na mão, e pacote novo vem primeiro**
+  A revisão da 8c achou o furo: no CD os pacotes ficam empilhados, e o QR da vizinha incompleta decodifica no canto do quadro. Relida a cada segundo, ela pegava o endereço da etiqueta que está na mão (o OCR acha "Endereço:" no quadro, não ao lado do QR), tomava o cartão e os botões R/C/A, e várias vizinhas podiam ocupar o OCR sem deixar o pacote novo ser lido.
+  - Aceite:
+    - `pickLabel` (puro, em `packageSession.dart`) escolhe no máximo uma etiqueta por captura: **pacote novo primeiro**; depois outra olhada pelo `LookBudget`; depois "tirado da carga" (que não esconde mais o pacote novo ao lado); depois "Já lido", de preferência o da mira.
+    - Passada a rajada, só é relida a etiqueta **apresentada**: a única da captura com o QR inteiro na mira (`windowForRead`). A rajada logo depois da leitura continua como antes.
+    - Uma olhada só mexe no cartão, na vibração e nos botões R/C/A quando é o pacote na mão — o apresentado, ou o que o cartão já mostra. A de outro pacote completa a sessão em silêncio.
+    - CEPs de duas cidades não pedem outra olhada pelo bairro: nenhuma leitura os desfaz.
+  - Verificar: `flutter test test/unit/packageSession_test.dart` (grupos "outra olhada no pacote já lido" e "qual etiqueta da captura ler"). O comportamento do cartão entra nos testes de tela da 16.
+  - Arquivos: `lib/Utils/packageSession.dart`, `lib/screens/packageReader.dart`, `test/unit/packageSession_test.dart`, esta spec
+  - Fica para depois, já existia antes: na primeira leitura, com duas etiquetas no quadro, o endereço pode vir da vizinha, porque a âncora "Endereço:" é procurada no quadro inteiro. Ancorar o endereço na etiqueta lida (perto do QR, ou dentro da mira) é decisão própria.
+
   **Checkpoint B (aparelho, antes da tela nova):**
   - Preparar: `df -h` antes do build iOS. iPhone **por cabo** (Developer Mode, `flutter run -d <id>`) e S21.
   - Com uma das fotos na tela do computador:
