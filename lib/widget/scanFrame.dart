@@ -15,7 +15,7 @@ import 'package:iter/Utils/packageStyle.dart';
 typedef ScanGeometry = ({Size view, Rect window});
 
 /// A janela de leitura por cima da câmera: fora dela fosco e escuro, dentro
-/// nítido, com a borda.
+/// nítido, com a borda — onde o layout do leitor (`ReaderLayout`) a mediu.
 ///
 /// O QR é detectado no quadro inteiro e o OCR lê o quadro inteiro — o
 /// endereço às vezes passa da borda, e recortar a leitura pela janela perderia
@@ -31,33 +31,20 @@ typedef ScanGeometry = ({Size view, Rect window});
 /// letra da tarja com ~12. Uma janela alta faz a etiqueta preencher a tela, e
 /// tudo chega maior ao OCR.
 class ScanFrame extends StatelessWidget {
-  const ScanFrame({
-    super.key,
-    required EdgeInsets this.insets,
-    this.aspect = labelAspect,
-  }) : geometry = null;
-
   /// A mira que o layout mediu (`ReaderLayout`), desenhada onde [geometry]
   /// diz.
   ///
   /// Nada aqui reconstrói quando ela muda: o recorte e a borda **ouvem** o
   /// notifier e só se repintam. Quem o escreve é o layout, e um build
   /// agendado durante o layout é um erro do Flutter.
-  const ScanFrame.measured({
-    super.key,
-    required ValueListenable<ScanGeometry> this.geometry,
-  }) : insets = null,
-       aspect = labelAspect;
-
-  /// O que fica coberto em cima (o cartão da última leitura), embaixo (a barra
-  /// de contagem) e dos lados: a janela vive no espaço que sobra.
-  final EdgeInsets? insets;
+  ///
+  /// É o único construtor: o de insets fixos, medidos num iPhone, saiu com a
+  /// tela montada sobre o `ReaderLayout` — com eles, o cartão e a fonte
+  /// grande cobriam a mira.
+  const ScanFrame.measured({super.key, required this.geometry});
 
   /// A mira medida — ver [ScanFrame.measured].
-  final ValueListenable<ScanGeometry>? geometry;
-
-  /// Largura sobre altura.
-  final double aspect;
+  final ValueListenable<ScanGeometry> geometry;
 
   /// A etiqueta do Mercado Livre: ~455×760 na foto de uma etiqueta A.
   static const labelAspect = 0.62;
@@ -65,7 +52,9 @@ class ScanFrame extends StatelessWidget {
   static const radius = Radius.circular(18);
 
   /// A maior janela de proporção [aspect] que cabe em [area] menos [insets],
-  /// centrada nesse espaço — e não na tela, onde a barra a cobriria embaixo.
+  /// centrada nesse espaço — e não na tela, onde o painel a cobriria
+  /// embaixo. [insets] é o que o cartão e o painel ocupam, medidos pelo
+  /// `ReaderLayout`.
   ///
   /// Sem espaço livre — fonte enorme numa tela baixa —, a janela sai com
   /// tamanho **zero** no meio do que seria o espaço, nunca negativa: um
@@ -95,44 +84,23 @@ class ScanFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final geometry = this.geometry;
-    if (geometry != null) {
-      return IgnorePointer(
-        child: _frosted(
-          OutsideWindowClipper.measured(geometry),
-          _BorderPainter.measured(geometry),
-        ),
-      );
-    }
-
     return IgnorePointer(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final hole = holeOf(
-            windowFor(constraints.biggest, insets!, aspect: aspect),
-          );
-          return _frosted(OutsideWindowClipper(hole), _BorderPainter(hole));
-        },
-      ),
-    );
-  }
-
-  static Widget _frosted(CustomClipper<Path> clipper, CustomPainter border) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // O desfoque é recortado para **fora** da janela: o
-        // `BackdropFilter` respeita o `ClipPath` acima dele. Sigma baixo de
-        // propósito — ele repinta a cada quadro da câmera.
-        ClipPath(
-          clipper: clipper,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-            child: const ColoredBox(color: ReaderTone.frost),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // O desfoque é recortado para **fora** da janela: o
+          // `BackdropFilter` respeita o `ClipPath` acima dele. Sigma baixo de
+          // propósito — ele repinta a cada quadro da câmera.
+          ClipPath(
+            clipper: OutsideWindowClipper.measured(geometry),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+              child: const ColoredBox(color: ReaderTone.frost),
+            ),
           ),
-        ),
-        CustomPaint(painter: border),
-      ],
+          CustomPaint(painter: _BorderPainter(geometry)),
+        ],
+      ),
     );
   }
 }
@@ -212,24 +180,19 @@ class OutsideWindowClipper extends CustomClipper<Path> {
       oldClipper._geometry != _geometry || oldClipper._hole != _hole;
 }
 
+/// A borda da mira onde [_geometry] diz. Como
+/// [OutsideWindowClipper.measured]: o `repaint` redesenha a borda quando o
+/// layout mede outra mira, sem build.
 class _BorderPainter extends CustomPainter {
-  const _BorderPainter(RRect hole) : _hole = hole, _geometry = null;
-
-  /// Como [OutsideWindowClipper.measured]: o `repaint` redesenha a borda
-  /// quando o layout mede outra mira, sem build.
-  _BorderPainter.measured(ValueListenable<ScanGeometry> geometry)
-    : _hole = null,
-      _geometry = geometry,
+  _BorderPainter(ValueListenable<ScanGeometry> geometry)
+    : _geometry = geometry,
       super(repaint: geometry);
 
-  final RRect? _hole;
-  final ValueListenable<ScanGeometry>? _geometry;
-
-  RRect get _current => _hole ?? ScanFrame.holeOf(_geometry!.value.window);
+  final ValueListenable<ScanGeometry> _geometry;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final hole = _current;
+    final hole = ScanFrame.holeOf(_geometry.value.window);
     // Sem espaço para a mira, não há mira: uma borda em volta de nada seria
     // um ponto branco no meio do fosco.
     if (hole.outerRect.isEmpty) return;
@@ -244,7 +207,7 @@ class _BorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BorderPainter oldDelegate) =>
-      oldDelegate._geometry != _geometry || oldDelegate._hole != _hole;
+      oldDelegate._geometry != _geometry;
 }
 
 /// O que o sinal no meio da tela diz.
@@ -274,7 +237,7 @@ class ScanMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final counted = kind == ScanMarkKind.counted;
-    final color = counted ? Colors.green.shade600 : Colors.red.shade600;
+    final color = counted ? ReaderTone.ok : ReaderTone.notCounted;
 
     return IgnorePointer(
       child: TweenAnimationBuilder<double>(
@@ -304,7 +267,7 @@ class ScanMark extends StatelessWidget {
           child: Icon(
             counted ? Icons.check_rounded : Icons.close_rounded,
             key: ValueKey(counted ? 'marca-contou' : 'marca-nao-contou'),
-            color: Colors.white,
+            color: ReaderTone.onFilled,
             size: 76,
           ),
         ),

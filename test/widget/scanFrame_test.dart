@@ -43,19 +43,8 @@ void main() {
       expect(path.contains(const Offset(200, 400)), isFalse);
     });
 
-    testWidgets('não intercepta toque', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(home: ScanFrame(insets: EdgeInsets.all(24))),
-      );
-
-      expect(
-        find.descendant(
-          of: find.byType(ScanFrame),
-          matching: find.byType(IgnorePointer),
-        ),
-        findsWidgets,
-      );
-    });
+    // "Não intercepta toque" passou para o grupo de `ScanFrame.measured`,
+    // com a mesma asserção: o construtor de insets fixos saiu (tarefa 16).
   });
 
   group('coverToView e coverToFrame', () {

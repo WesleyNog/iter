@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iter/Utils/packageLabel.dart';
+import 'package:iter/Utils/packageSession.dart';
+import 'package:iter/widget/packageCounterBar.dart';
+import 'package:iter/widget/readerCard.dart';
 import 'package:iter/widget/readerLayout.dart';
 import 'package:iter/widget/scanFrame.dart';
 
@@ -377,6 +381,68 @@ void main() {
     }
 
     expect(life, ['init']);
+  });
+
+  testWidgets('com o cartão e o painel de verdade, a mira fica entre os dois '
+      'em 1, 2 e 3, e Finalizar responde por cima do fosco', (tester) async {
+    // Um envio inventado e um nome da lista: nenhum dado de etiqueta.
+    final session = PackageSession()
+      ..add(
+        const LabelRead(
+          shipmentId: '40000000001',
+          type: PackageType.residencial,
+          bairro: 'Papicu',
+          rawBairro: 'Papicu',
+        ),
+      );
+    final heights = <double, double>{};
+
+    for (final scale in const [1.0, 2.0, 3.0]) {
+      var finished = 0;
+      final geometry = _geometry();
+      await _pump(
+        tester,
+        geometry,
+        scale: scale,
+        top: ReaderCard(
+          data: ReaderCardData.read(session['40000000001']!),
+          onCountAgain: (_) {},
+        ),
+        bottom: PackageCounterBar(
+          session: session,
+          torchOn: false,
+          onTorch: () {},
+          onPickType: (_, _) {},
+          onOpenList: (_) {},
+          onFinish: () => finished++,
+        ),
+      );
+      final reason = 'textScaler $scale';
+
+      final card = _rect(tester, const ValueKey('cartao'));
+      final panel = _rect(tester, const ValueKey('painel'));
+      final mira = _rect(tester, _mira);
+
+      expect(card.top, _ceiling, reason: reason);
+      expect(panel.bottom, _floor, reason: reason);
+      expect(mira.top, greaterThanOrEqualTo(card.bottom), reason: reason);
+      expect(mira.bottom, lessThanOrEqualTo(panel.top), reason: reason);
+      expect(
+        mira.height,
+        greaterThanOrEqualTo(ReaderLayout.minWindow),
+        reason: reason,
+      );
+      expect(geometry.value.window, mira, reason: reason);
+      expect(find.byType(ScanFrame), findsOneWidget, reason: reason);
+      expect(tester.takeException(), isNull, reason: reason);
+      heights[scale] = mira.height;
+
+      await tester.tap(find.byKey(const ValueKey('finalizar')));
+      expect(finished, 1, reason: reason);
+    }
+
+    expect(heights[2.0], lessThan(heights[1.0]!));
+    expect(heights[3.0], lessThanOrEqualTo(heights[2.0]!));
   });
 
   testWidgets('o cartão que cresce sozinho move a mira no mesmo quadro, sem '

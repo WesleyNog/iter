@@ -7,11 +7,17 @@ import 'package:flutter/services.dart';
 import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/Utils/packageLabel.dart';
 import 'package:iter/Utils/packageSession.dart';
+import 'package:iter/Utils/packageStyle.dart';
 import 'package:iter/model/newRouteModal.dart';
+import 'package:iter/services/appSettings.dart';
 import 'package:iter/services/textReader.dart';
+import 'package:iter/widget/cameraError.dart';
+import 'package:iter/widget/glassNavBar.dart';
 import 'package:iter/widget/packageCounterBar.dart';
 import 'package:iter/widget/packageList.dart';
 import 'package:iter/widget/packageReview.dart';
+import 'package:iter/widget/readerCard.dart';
+import 'package:iter/widget/readerLayout.dart';
 import 'package:iter/widget/scanFrame.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -33,11 +39,15 @@ const _tempPrefix = 'iter_etiqueta_';
 /// do OCR e é apagado num `finally`; nenhum texto lido vai para log —
 /// `debugPrint` também imprime em release.
 class PackageReader extends StatefulWidget {
-  const PackageReader({super.key, required this.route});
+  const PackageReader({super.key, required this.route, this.onOpenSettings});
 
   /// A rota agendada que a leitura vai iniciar. Daqui só sai `adress`, para a
   /// revisão dizer o que a leitura substitui.
   final NewRouteModal route;
+
+  /// "Abrir ajustes", na câmera negada. `null` = [openAppSettings]; o teste
+  /// troca para não abrir os ajustes do aparelho.
+  final VoidCallback? onOpenSettings;
 
   @override
   State<PackageReader> createState() => _PackageReaderState();
@@ -46,6 +56,12 @@ class PackageReader extends StatefulWidget {
 class _PackageReaderState extends State<PackageReader>
     with WidgetsBindingObserver {
   final _controller = MobileScannerController(
+    // Quem liga a câmera é a tela ([_startCamera]), depois do primeiro
+    // quadro, e não o `initState` do `MobileScanner`: ligada ali, a primeira
+    // mudança de estado do controller sairia **durante** o build, e o
+    // `ValueListenableBuilder` que a ouve, acima da câmera, seria marcado
+    // sujo no meio dele — um erro do Flutter.
+    autoStart: false,
     // O QR e o código de barras de cima (Code 128), que carrega o mesmo
     // número do envio e conta o pacote quando o QR desbotou — e nada além:
     // Codabar, ITF e Code 39 não têm dígito verificador obrigatório. Ver
@@ -91,18 +107,42 @@ class _PackageReaderState extends State<PackageReader>
   /// O último pacote visto, para o cartão do topo.
   _Flash? _flash;
 
-  /// O último QR recusado, para a mensagem não piscar a cada quadro.
+  /// O último QR recusado, para a mensagem não piscar a cada quadro. Enquanto
+  /// existe, o cartão diz "Não é etiqueta do Mercado Livre".
   String? _rejected;
 
   /// O ✓ ou ✗ do meio da tela, e o número que o faz aparecer de novo.
   ScanMarkKind? _mark;
   int _markSerial = 0;
 
-  /// O tamanho do corpo da tela, onde a câmera e a mira são desenhadas.
-  /// Guardado pelo `LayoutBuilder` do corpo, **sem** `setState`: só
-  /// [_onDetect] o lê, para levar a mira ao quadro, e nada na tela depende
-  /// dele. `null` até o primeiro layout — e aí nenhum código de cima conta.
-  Size? _viewSize;
+  /// Onde a mira ficou, medida pelo [ReaderLayout] no espaço que o cartão e
+  /// o painel deixam. Quem escreve é o layout; aqui, só [_onDetect] a lê, na
+  /// hora da captura, para levar a mira ao quadro — a desenhada e a que
+  /// decide são a mesma conta. Vazia até o primeiro layout, e com a câmera
+  /// em erro: aí nenhum código de cima conta.
+  final _geometry = ValueNotifier<ScanGeometry>((
+    view: Size.zero,
+    window: Rect.zero,
+  ));
+
+  /// O toque em "Abrir ajustes", que a volta do app consome — ver
+  /// [didChangeAppLifecycleState].
+  bool _settingsOpened = false;
+
+  /// A câmera, montada **uma vez**: o `ValueListenableBuilder` do `build` a
+  /// recebe como `child`, e o [ReaderLayout] a põe sempre no mesmo lugar.
+  /// Remontá-la deixaria a câmera preta: em debug, o `initState` do
+  /// `MobileScanner` força a plataforma a parar, com o controller ainda
+  /// achando que ela roda.
+  late final Widget _camera = MobileScanner(
+    controller: _controller,
+    onDetect: _onDetect,
+    useAppLifecycleState: false,
+    // O que houve é dito em pt-BR pela [CameraErrorView], no espaço acima do
+    // painel; o plugin só desenha o fundo. O texto dele é inglês e técnico.
+    errorBuilder: (context, error) =>
+        const ColoredBox(color: ReaderTone.background),
+  );
 
   // Só em debug: o que o OCR e os códigos viram, desenhado sobre a câmera.
   bool _debug = false;
@@ -113,12 +153,18 @@ class _PackageReaderState extends State<PackageReader>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _purgeTempFiles();
+    // O `MobileScanner` já está montado e preso ao controller — ver
+    // `autoStart` em [_controller].
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_startCamera());
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_controller.dispose());
+    _geometry.dispose();
     _purgeTempFiles();
     super.dispose();
   }
@@ -129,13 +175,27 @@ class _PackageReaderState extends State<PackageReader>
   ///
   /// É o caso comum no CD: abrir o app do Mercado Livre para comparar a
   /// contagem e voltar.
+  ///
+  /// Com a câmera **negada**, só a volta depois do toque em "Abrir ajustes"
+  /// religa, e uma vez. Religar a cada `resumed` mostraria o diálogo de
+  /// permissão do Android em laço: o próprio diálogo causa `inactive` →
+  /// `resumed`. No iPhone, mudar a permissão nos Ajustes encerra o app, e o
+  /// leitor é aberto de novo.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_controller.value.hasCameraPermission) return;
+    final camera = _controller.value;
+    if (camera.error?.errorCode == MobileScannerErrorCode.permissionDenied) {
+      if (state == AppLifecycleState.resumed && _settingsOpened) {
+        _settingsOpened = false;
+        if (!_reviewing) unawaited(_startCamera());
+      }
+      return;
+    }
+    if (!camera.hasCameraPermission) return;
 
     switch (state) {
       case AppLifecycleState.resumed:
-        if (!_reviewing) unawaited(_controller.start());
+        if (!_reviewing) unawaited(_startCamera());
       case AppLifecycleState.inactive:
         unawaited(_controller.stop());
       case AppLifecycleState.detached:
@@ -143,6 +203,37 @@ class _PackageReaderState extends State<PackageReader>
       case AppLifecycleState.paused:
         return;
     }
+  }
+
+  /// Liga a câmera, se ela não está rodando nem ligando.
+  ///
+  /// Os erros da câmera — negada, sem suporte, falha — o controller guarda no
+  /// estado dele, e a tela os mostra. O que `start` **lança** é outra coisa:
+  /// `controllerInitializing` quando um `start` já está em curso (a volta do
+  /// app chegando durante o primeiro, por exemplo), ou o controller já
+  /// descartado com a tela saindo. Nenhum dos dois é erro para o
+  /// entregador, e sem este `catch` ninguém o pegaria.
+  Future<void> _startCamera() async {
+    final camera = _controller.value;
+    if (camera.isRunning || camera.isStarting) return;
+    // Voltando de um erro: o ✓ ou ✗ da última leitura saiu da tela com a
+    // câmera, e montado de novo tocaria outra vez — um "contou" sem pacote
+    // novo.
+    if (camera.error != null && _mark != null && mounted) {
+      setState(() => _mark = null);
+    }
+    try {
+      await _controller.start();
+    } on MobileScannerException {
+      return;
+    }
+  }
+
+  /// "Abrir ajustes": a volta do app religa a câmera uma vez — ver
+  /// [didChangeAppLifecycleState].
+  void _openSettings() {
+    _settingsOpened = true;
+    (widget.onOpenSettings ?? openAppSettings)();
   }
 
   // -------------------------------------------------------------------------
@@ -205,6 +296,19 @@ class _PackageReaderState extends State<PackageReader>
       return;
     }
 
+    // O código já diz qual pacote é: o cartão mostra o final dele, "lendo",
+    // enquanto o OCR trabalha — até ~2,5 s na primeira leitura, em que nada
+    // mudava na tela. Só para pacote novo: a olhada a mais num já lido não
+    // mexe no cartão antes de saber se é o pacote na mão ([_record]). E
+    // direto, sem [_show]: ele piscaria ✗ em todo pacote novo, logo antes do
+    // ✓. Contar, o ✓ e a vibração continuam em [_record].
+    if (_session[label.shipmentId] == null) {
+      setState(() {
+        _flash = _Flash(label.shipmentId, _FlashKind.reading);
+        _rejected = null;
+      });
+    }
+
     _inFlight = _read(
       label,
       presented: pick.presented,
@@ -216,20 +320,19 @@ class _PackageReaderState extends State<PackageReader>
     ).whenComplete(() => _inFlight = null);
   }
 
-  /// A mira desenhada ([ScanFrame.windowFor]), levada ao quadro da câmera —
-  /// o espaço dos cantos dos códigos e das linhas do OCR.
+  /// A mira que o [ReaderLayout] mediu e desenhou ([_geometry]), levada ao
+  /// quadro da câmera — o espaço dos cantos dos códigos e das linhas do OCR.
   ///
-  /// `null` enquanto a tela ou o quadro não têm tamanho: aí nenhum código de
-  /// cima conta e o CEP sem a âncora fica desligado, que é o lado que não
-  /// conta a etiqueta vizinha.
+  /// `null` enquanto a tela ou o quadro não têm tamanho, ou sem mira (a
+  /// câmera em erro, ou nenhum espaço entre o cartão e o painel): aí nenhum
+  /// código de cima conta e o CEP sem a âncora fica desligado, que é o lado
+  /// que não conta a etiqueta vizinha.
   Rect? _windowInFrame(Size frame) {
-    final view = _viewSize;
-    if (view == null || view.isEmpty || frame.isEmpty) return null;
-    return coverToFrame(
-      ScanFrame.windowFor(view, _frameInsets(context)),
-      frame: frame,
-      view: view,
-    );
+    final geometry = _geometry.value;
+    if (geometry.view.isEmpty || geometry.window.isEmpty || frame.isEmpty) {
+      return null;
+    }
+    return coverToFrame(geometry.window, frame: frame, view: geometry.view);
   }
 
   /// Em depuração, um código de cima que **não** contou ainda aparece: é o
@@ -470,6 +573,8 @@ class _PackageReaderState extends State<PackageReader>
   /// um palpite de letra por outra via.
   String? get _askLetterFor {
     final flash = _flash;
+    // O cartão dizendo "Não é etiqueta" não mostra pacote nenhum.
+    if (_rejected != null) return null;
     if (flash == null || flash.kind != _FlashKind.read) return null;
     final entry = _session[flash.shipmentId];
     if (entry == null || entry.type != null) return null;
@@ -582,7 +687,7 @@ class _PackageReaderState extends State<PackageReader>
     }
 
     _reviewing = false;
-    unawaited(_controller.start());
+    unawaited(_startCamera());
     setState(() => _sheetOpen = false);
   }
 
@@ -620,233 +725,150 @@ class _PackageReaderState extends State<PackageReader>
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      // `Navigator.pop` direto (salvar, descartar) não passa por aqui; só o
-      // gesto de voltar e a seta da AppBar.
-      canPop: _session.isEmpty,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _confirmDiscard();
-      },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          title: const Text('Ler pacotes'),
-          // A lanterna foi para o painel de baixo, ao lado do Finalizar: na
-          // zona do polegar, e não no canto oposto ao dele.
-          actions: [
-            if (kDebugMode)
-              IconButton(
-                tooltip: 'Depurar leitura',
-                onPressed: () => setState(() => _debug = !_debug),
-                icon: Icon(
-                  _debug ? Icons.bug_report : Icons.bug_report_outlined,
-                ),
-              ),
-          ],
-        ),
-        // O tamanho do corpo é o espaço da câmera e da mira; [_onDetect] o
-        // usa para levar a mira ao quadro. Guardado sem `setState`: nada
-        // desenhado depende dele.
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            _viewSize = constraints.biggest;
-            return Stack(
-              children: [
-                Positioned.fill(
-                  child: MobileScanner(
-                    controller: _controller,
-                    onDetect: _onDetect,
-                    useAppLifecycleState: false,
-                  ),
-                ),
-                if (_debug && _debugFrame != null)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: CustomPaint(painter: _DebugPainter(_debugFrame!)),
-                    ),
-                  ),
-                // A janela tem o formato da etiqueta e o maior tamanho que cabe
-                // entre o cartão de cima e a barra de baixo — ver [ScanFrame].
-                Positioned.fill(
-                  child: ScanFrame(insets: _frameInsets(context)),
-                ),
-                if (_mark != null)
-                  Positioned.fill(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => Stack(
-                        children: [
-                          Positioned.fromRect(
-                            rect: ScanFrame.windowFor(
-                              constraints.biggest,
-                              _frameInsets(context),
-                            ),
-                            child: Center(
-                              child: ScanMark(
-                                kind: _mark!,
-                                serial: _markSerial,
-                              ),
-                            ),
-                          ),
-                        ],
+    // Sem AppBar, a câmera vai até a borda de cima: a barra de status, clara,
+    // fica sobre a imagem dela.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: PopScope(
+        // `Navigator.pop` direto (salvar, descartar) não passa por aqui; só o
+        // gesto de voltar e os dois "Voltar" da tela, o de cima e o da
+        // câmera em erro, que chamam `Navigator.maybePop`.
+        canPop: _session.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _confirmDiscard();
+        },
+        child: Scaffold(
+          backgroundColor: ReaderTone.background,
+          // O estado da câmera chega pelo controller: é dele que a tela sabe
+          // se há imagem sobre a qual desenhar a mira, e que a lanterna sabe
+          // se está acesa. A câmera entra como `child`, montada uma vez.
+          body: ValueListenableBuilder<MobileScannerState>(
+            valueListenable: _controller,
+            child: _camera,
+            builder: (context, state, camera) {
+              final error = state.error;
+              final mark = _mark;
+              final debugFrame = _debugFrame;
+
+              return ReaderLayout(
+                camera: camera!,
+                geometry: _geometry,
+                overlay: error == null,
+                top: _top(context),
+                // Com pacotes lidos, o painel fica mesmo com a câmera morta:
+                // Finalizar não precisa dela — a revisão já a para. Um `start`
+                // que falha na volta do app do Mercado Livre não pode deixar
+                // 87 pacotes atrás de só "Tentar de novo" e "Voltar".
+                bottom: error == null || !_session.isEmpty
+                    ? PackageCounterBar(
+                        session: _session,
+                        torchOn: _torchOf(state),
+                        onTorch: () => unawaited(_controller.toggleTorch()),
+                        askLetterFor: _askLetterFor,
+                        onPickType: _setType,
+                        onOpenList: _openList,
+                        onFinish: _openReview,
+                      )
+                    : null,
+                mark: mark == null
+                    ? null
+                    : ScanMark(kind: mark, serial: _markSerial),
+                message: error == null
+                    ? null
+                    : CameraErrorView(
+                        problem: cameraProblemOf(error.errorCode),
+                        onOpenSettings: _openSettings,
+                        onRetry: () => unawaited(_startCamera()),
+                        onBack: () => Navigator.maybePop(context),
                       ),
-                    ),
-                  ),
-                Positioned(top: 12, left: 12, right: 12, child: _flashCard()),
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: 12 + MediaQuery.of(context).padding.bottom,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_rejected != null)
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            'Esse código não é uma etiqueta do Mercado Livre.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white,
-                              shadows: [Shadow(blurRadius: 6)],
-                            ),
-                          ),
-                        ),
-                      // O estado da câmera chega pelo controller: é dele que
-                      // a lanterna sabe se está acesa — e se já dá para
-                      // mexer nela.
-                      ValueListenableBuilder<MobileScannerState>(
-                        valueListenable: _controller,
-                        builder: (context, state, _) => PackageCounterBar(
-                          session: _session,
-                          torchOn: _torchOf(state),
-                          onTorch: () => unawaited(_controller.toggleTorch()),
-                          askLetterFor: _askLetterFor,
-                          onPickType: _setType,
-                          onOpenList: _openList,
-                          onFinish: _openReview,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
+                debug: _debug && debugFrame != null
+                    ? IgnorePointer(
+                        child: CustomPaint(painter: _DebugPainter(debugFrame)),
+                      )
+                    : null,
+              );
+            },
+          ),
         ),
       ),
     );
   }
 
-  /// O que o cartão de cima e o painel de baixo cobrem, para a mira desenhada
-  /// — e a que decide, levada ao quadro — não passar por trás deles.
-  ///
-  /// O cartão de uma linha tem ~76 pt, medido no iPhone. O painel de vidro
-  /// foi medido em teste, numa tela de 390: 221 com a fonte normal e 237 com
-  /// a do sistema em 1,5×. As linhas dele têm altura fixa, ou a do tema, e
-  /// não a da fonte: o aparelho deve dar o mesmo, mesmo com a fonte de teste
-  /// quadrada. Com os 12 que o separam da borda, 250 deixa
-  /// a mira acima dele até 1,5×; acima disso, a borda de baixo da mira entra
-  /// sob ele.
-  ///
-  /// Provisório: a tarefa 16 de `docs/specs/leitor-de-pacotes-2.md` troca
-  /// estes números pela mira medida no espaço que sobra.
-  EdgeInsets _frameInsets(BuildContext context) => EdgeInsets.fromLTRB(
-    24,
-    100,
-    24,
-    250 + MediaQuery.of(context).padding.bottom,
-  );
+  /// O que fica em cima da mira: o voltar, o cartão da leitura e, em debug,
+  /// o botão do desenho de depuração. Numa linha só: cada pedaço de altura
+  /// que o topo toma sai da mira.
+  Widget _top(BuildContext context) {
+    // Vidro sem desfoque, como o cartão: os botões ficam sobre o fosco da
+    // mira, e um segundo filtro reamostraria a câmera a cada quadro.
+    Widget button({
+      required Key key,
+      required IconData icon,
+      required String tooltip,
+      required VoidCallback onTap,
+    }) => GlassCircleButton(
+      key: key,
+      icon: icon,
+      iconColor: ReaderTone.ink,
+      size: _topButton,
+      iconSize: 24,
+      blur: 0,
+      tooltip: tooltip,
+      onTap: onTap,
+    );
 
-  Widget _flashCard() {
-    final flash = _flash;
-    if (flash == null) {
-      return _card(
-        color: Colors.black.withValues(alpha: 0.7),
-        child: const Text(
-          'Enquadre o endereço e o QR da etiqueta.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white, fontSize: 16),
+    return Row(
+      children: [
+        // `maybePop` passa pelo `PopScope`: com pacotes lidos, pergunta antes
+        // de descartar.
+        button(
+          key: const ValueKey('voltar'),
+          icon: Icons.arrow_back,
+          tooltip: 'Voltar',
+          onTap: () => Navigator.maybePop(context),
         ),
-      );
-    }
-
-    if (flash.kind == _FlashKind.removed) {
-      return _card(
-        color: Colors.blueGrey.shade700,
-        child: Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Este pacote foi tirado da carga.',
-                style: TextStyle(color: Colors.white, fontSize: 16),
-              ),
-            ),
-            TextButton(
-              onPressed: () => _countAgain(flash.shipmentId),
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
-              child: const Text('Contar de novo'),
-            ),
-          ],
+        const SizedBox(width: 8),
+        Expanded(
+          child: ReaderCard(data: _cardData, onCountAgain: _countAgain),
         ),
-      );
-    }
-
-    final entry = _session[flash.shipmentId];
-    if (entry == null) return const SizedBox.shrink();
-
-    final type = entry.type;
-    final bairro = entry.bairro ?? 'Sem bairro';
-    final repeated = flash.kind == _FlashKind.repeated;
-
-    final Color color;
-    final String title;
-    if (repeated) {
-      color = Colors.grey.shade800;
-      title = 'Já lido · $bairro';
-    } else if (type == PackageType.agencia) {
-      // Por extenso e em caixa alta: é a leitura que pede ação.
-      color = Colors.deepOrange.shade600;
-      title = 'AGÊNCIA · $bairro';
-    } else if (type == PackageType.comercial) {
-      color = Colors.amber.shade800;
-      title = 'Comercial · $bairro';
-    } else if (type == PackageType.residencial) {
-      color = Colors.green.shade700;
-      title = 'Residencial · $bairro';
-    } else {
-      color = Colors.grey.shade700;
-      title = 'Sem letra · $bairro';
-    }
-
-    // Sem letra, os botões R/C/A ficam no painel de baixo
-    // ([_askLetterFor]), na zona do polegar.
-    return _card(
-      color: color,
-      child: Row(
-        children: [
-          PackageTypeBadge(type: type),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+        if (kDebugMode) ...[
+          const SizedBox(width: 8),
+          button(
+            key: const ValueKey('depurar'),
+            icon: _debug ? Icons.bug_report : Icons.bug_report_outlined,
+            tooltip: 'Depurar leitura',
+            onTap: () => setState(() => _debug = !_debug),
           ),
         ],
-      ),
+      ],
     );
   }
 
-  Widget _card({required Color color, required Widget child}) => Material(
-    color: color,
-    borderRadius: BorderRadius.circular(16),
-    child: Padding(padding: const EdgeInsets.all(14), child: child),
-  );
+  /// O diâmetro dos botões do topo: o mínimo de um toque.
+  static const _topButton = 48.0;
+
+  /// O que o cartão do topo diz: o QR recusado, enquanto ele é a última
+  /// coisa vista, ou o último pacote — lendo, lido, já lido ou tirado.
+  ReaderCardData get _cardData {
+    if (_rejected != null) return const ReaderCardData.rejected();
+    final flash = _flash;
+    if (flash == null) return const ReaderCardData.idle();
+
+    final id = flash.shipmentId;
+    switch (flash.kind) {
+      case _FlashKind.reading:
+        return ReaderCardData.reading(id);
+      case _FlashKind.removed:
+        return ReaderCardData.removed(id);
+      case _FlashKind.read:
+      case _FlashKind.repeated:
+        // Tirado pela lista depois de mostrado: o cartão volta ao convite.
+        final entry = _session[id];
+        if (entry == null) return const ReaderCardData.idle();
+        return flash.kind == _FlashKind.read
+            ? ReaderCardData.read(entry)
+            : ReaderCardData.repeated(entry);
+    }
+  }
 }
 
 /// A lanterna como o painel a mostra: acesa, apagada, ou `null` enquanto não
@@ -936,7 +958,9 @@ void _purgeTempFiles() {
   } catch (_) {}
 }
 
-enum _FlashKind { read, repeated, removed }
+/// O que o cartão mostra do último pacote. [reading] é o código já lido com
+/// o OCR ainda trabalhando — o pacote ainda não conta.
+enum _FlashKind { reading, read, repeated, removed }
 
 class _Flash {
   const _Flash(this.shipmentId, this.kind);
@@ -983,7 +1007,7 @@ class _DebugPainter extends CustomPainter {
         coverToView(point, frame: frame.size, view: size);
 
     final ocr = Paint()
-      ..color = Colors.yellowAccent
+      ..color = ReaderTone.debugOcr
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
     for (final line in frame.lines) {
@@ -995,7 +1019,7 @@ class _DebugPainter extends CustomPainter {
 
     if (frame.corners.length >= 3) {
       final qr = Paint()
-        ..color = Colors.greenAccent
+        ..color = ReaderTone.debugQr
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3;
       canvas.drawPath(
@@ -1005,7 +1029,7 @@ class _DebugPainter extends CustomPainter {
     }
 
     final linear = Paint()
-      ..color = Colors.pinkAccent
+      ..color = ReaderTone.debugLinear
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3;
     for (final corners in frame.linearCorners) {
