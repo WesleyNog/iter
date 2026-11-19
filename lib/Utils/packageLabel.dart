@@ -239,6 +239,20 @@ class LabelIdentity {
 /// Venda e Pack ID têm 16, a chave da DANFE 44 — nenhum deles é um envio.
 final _linearShipmentId = RegExp(r'^\d{10,12}$');
 
+/// O número do envio que um código carrega, ou `null`: o QR pelo JSON
+/// ([shipmentIdFromQr]), o código de cima pelo formato do envio. A chave da
+/// DANFE, a Venda e o Pack ID dão `null`. É o que diz, a `pickLabel`, quais
+/// etiquetas encostam na mira.
+String? shipmentIdOfCode(ScannedCode code) => switch (code.kind) {
+  CodeKind.qr => shipmentIdFromQr(code.raw),
+  CodeKind.linear =>
+    _linearShipmentId.hasMatch(code.raw.trim()) ? code.raw.trim() : null,
+};
+
+/// Algum canto do código [code] dentro de [window] — encostar já basta.
+bool codeTouches(ScannedCode code, Rect? window) =>
+    window != null && code.corners.any(window.contains);
+
 /// Quais etiquetas uma captura da câmera mostra.
 ///
 /// - **O QR vence sempre.** Com algum QR do Mercado Livre na captura, nenhum

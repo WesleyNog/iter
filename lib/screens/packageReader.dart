@@ -181,6 +181,8 @@ class _PackageReaderState extends State<PackageReader>
       budget: _looks,
       window: window,
       now: DateTime.now(),
+      codes: codes,
+      cardId: _flash?.shipmentId,
     );
     final label = pick.read;
     if (label == null) {
@@ -386,7 +388,11 @@ class _PackageReaderState extends State<PackageReader>
     // tocada no pacote errado.
     final ownsCard =
         outcome == ReadOutcome.added || presented || _flash?.shipmentId == id;
-    if (!ownsCard) return;
+    if (!ownsCard) {
+      // O cartão fica, mas a barra ("?", "A conferir") lê a sessão no build.
+      if (outcome == ReadOutcome.completed) setState(() {});
+      return;
+    }
 
     // Uma olhada que não trouxe nada novo: do pacote que o cartão já mostra,
     // o cartão continua o mesmo — [_show] não troca o cartão do mesmo

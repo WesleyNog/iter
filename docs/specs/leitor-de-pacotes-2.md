@@ -1007,6 +1007,17 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Arquivos: `lib/Utils/packageSession.dart`, `lib/screens/packageReader.dart`, `test/unit/packageSession_test.dart`, esta spec
   - Fica para depois, já existia antes: na primeira leitura, com duas etiquetas no quadro, o endereço pode vir da vizinha, porque a âncora "Endereço:" é procurada no quadro inteiro. Ancorar o endereço na etiqueta lida (perto do QR, ou dentro da mira) é decisão própria.
 
+- [x] **8e. A rajada também é só do pacote na mão, e o cartão responde pela etiqueta da mira**
+  A revisão da 8d achou o que sobrou: a rajada ainda relia a vizinha recém-posta na pilha (agora em silêncio, com o endereço do pacote na mão), e um pacote tirado da carga, ainda à vista, tomava o cartão do pacote na mão com "Contar de novo".
+  - Aceite:
+    - **Apresentada** é a única etiqueta com o QR inteiro na mira **e nenhum outro código de envio encostando nela** (`shipmentIdOfCode`, `codeTouches` em `packageLabel.dart`): o QR da etiqueta na mão pode não decodificar num quadro, e o código de cima dela, encostado na mira, impede que a da pilha passe por ela. A chave da DANFE não conta.
+    - A rajada vale para o apresentado ou para o pacote do cartão quando nenhum outro está apresentado (`LookBudget.allows(…, cardPackage:)`); passada a rajada, só o apresentado.
+    - Entre pacotes novos, o apresentado é lido primeiro.
+    - O cartão responde pelo apresentado ("Já lido" ou "tirado da carga"); sem apresentado, pelo pacote do cartão; só então pelo primeiro tirado ou já lido.
+    - Uma olhada que completa um pacote sem tomar o cartão atualiza a barra.
+  - Verificar: `flutter test test/unit/packageSession_test.dart` (rajada com outra etiqueta na mira; tirado da carga ao lado do pacote na mão; código encostando; chave da DANFE; dois novos).
+  - Arquivos: `lib/Utils/packageSession.dart`, `lib/Utils/packageLabel.dart`, `lib/screens/packageReader.dart`, `test/unit/packageSession_test.dart`
+
   **Checkpoint B (aparelho, antes da tela nova):**
   - Preparar: `df -h` antes do build iOS. iPhone **por cabo** (Developer Mode, `flutter run -d <id>`) e S21.
   - Com uma das fotos na tela do computador:

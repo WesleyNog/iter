@@ -851,19 +851,28 @@ class LookBudget {
   final _looks = <String, _Looks>{};
 
   /// Se o pacote [entry], visto de novo em [now], ganha outra leitura.
-  /// [presented] diz se ele é a etiqueta apresentada — sozinha, com o QR
-  /// inteiro na mira.
   ///
-  /// Sem olhada registrada — o pacote que voltou pelo "Desfazer", depois de
-  /// [forget] — é olhado se for o apresentado e faltar algo, e a olhada abre
-  /// uma rajada nova.
-  bool allows(PackageEntry entry, DateTime now, {required bool presented}) {
+  /// [presented]: ele é a etiqueta apresentada — sozinha, com o QR inteiro
+  /// na mira, e nenhum outro código encostando nela. [cardPackage]: ele é o
+  /// pacote do cartão, e nenhuma **outra** etiqueta está apresentada.
+  ///
+  /// A rajada vale para os dois — ela existe porque o pacote acabou de ser
+  /// lido e ainda estaria na mão, e o do cartão é esse. Passada a rajada, só
+  /// o apresentado. Sem olhada registrada — o pacote que voltou pelo
+  /// "Desfazer", depois de [forget] — só o apresentado, e a olhada abre uma
+  /// rajada nova.
+  bool allows(
+    PackageEntry entry,
+    DateTime now, {
+    required bool presented,
+    bool cardPackage = false,
+  }) {
     if (!entry.wantsAnotherLook) return false;
 
     final looks = _looks[entry.shipmentId];
     if (looks == null) return presented;
     if (looks.count < burst && now.difference(looks.first) < burstWindow) {
-      return true;
+      return presented || cardPackage;
     }
     return presented && now.difference(looks.last) >= interval;
   }
@@ -890,16 +899,25 @@ class _Looks {
 /// Qual etiqueta da captura ler agora — no máximo uma, porque o OCR é um
 /// por vez —, ou o que o cartão diz quando nenhuma.
 ///
+/// **A etiqueta apresentada** é a que está na mão: a única da captura com o
+/// QR inteiro dentro da mira ([windowForRead]), e nenhum outro código de
+/// envio encostando nela ([codes], [codeTouches]). Duas na mira, ou o código
+/// de cima de outra encostando, e nenhuma é apresentada — o QR da etiqueta
+/// na mão pode não ter decodificado naquele quadro.
+///
 /// Nesta ordem:
-/// 1. **Pacote novo** primeiro. Uma releitura nunca ocupa o OCR enquanto há
-///    pacote por contar no quadro.
-/// 2. **Outra olhada** num já lido, pelo [LookBudget]: na rajada logo depois
-///    da leitura, como sempre; passada ela, só a etiqueta **apresentada** —
-///    a única da captura com o QR inteiro dentro da mira ([windowForRead]).
-///    Duas na mira e nenhuma é apresentada.
-/// 3. Um pacote **tirado da carga** — e só agora, para não esconder o novo
-///    ao lado dele.
-/// 4. **"Já lido"**, de preferência o da mira.
+/// 1. **Pacote novo**, o apresentado antes dos outros. Uma releitura nunca
+///    ocupa o OCR enquanto há pacote por contar no quadro.
+/// 2. **Outra olhada** num já lido, pelo [LookBudget]: o apresentado, ou,
+///    na rajada logo depois da leitura, o pacote do cartão ([cardId]) quando
+///    nenhum outro está apresentado. No CD os pacotes ficam empilhados, e o
+///    QR da vizinha decodifica no canto do quadro; relida, ela levaria o
+///    endereço da etiqueta que está na mão — o OCR acha o endereço no
+///    quadro, não ao lado do QR.
+/// 3. O que o cartão diz, **pelo apresentado** primeiro: "tirado da carga"
+///    ou "Já lido". Sem apresentado, o pacote do cartão, se está na captura;
+///    senão o primeiro tirado, ou o primeiro já lido. Um tirado da carga
+///    ainda à vista nunca toma o cartão do pacote na mão.
 ({LabelIdentity? read, bool presented, String? removed, String? repeated})
 pickLabel(
   List<LabelIdentity> labels, {
@@ -908,60 +926,69 @@ pickLabel(
   required LookBudget budget,
   required Rect? window,
   required DateTime now,
+  List<ScannedCode> codes = const [],
+  String? cardId,
 }) {
   final inWindow = [
     for (final label in labels)
       if (windowForRead(label, window) != null) label.shipmentId,
   ];
-  final presentedId = inWindow.length == 1 ? inWindow.single : null;
-  bool isPresented(LabelIdentity label) => label.shipmentId == presentedId;
+  final touching = {
+    for (final code in codes)
+      if (codeTouches(code, window)) ?shipmentIdOfCode(code),
+  };
+  final presentedId =
+      inWindow.length == 1 && touching.every((id) => id == inWindow.single)
+      ? inWindow.single
+      : null;
 
-  for (final label in labels) {
-    final id = label.shipmentId;
-    if (!removed.contains(id) && session[id] == null) {
-      return (
-        read: label,
-        presented: isPresented(label),
-        removed: null,
-        repeated: null,
-      );
-    }
-  }
-
-  for (final label in labels) {
-    final entry = session[label.shipmentId];
-    if (entry == null || removed.contains(label.shipmentId)) continue;
-    if (budget.allows(entry, now, presented: isPresented(label))) {
-      return (
-        read: label,
-        presented: isPresented(label),
-        removed: null,
-        repeated: null,
-      );
-    }
-  }
-
-  for (final label in labels) {
-    if (removed.contains(label.shipmentId)) {
-      return (
-        read: null,
-        presented: false,
-        removed: label.shipmentId,
-        repeated: null,
-      );
-    }
-  }
-
-  final known = [
-    for (final label in labels)
-      if (session[label.shipmentId] != null) label.shipmentId,
+  final ordered = [
+    ...labels.where((label) => label.shipmentId == presentedId),
+    ...labels.where((label) => label.shipmentId != presentedId),
   ];
-  return (
+
+  ({LabelIdentity? read, bool presented, String? removed, String? repeated})
+  read(LabelIdentity label) => (
+    read: label,
+    presented: label.shipmentId == presentedId,
+    removed: null,
+    repeated: null,
+  );
+
+  for (final label in ordered) {
+    final id = label.shipmentId;
+    if (!removed.contains(id) && session[id] == null) return read(label);
+  }
+
+  for (final label in ordered) {
+    final id = label.shipmentId;
+    final entry = session[id];
+    if (entry == null || removed.contains(id)) continue;
+    final allowed = budget.allows(
+      entry,
+      now,
+      presented: id == presentedId,
+      cardPackage: id == cardId && (presentedId == null || presentedId == id),
+    );
+    if (allowed) return read(label);
+  }
+
+  ({LabelIdentity? read, bool presented, String? removed, String? repeated})
+  card(String id) => (
     read: null,
     presented: false,
-    removed: null,
-    repeated: known.contains(presentedId)
-        ? presentedId
-        : (known.isEmpty ? null : known.first),
+    removed: removed.contains(id) ? id : null,
+    repeated: removed.contains(id) ? null : id,
   );
+
+  final ids = [for (final label in labels) label.shipmentId];
+  if (presentedId != null) return card(presentedId);
+  if (cardId != null && ids.contains(cardId)) return card(cardId);
+  for (final id in ids) {
+    if (removed.contains(id)) return card(id);
+  }
+  for (final id in ids) {
+    if (session[id] != null) return card(id);
+  }
+  return (read: null, presented: false, removed: null, repeated: null);
 }

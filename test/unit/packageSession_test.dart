@@ -299,19 +299,19 @@ void main() {
     });
 
     test(
-      'na rajada, logo depois da leitura, a mira não importa (como antes)',
+      'na rajada, o pacote do cartão é olhado mesmo fora da mira; outro não',
       () {
         final budget = LookBudget()..spend('1', t0);
         final entry = entryOf(_read('1', type: null));
+        final soon = t0.add(const Duration(milliseconds: 300));
 
         expect(
-          budget.allows(
-            entry,
-            t0.add(const Duration(milliseconds: 300)),
-            presented: false,
-          ),
+          budget.allows(entry, soon, presented: false, cardPackage: true),
           isTrue,
         );
+        // O pacote recém-posto na pilha, com outro já no cartão: a rajada
+        // existe porque ele ainda estaria na mão, e ele não está.
+        expect(budget.allows(entry, soon, presented: false), isFalse);
       },
     );
 
@@ -401,13 +401,15 @@ void main() {
     });
 
     test('a etiqueta apresentada, sozinha na mira, é relida', () {
+      // '2' também está incompleta, e vem antes na captura: só a da mira
+      // passa.
       final session = PackageSession()
         ..add(_read('1', bairro: null, raw: null));
       final budget = LookBudget()..spend('1', t0);
 
       final pick = pickLabel(
         [qr('2', outside), qr('1', inside)],
-        session: session..add(_read('2')),
+        session: session..add(_read('2', type: null)),
         removed: const {},
         budget: budget..spend('2', t0),
         window: window,
@@ -438,7 +440,7 @@ void main() {
       expect(pick.read, isNull);
     });
 
-    test('na rajada, a releitura fora da mira continua (como antes)', () {
+    test('na rajada, o pacote do cartão é relido mesmo fora da mira', () {
       final session = PackageSession()..add(_read('1', type: null));
       final budget = LookBudget()..spend('1', t0);
 
@@ -449,10 +451,160 @@ void main() {
         budget: budget,
         window: window,
         now: t0.add(const Duration(milliseconds: 300)),
+        cardId: '1',
       );
 
       expect(pick.read?.shipmentId, '1');
       expect(pick.presented, isFalse);
+    });
+
+    test('na rajada, com outra etiqueta na mira, a da pilha não é relida', () {
+      // A foi lida agora há pouco, sem letra, e foi para a pilha com o QR no
+      // canto. B está na mão, já lido. Relida, A levaria o endereço de B.
+      final session = PackageSession()
+        ..add(_read('A', type: null))
+        ..add(_read('B'));
+      final budget = LookBudget()
+        ..spend('A', t0)
+        ..spend('B', t0);
+
+      final pick = pickLabel(
+        [qr('A', outside), qr('B', inside)],
+        session: session,
+        removed: const {},
+        budget: budget,
+        window: window,
+        now: t0.add(const Duration(milliseconds: 700)),
+        cardId: 'A',
+      );
+
+      expect(pick.read, isNull);
+      expect(pick.repeated, 'B');
+    });
+
+    test('na rajada, pacote que não é o do cartão não é relido', () {
+      final session = PackageSession()
+        ..add(_read('A', type: null))
+        ..add(_read('B'));
+      final budget = LookBudget()..spend('A', t0);
+
+      final pick = pickLabel(
+        [qr('A', outside)],
+        session: session,
+        removed: const {},
+        budget: budget,
+        window: window,
+        now: t0.add(const Duration(milliseconds: 300)),
+        cardId: 'B',
+      );
+
+      expect(pick.read, isNull);
+    });
+
+    test(
+      'o tirado da carga, ainda à vista, não toma o cartão do pacote na mão',
+      () {
+        final session = PackageSession()..add(_read('N'));
+
+        final pick = pickLabel(
+          [qr('R', outside), qr('N', inside)],
+          session: session,
+          removed: const {'R'},
+          budget: LookBudget()..spend('N', t0),
+          window: window,
+          now: t0.add(const Duration(seconds: 1)),
+          cardId: 'N',
+        );
+
+        expect(pick.read, isNull);
+        expect(pick.removed, isNull);
+        expect(pick.repeated, 'N');
+      },
+    );
+
+    test('o tirado da carga apresentado diz que foi tirado', () {
+      final pick = pickLabel(
+        [qr('R', inside), qr('N', outside)],
+        session: PackageSession()..add(_read('N')),
+        removed: const {'R'},
+        budget: LookBudget(),
+        window: window,
+        now: t0,
+      );
+
+      expect(pick.removed, 'R');
+    });
+
+    test('entre dois novos, o da mira é lido primeiro', () {
+      final pick = pickLabel(
+        [qr('V', outside), qr('M', inside)],
+        session: PackageSession(),
+        removed: const {},
+        budget: LookBudget(),
+        window: window,
+        now: t0,
+      );
+
+      expect(pick.read?.shipmentId, 'M');
+      expect(pick.presented, isTrue);
+    });
+
+    test('outro código encostando na mira tira a etiqueta de apresentada', () {
+      // O QR da etiqueta na mão não decodificou neste quadro; o da pilha está
+      // inteiro na mira, mas o código de cima da da mão também está: nenhuma
+      // das duas é "a" etiqueta da mira.
+      final session = PackageSession()
+        ..add(_read('P', bairro: null, raw: null));
+      final budget = LookBudget()..spend('P', t0);
+      const otherTop = [
+        Offset(250, 900),
+        Offset(700, 900),
+        Offset(700, 950),
+        Offset(250, 950),
+      ];
+
+      final pick = pickLabel(
+        [qr('P', inside)],
+        codes: [
+          ScannedCode('{"id":"P","t":"lm"}', CodeKind.qr, corners: inside),
+          ScannedCode('48000000009', CodeKind.linear, corners: otherTop),
+        ],
+        session: session,
+        removed: const {},
+        budget: budget,
+        window: window,
+        now: t0.add(const Duration(seconds: 5)),
+      );
+
+      expect(pick.read, isNull);
+    });
+
+    test('a chave da DANFE na mira não tira ninguém de apresentado', () {
+      final session = PackageSession()
+        ..add(_read('1', bairro: null, raw: null));
+      final budget = LookBudget()..spend('1', t0);
+      const key = [
+        Offset(250, 1300),
+        Offset(750, 1300),
+        Offset(750, 1350),
+        Offset(250, 1350),
+      ];
+
+      final pick = pickLabel(
+        [qr('1', inside)],
+        codes: [
+          ScannedCode('{"id":"1","t":"lm"}', CodeKind.qr, corners: inside),
+          ScannedCode('1' * 44, CodeKind.linear, corners: key),
+        ],
+        session: session,
+        removed: const {},
+        budget: budget,
+        window: window,
+        now: t0.add(const Duration(seconds: 5)),
+      );
+
+      expect(pick.read?.shipmentId, '1');
+      expect(pick.presented, isTrue);
     });
 
     test('um pacote tirado da carga não impede o novo ao lado', () {
