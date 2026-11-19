@@ -1,6 +1,18 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/packageStyle.dart';
+
+/// Onde a mira está: o tamanho da tela em que ela foi medida e o retângulo
+/// dela nessa tela.
+///
+/// Quem mede é o layout (`ReaderLayout`), pelo que o cartão e o painel
+/// ocupam de fato; quem lê é o fosco, para desenhar o furo, e o leitor, para
+/// levar a mira ao quadro por [coverToFrame]. A tela vai junto porque a mira
+/// só tem sentido nela: levada ao quadro com outra tela, decidiria noutro
+/// lugar.
+typedef ScanGeometry = ({Size view, Rect window});
 
 /// A janela de leitura por cima da câmera: fora dela fosco e escuro, dentro
 /// nítido, com a borda.
@@ -19,11 +31,30 @@ import 'package:flutter/material.dart';
 /// letra da tarja com ~12. Uma janela alta faz a etiqueta preencher a tela, e
 /// tudo chega maior ao OCR.
 class ScanFrame extends StatelessWidget {
-  const ScanFrame({super.key, required this.insets, this.aspect = labelAspect});
+  const ScanFrame({
+    super.key,
+    required EdgeInsets this.insets,
+    this.aspect = labelAspect,
+  }) : geometry = null;
+
+  /// A mira que o layout mediu (`ReaderLayout`), desenhada onde [geometry]
+  /// diz.
+  ///
+  /// Nada aqui reconstrói quando ela muda: o recorte e a borda **ouvem** o
+  /// notifier e só se repintam. Quem o escreve é o layout, e um build
+  /// agendado durante o layout é um erro do Flutter.
+  const ScanFrame.measured({
+    super.key,
+    required ValueListenable<ScanGeometry> this.geometry,
+  }) : insets = null,
+       aspect = labelAspect;
 
   /// O que fica coberto em cima (o cartão da última leitura), embaixo (a barra
   /// de contagem) e dos lados: a janela vive no espaço que sobra.
-  final EdgeInsets insets;
+  final EdgeInsets? insets;
+
+  /// A mira medida — ver [ScanFrame.measured].
+  final ValueListenable<ScanGeometry>? geometry;
 
   /// Largura sobre altura.
   final double aspect;
@@ -35,12 +66,21 @@ class ScanFrame extends StatelessWidget {
 
   /// A maior janela de proporção [aspect] que cabe em [area] menos [insets],
   /// centrada nesse espaço — e não na tela, onde a barra a cobriria embaixo.
+  ///
+  /// Sem espaço livre — fonte enorme numa tela baixa —, a janela sai com
+  /// tamanho **zero** no meio do que seria o espaço, nunca negativa: um
+  /// retângulo invertido viraria um furo torto no fosco, e [coverToFrame],
+  /// que monta o retângulo do quadro com `Rect.fromPoints`, o desinverteria
+  /// — a mira que decide passaria a conter pontos onde nenhuma foi desenhada.
   static Rect windowFor(
     Size area,
     EdgeInsets insets, {
     double aspect = labelAspect,
   }) {
     final free = insets.deflateRect(Offset.zero & area);
+    if (free.width <= 0 || free.height <= 0) {
+      return Rect.fromCenter(center: free.center, width: 0, height: 0);
+    }
     var height = free.height;
     var width = height * aspect;
     if (width > free.width) {
@@ -50,36 +90,49 @@ class ScanFrame extends StatelessWidget {
     return Rect.fromCenter(center: free.center, width: width, height: height);
   }
 
+  /// O furo com os cantos da mira.
+  static RRect holeOf(Rect window) => RRect.fromRectAndRadius(window, radius);
+
   @override
   Widget build(BuildContext context) {
+    final geometry = this.geometry;
+    if (geometry != null) {
+      return IgnorePointer(
+        child: _frosted(
+          OutsideWindowClipper.measured(geometry),
+          _BorderPainter.measured(geometry),
+        ),
+      );
+    }
+
     return IgnorePointer(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final hole = RRect.fromRectAndRadius(
-            windowFor(constraints.biggest, insets, aspect: aspect),
-            radius,
+          final hole = holeOf(
+            windowFor(constraints.biggest, insets!, aspect: aspect),
           );
-
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              // O desfoque é recortado para **fora** da janela: o
-              // `BackdropFilter` respeita o `ClipPath` acima dele. Sigma baixo
-              // de propósito — ele repinta a cada quadro da câmera.
-              ClipPath(
-                clipper: OutsideWindowClipper(hole),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                  child: ColoredBox(
-                    color: Colors.black.withValues(alpha: 0.45),
-                  ),
-                ),
-              ),
-              CustomPaint(painter: _BorderPainter(hole)),
-            ],
-          );
+          return _frosted(OutsideWindowClipper(hole), _BorderPainter(hole));
         },
       ),
+    );
+  }
+
+  static Widget _frosted(CustomClipper<Path> clipper, CustomPainter border) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // O desfoque é recortado para **fora** da janela: o
+        // `BackdropFilter` respeita o `ClipPath` acima dele. Sigma baixo de
+        // propósito — ele repinta a cada quadro da câmera.
+        ClipPath(
+          clipper: clipper,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+            child: const ColoredBox(color: ReaderTone.frost),
+          ),
+        ),
+        CustomPaint(painter: border),
+      ],
     );
   }
 }
@@ -133,9 +186,20 @@ Rect coverToFrame(Rect r, {required Size frame, required Size view}) {
 /// A tela inteira menos a janela: `evenOdd` faz do retângulo de dentro um
 /// furo.
 class OutsideWindowClipper extends CustomClipper<Path> {
-  const OutsideWindowClipper(this.hole);
+  /// Um furo fixo.
+  const OutsideWindowClipper(RRect hole) : _hole = hole, _geometry = null;
 
-  final RRect hole;
+  /// O furo onde [geometry] diz, lido na hora de recortar. O `reclip` é o
+  /// que refaz o recorte quando o layout mede outra mira — sem build.
+  OutsideWindowClipper.measured(ValueListenable<ScanGeometry> geometry)
+    : _hole = null,
+      _geometry = geometry,
+      super(reclip: geometry);
+
+  final RRect? _hole;
+  final ValueListenable<ScanGeometry>? _geometry;
+
+  RRect get hole => _hole ?? ScanFrame.holeOf(_geometry!.value.window);
 
   @override
   Path getClip(Size size) => Path()
@@ -144,27 +208,43 @@ class OutsideWindowClipper extends CustomClipper<Path> {
     ..addRRect(hole);
 
   @override
-  bool shouldReclip(OutsideWindowClipper oldClipper) => oldClipper.hole != hole;
+  bool shouldReclip(OutsideWindowClipper oldClipper) =>
+      oldClipper._geometry != _geometry || oldClipper._hole != _hole;
 }
 
 class _BorderPainter extends CustomPainter {
-  const _BorderPainter(this.hole);
+  const _BorderPainter(RRect hole) : _hole = hole, _geometry = null;
 
-  final RRect hole;
+  /// Como [OutsideWindowClipper.measured]: o `repaint` redesenha a borda
+  /// quando o layout mede outra mira, sem build.
+  _BorderPainter.measured(ValueListenable<ScanGeometry> geometry)
+    : _hole = null,
+      _geometry = geometry,
+      super(repaint: geometry);
+
+  final RRect? _hole;
+  final ValueListenable<ScanGeometry>? _geometry;
+
+  RRect get _current => _hole ?? ScanFrame.holeOf(_geometry!.value.window);
 
   @override
   void paint(Canvas canvas, Size size) {
+    final hole = _current;
+    // Sem espaço para a mira, não há mira: uma borda em volta de nada seria
+    // um ponto branco no meio do fosco.
+    if (hole.outerRect.isEmpty) return;
     canvas.drawRRect(
       hole,
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.85)
+        ..color = ReaderTone.windowBorder
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3,
     );
   }
 
   @override
-  bool shouldRepaint(_BorderPainter oldDelegate) => oldDelegate.hole != hole;
+  bool shouldRepaint(_BorderPainter oldDelegate) =>
+      oldDelegate._geometry != _geometry || oldDelegate._hole != _hole;
 }
 
 /// O que o sinal no meio da tela diz.
