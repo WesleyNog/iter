@@ -937,6 +937,18 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     O CEP sem âncora segue desligado, porque a mira só chega na 8.
   - No aparelho, o leitor lê etiquetas de Fortaleza, e bairro, letra e paradas saem iguais aos do build de `d993051` nas mesmas etiquetas.
 
+- [ ] **7c. A cidade do pacote vale para o nome lido sem cidade, e o conflito diz de onde veio**
+  Decidido depois da revisão da 7b e da 9.
+  - Aceite:
+    - Um nome que casou **sem cidade** (a leitura não tinha CEP) é recasado com `matchBairro(textoLido, city: cityOfCep(entry.cep))` quando o pacote ganhou um CEP de outra leitura, nas duas ordens. O resultado segue a regra da 4: exato na cidade → esse nome; exato em outra cidade → "cidade não bate". Sem isso, um quadro só com o CEP de Caucaia e outro só com "Centro" davam o Centro de Fortaleza, sem marca.
+    - `PackageEntry.conflictKind`: `labels` (duas leituras da etiqueta), `labelAndCep` ou `ceps` (dois CEPs). Cada candidato do conflito sabe a sua origem.
+    - `bairroSourceLine` diz o tipo: "dois bairros lidos na etiqueta", "etiqueta e CEP discordam" ou "dois CEPs lidos". Até a 19, só o primeiro acontece no app.
+  - Verificar: `flutter test test/unit/packageSession_test.dart test/unit/packageStyle_test.dart`. Testes:
+    - só o CEP de Caucaia num quadro e só "Centro" no outro → "Centro - Caucaia", nas duas ordens;
+    - só um CEP de Caucaia e só "Cocó" → "cidade não bate";
+    - uma frase por tipo de conflito, e cada candidato com a sua origem.
+  - Arquivos: `lib/Utils/packageSession.dart`, `lib/Utils/packageStyle.dart`, `test/unit/packageSession_test.dart`, `test/unit/packageStyle_test.dart`
+
 - [ ] **8. A tela de hoje lê o código de cima, com a mira**
   O núcleo entra na tela atual, para o 1D ir ao aparelho antes da tela nova.
   - Aceite:
@@ -955,6 +967,15 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - `_summary` (L708) ganha CEP, cidade, origem do bairro e "1D=QR" (`sameIdOnBoth`), sempre como sim/não. Nunca texto, número de envio ou CEP: `debugPrint` imprime em release.
   - Verificar: `flutter test test/widget/scanFrame_test.dart`. Testes: ida e volta, e um quadro de 1080×1920 numa tela de 390×844 com o resultado conhecido.
   - Arquivos: `lib/screens/packageReader.dart`, `lib/widget/scanFrame.dart`, `test/widget/scanFrame_test.dart`
+
+- [ ] **8b. A mira só serve ao CEP da etiqueta que está nela, e o cartão aguenta fonte grande**
+  Decidido depois da revisão da 8 e da 11.
+  - Aceite:
+    - `_read` só passa `window` ao `readLabel` quando a etiqueta está na mira: um 1D (que só conta dentro dela) ou um QR com **todos** os cantos dentro. Um QR fora da mira lê como hoje, sem o CEP sem âncora. Sem isso, o QR legível de uma vizinha fora da mira pegava o CEP da etiqueta gasta que está na mira.
+    - No `ReaderCard`, o final do envio à direita tem largura máxima e `FittedBox(scaleDown)`, como o "Contar de novo". Com a fonte de teste em `textScaler` 3, numa largura de 336, nenhum estado estoura.
+    - O cartão usa `GlassSurface` com a opacidade que o próprio `GlassSurface` recomenda para superfície com texto (~0,75). A decisão final do vidro continua no checkpoint C.
+  - Verificar: `flutter test test/widget/readerCard_test.dart` e o teste da regra da mira (função pura `windowForRead(identity, window)` ou equivalente, com QR dentro, QR com um canto fora e 1D).
+  - Arquivos: `lib/screens/packageReader.dart`, `lib/widget/readerCard.dart`, `test/widget/readerCard_test.dart`, e o teste da regra da mira
 
   **Checkpoint B (aparelho, antes da tela nova):**
   - Preparar: `df -h` antes do build iOS. iPhone **por cabo** (Developer Mode, `flutter run -d <id>`) e S21.
@@ -1057,7 +1078,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
       - o vermelho do deslize vem do `ReaderTone`.
     - Tocar na linha a abre no lugar, e o `PopupMenuButton` (L155–172) sai. Na linha aberta:
       - a letra, por `SegmentedSelector<PackageType?>` no tom `light`, porque a folha é branca;
-      - num conflito, "X · na etiqueta" e "Y · pelo CEP", do mesmo tamanho e sem padrão, mais "Outro bairro…";
+      - num conflito, os dois candidatos com a origem de cada um (`conflictKind` da 7c: "X · na etiqueta", "Y · pelo CEP", ou "lido em outro quadro"), do mesmo tamanho e sem padrão, mais "Outro bairro…";
       - em `cepOnly`, "Confirmar Y";
       - sem bairro, ou com cidade que não bate, 'lido "X"' e "Escolher bairro…";
       - nos outros casos, "Trocar bairro…".
@@ -1163,7 +1184,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - `cameraProblemOf` sobre todos os códigos;
     - os botões certos para cada problema;
     - nenhum texto com "permission".
-  - Arquivos: `lib/widget/cameraError.dart`, `lib/services/appSettings.dart`, `test/widget/cameraError_test.dart`
+  - Arquivos: `lib/widget/cameraError.dart`, `lib/services/appSettings.dart`, `test/widget/cameraError_test.dart`, `lib/Utils/packageStyle.dart` (as frases e uma tinta clara para o fundo preto da câmera, que não pode ser a `darkInk` que sai na 13)
 
 - [ ] **16. A tela montada**
   A tela da câmera passa a ser o `ReaderLayout`, com cartão, painel e erro próprio.
