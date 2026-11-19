@@ -55,3 +55,9 @@ functions/node_modules/
 
 # Cache do deploy do Firebase Hosting.
 .firebase/
+
+# O download cru do CEP Aberto, de onde tool/cepTable.dart gera a tabela de
+# CEPs. Só a tabela derivada entra (assets/data/ceps_rmf.tsv); o download fica
+# fora do repositório (docs/specs/leitor-de-pacotes-2.md, tarefa 20).
+*.cepaberto_parte_*.csv
+cities.csv
