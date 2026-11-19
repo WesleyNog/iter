@@ -56,6 +56,7 @@ Future<List<String>> _pump(
   WidgetTester tester,
   ReaderCardData data, {
   double scale = 1,
+  double width = 366,
 }) async {
   final countedAgain = <String>[];
   await tester.pumpWidget(
@@ -67,9 +68,9 @@ Future<List<String>> _pump(
         ),
         child: Scaffold(
           body: Center(
-            // A largura da tela de 390 menos a margem do cartão.
+            // Por padrão, a largura da tela de 390 menos a margem do cartão.
             child: SizedBox(
-              width: 366,
+              width: width,
               child: ReaderCard(data: data, onCountAgain: countedAgain.add),
             ),
           ),
@@ -347,5 +348,64 @@ void main() {
         expect(heights.values.first, greaterThanOrEqualTo(48));
       });
     }
+  });
+
+  group('fonte grande numa tela estreita', () {
+    /// Uma tela de 360 de largura — a de um Android comum — menos a margem
+    /// do cartão.
+    const narrow = 336.0;
+
+    testWidgets('com a fonte 3×, numa largura de 336, nenhum estado estoura', (
+      tester,
+    ) async {
+      for (final MapEntry(key: name, value: build) in _states.entries) {
+        await _pump(tester, build(), scale: 3, width: narrow);
+
+        expect(tester.takeException(), isNull, reason: name);
+      }
+    });
+
+    testWidgets('o final do envio tem largura máxima e encolhe dentro dela, '
+        'como o "Contar de novo"', (tester) async {
+      // A causa, que vale com qualquer fonte: o item da direita nunca pede
+      // mais que a largura dele, e o texto encolhe em vez de empurrar o
+      // título para fora do cartão.
+      await _pump(
+        tester,
+        ReaderCardData.read(_entry(bairro: 'Papicu')),
+        scale: 3,
+        width: narrow,
+      );
+
+      final tail = find.byKey(const ValueKey('final-do-envio'));
+      final box = tester.widget<ConstrainedBox>(tail);
+      expect(box.constraints.maxWidth, lessThan(double.infinity));
+
+      final fitted = find.descendant(
+        of: tail,
+        matching: find.byType(FittedBox),
+      );
+      expect(tester.widget<FittedBox>(fitted).fit, BoxFit.scaleDown);
+      expect(
+        find.descendant(of: fitted, matching: find.text('…00001')),
+        findsOneWidget,
+      );
+    });
+  });
+
+  testWidgets('o vidro é o de superfície com texto', (tester) async {
+    // Mais branco que o de ícone, para a letra se ler sobre a câmera: o
+    // ~0,75 que o próprio GlassSurface recomenda. A decisão final do vidro é
+    // no aparelho (checkpoint C).
+    await _pump(tester, const ReaderCardData.idle());
+
+    final glass = tester.widget<GlassSurface>(
+      find.descendant(
+        of: find.byType(ReaderCard),
+        matching: find.byType(GlassSurface),
+      ),
+    );
+    expect(glass.opacity, 0.75);
+    expect(glass.opacity, greaterThan(GlassSurface.defaultOpacity));
   });
 }

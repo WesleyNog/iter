@@ -310,11 +310,30 @@ identityFrom(List<ScannedCode> codes, {Rect? window}) {
 bool _allInside(List<Offset> corners, Rect? window) =>
     window != null && corners.isNotEmpty && corners.every(window.contains);
 
+/// A mira que a leitura de [label] pode passar a [readLabel] — ou `null`, e
+/// então o CEP só sai com a âncora, como antes da mira.
+///
+/// **A mira só serve ao CEP da etiqueta que está nela.** É ela que liga o CEP
+/// sem a âncora, e o CEP que ela pega é o da etiqueta enquadrada. Se o pacote
+/// for o de um QR fora dela — a vizinha da pilha, com o QR legível —, esse CEP
+/// iria para o pacote errado: o QR vence em [identityFrom], e a etiqueta gasta
+/// que está na mira, sem QR, emprestaria o CEP dela à vizinha.
+///
+/// - Código de cima: a mira, porque [identityFrom] só o conta com os cantos
+///   dentro dela. Os cantos dele não ficam no [LabelIdentity].
+/// - QR: a mira só com **todos** os cantos dentro — a mesma régua do código
+///   de cima.
+Rect? windowForRead(LabelIdentity label, Rect? window) {
+  if (!label.fromQr) return window;
+  return _allInside(label.qrCorners, window) ? window : null;
+}
+
 /// O que a etiqueta diz, a partir das linhas do OCR.
 ///
 /// [window] é a mira, em coordenadas do quadro. Ela só decide o CEP quando a
 /// âncora "Endereço:" sumiu ([_recipientCep]); sem [window], esse caminho fica
-/// desligado e o CEP sem âncora é nenhum.
+/// desligado e o CEP sem âncora é nenhum. Quem lê passa a mira por
+/// [windowForRead]: ela só serve à etiqueta que está nela.
 ///
 /// A cidade sai da faixa do CEP ([cityOfCep]) e restringe o casamento do
 /// bairro à lista dela ([matchBairro]). Sem CEP, ou com um fora das três

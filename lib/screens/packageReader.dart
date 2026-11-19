@@ -261,8 +261,11 @@ class _PackageReaderState extends State<PackageReader>
   /// nenhum — logo abaixo do código de cima ficam as caixas pretas, e a
   /// janela leria letra onde não há. O pacote entra com "?".
   ///
-  /// A mira ([window]) vai para `readLabel`: é ela que liga o CEP sem a
-  /// âncora "Endereço:", só com o centro dentro dela.
+  /// A mira ([window]) liga o CEP sem a âncora "Endereço:", só com o centro
+  /// dentro dela — e só vai para `readLabel` quando a etiqueta está nela
+  /// ([windowForRead]): um código de cima, que só conta dentro dela, ou um QR
+  /// com os quatro cantos dentro. O QR legível da vizinha, fora da mira, lê
+  /// como antes dela; senão levaria o CEP da etiqueta gasta que está na mira.
   ///
   /// [linearCorners] e [sameIdOnBoth] só servem à depuração.
   Future<void> _read(
@@ -275,6 +278,7 @@ class _PackageReaderState extends State<PackageReader>
   }) async {
     final id = label.shipmentId;
     final corners = label.qrCorners;
+    final cepWindow = windowForRead(label, window);
     var read = LabelRead(shipmentId: id);
     final watch = Stopwatch()..start();
     final file = File(
@@ -289,7 +293,7 @@ class _PackageReaderState extends State<PackageReader>
         shipmentId: id,
         qrCorners: corners,
         lines: lines,
-        window: window,
+        window: cepWindow,
       );
       var fromStripe = false;
       if (read.type == null) {
@@ -312,10 +316,12 @@ class _PackageReaderState extends State<PackageReader>
           sameIdOnBoth: sameIdOnBoth,
         );
         debugPrint('Leitura: $summary${fromStripe ? ' (letra da tarja)' : ''}');
+        // A mira que o `readLabel` recebeu: "sem mira" com o QR fora dela
+        // diz por que o CEP sem a âncora ficou desligado.
         final diagnostics = labelDiagnostics(
           qrCorners: corners,
           lines: lines,
-          window: window,
+          window: cepWindow,
         );
         debugPrint(
           'Diagnóstico: quadro ${frameSize.width.round()}x'
@@ -830,7 +836,8 @@ List<List<Offset>> _linearCornersOf(List<ScannedCode> codes) => [
 ///
 /// - `pelo QR`/`pelo código de cima`: de onde veio o número do envio.
 /// - `CEP`: o CEP do destinatário foi lido — com a âncora, ou sem ela e
-///   dentro da mira. É o "CEP não" do teste com a etiqueta vizinha.
+///   dentro da mira, com a etiqueta na mira ([windowForRead]). É o "CEP não"
+///   do teste com a etiqueta vizinha.
 /// - `cidade`: o CEP cai numa das três faixas da região ([cityOfCep]).
 /// - `1D=QR`: o código de cima é o número de algum QR da mesma captura. `-`
 ///   quando os dois não vieram juntos — nunca "não", que diria que eles

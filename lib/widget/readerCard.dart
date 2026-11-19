@@ -104,6 +104,11 @@ class ReaderCard extends StatelessWidget {
 
   static const _badge = 36.0;
 
+  /// O teto do final do envio à direita. "…00001" mede ~60 no aparelho, com
+  /// a fonte normal: cabe inteiro até ~1,5×, e daí para cima encolhe — o
+  /// título fica com o resto da linha.
+  static const _tailMaxWidth = 96.0;
+
   @override
   Widget build(BuildContext context) {
     final emphasis = data.emphasis;
@@ -262,13 +267,24 @@ class ReaderCard extends StatelessWidget {
         // é como achar na mão o pacote que o cartão descreve.
         return Padding(
           padding: const EdgeInsets.only(left: 8),
-          child: _line(
-            shipmentTail(shipmentId),
-            TextStyle(
-              color: filled ? ReaderTone.onFilled : ReaderTone.inkSoft,
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          // Largura limitada e o número encolhendo dentro dela, como o
+          // "Contar de novo": sem isso, com a fonte do sistema no máximo numa
+          // tela de 360, o número sozinho passava da largura do cartão.
+          // Encolhe em vez de cortar, porque cortado ele não acha o pacote.
+          child: ConstrainedBox(
+            key: const ValueKey('final-do-envio'),
+            constraints: const BoxConstraints(maxWidth: _tailMaxWidth),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _line(
+                shipmentTail(shipmentId),
+                TextStyle(
+                  color: filled ? ReaderTone.onFilled : ReaderTone.inkSoft,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ),
           ),
         );

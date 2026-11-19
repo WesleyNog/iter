@@ -1132,6 +1132,82 @@ void main() {
     });
   });
 
+  group('windowForRead — a mira só serve à etiqueta que está nela', () {
+    test('QR com os quatro cantos dentro: a mira', () {
+      final label = identityFrom([_qr(_envio)], window: _mira).labels.single;
+
+      expect(windowForRead(label, _mira), _mira);
+    });
+
+    test('QR com um canto só fora: nenhuma mira', () {
+      // O QR visto um pouco de lado, como a câmera vê: três cantos dentro, e
+      // só o de baixo à direita passa da borda direita da mira (680).
+      const corners = [
+        Offset(465, 840),
+        Offset(670, 840),
+        Offset(690, 1060),
+        Offset(465, 1060),
+      ];
+      expect(corners.where(_mira.contains), hasLength(3));
+
+      final label = identityFrom([
+        const ScannedCode(
+          '{"id":"$_envio","t":"lm"}',
+          CodeKind.qr,
+          corners: corners,
+        ),
+      ], window: _mira).labels.single;
+
+      expect(windowForRead(label, _mira), isNull);
+    });
+
+    test('QR inteiro fora: nenhuma mira', () {
+      final label = identityFrom([
+        _qr(_envio, box: const Rect.fromLTRB(465, 10, 670, 220)),
+      ], window: _mira).labels.single;
+
+      expect(windowForRead(label, _mira), isNull);
+    });
+
+    test('código de cima: a mira, porque ele só conta dentro dela', () {
+      final label = identityFrom([
+        _linear(_envio),
+      ], window: _mira).labels.single;
+
+      expect(label.fromQr, isFalse);
+      expect(windowForRead(label, _mira), _mira);
+    });
+
+    test('sem mira, nenhuma — nem para o QR', () {
+      final label = identityFrom([_qr(_envio)]).labels.single;
+
+      expect(windowForRead(label, null), isNull);
+    });
+
+    test('o QR legível da vizinha, fora da mira, não leva o CEP da etiqueta '
+        'gasta que está nela', () {
+      // A etiqueta na mira perdeu o endereço e o QR; a de cima da pilha tem
+      // o QR inteiro, no alto do quadro, fora da mira.
+      const mira = Rect.fromLTRB(0, 300, 720, 1280);
+      final lines = _withoutAddress(_withCep(_foto1(), _cep));
+      final vizinha = identityFrom([
+        _qr(_outroEnvio, box: const Rect.fromLTRB(465, 20, 670, 240)),
+      ], window: mira).labels.single;
+
+      LabelRead read(Rect? window) => readLabel(
+        shipmentId: vizinha.shipmentId,
+        qrCorners: vizinha.qrCorners,
+        lines: lines,
+        window: window,
+      );
+
+      expect(read(windowForRead(vizinha, mira)).cep, isNull);
+      // Com a mira passada direto, o CEP da etiqueta gasta iria para o
+      // pacote da vizinha.
+      expect(read(mira).cep, _cep);
+    });
+  });
+
   group('endereço', () {
     List<OcrLine> withAddress(String first, String? second) {
       final l = _on(_foto1Size);
