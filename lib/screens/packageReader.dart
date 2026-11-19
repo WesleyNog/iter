@@ -10,6 +10,7 @@ import 'package:iter/Utils/packageSession.dart';
 import 'package:iter/Utils/packageStyle.dart';
 import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/services/appSettings.dart';
+import 'package:iter/services/cepTableAsset.dart';
 import 'package:iter/services/textReader.dart';
 import 'package:iter/widget/cameraError.dart';
 import 'package:iter/widget/glassNavBar.dart';
@@ -39,7 +40,12 @@ const _tempPrefix = 'iter_etiqueta_';
 /// do OCR e é apagado num `finally`; nenhum texto lido vai para log —
 /// `debugPrint` também imprime em release.
 class PackageReader extends StatefulWidget {
-  const PackageReader({super.key, required this.route, this.onOpenSettings});
+  const PackageReader({
+    super.key,
+    required this.route,
+    this.onOpenSettings,
+    this.cepTableLoader,
+  });
 
   /// A rota agendada que a leitura vai iniciar. Daqui só sai `adress`, para a
   /// revisão dizer o que a leitura substitui.
@@ -48,6 +54,12 @@ class PackageReader extends StatefulWidget {
   /// "Abrir ajustes", na câmera negada. `null` = [openAppSettings]; o teste
   /// troca para não abrir os ajustes do aparelho.
   final VoidCallback? onOpenSettings;
+
+  /// A tabela de CEPs. `null` = [loadCepTableAsset], o asset num isolate; o
+  /// teste dá a dele, porque o `Isolate.run` não termina no `FakeAsync`. Como
+  /// o carregador de verdade, nunca falha: `null` é "não deu para saber", e a
+  /// leitura segue sem a tabela.
+  final Future<CepTable?> Function()? cepTableLoader;
 
   @override
   State<PackageReader> createState() => _PackageReaderState();
@@ -144,6 +156,11 @@ class _PackageReaderState extends State<PackageReader>
         const ColoredBox(color: ReaderTone.background),
   );
 
+  /// A tabela de CEPs, pedida uma vez, no [initState]: o parse corre num
+  /// isolate enquanto a câmera liga e o OCR aquece, e [_read] só espera por
+  /// ela depois do OCR. Pedida no `build`, seria um parse por reconstrução.
+  late final Future<CepTable?> _cepTable;
+
   // Só em debug: o que o OCR e os códigos viram, desenhado sobre a câmera.
   bool _debug = false;
   _DebugFrame? _debugFrame;
@@ -153,6 +170,7 @@ class _PackageReaderState extends State<PackageReader>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _purgeTempFiles();
+    _cepTable = (widget.cepTableLoader ?? loadCepTableAsset)();
     // O `MobileScanner` já está montado e preso ao controller — ver
     // `autoStart` em [_controller].
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -385,11 +403,15 @@ class _PackageReaderState extends State<PackageReader>
     try {
       await file.writeAsBytes(jpeg, flush: true);
       final lines = await TextReader.read(file.path);
+      // Depois do OCR, e não antes: o parse da tabela corre junto com ele —
+      // na primeira leitura, atrás dos ~2,5 s de aquecimento. Sem o asset, a
+      // tabela é `null` e a leitura é a de antes dela.
       read = readLabel(
         shipmentId: id,
         qrCorners: corners,
         lines: lines,
         window: cepWindow,
+        ceps: await _cepTable,
       );
       var fromStripe = false;
       if (read.type == null) {

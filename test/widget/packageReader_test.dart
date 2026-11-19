@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/screens/packageReader.dart';
 import 'package:iter/services/textReader.dart';
@@ -140,6 +141,17 @@ List<Map<String, Object?>> _labelWithoutLetter(Offset qr, String bairro) => [
   ),
 ];
 
+/// Um CEP fictício de Fortaleza, e a tabela de uma linha que o põe em Papicu.
+const _cep = '60999001';
+const _tsv = '$_cep\tFortaleza\tPapicu\tRua Exemplo\n';
+
+/// A etiqueta de [_completeLabel] com a linha do CEP logo abaixo do endereço:
+/// com a tabela, o bairro lido e o do CEP se confirmam.
+List<Map<String, Object?>> _labelWithCep(Offset qr) => [
+  ..._completeLabel(qr),
+  _line('CEP: $_cep', Rect.fromLTWH(qr.dx - 300, qr.dy - 360, 300, 30)),
+];
+
 const _qrSide = 120.0;
 
 List<Offset> _square(Offset center) => [
@@ -181,11 +193,17 @@ Finder _inPanel(Finder finder) =>
 Finder _inReview(Finder finder) =>
     find.descendant(of: find.byType(PackageReview), matching: finder);
 
+/// Sem a tabela de CEPs, a não ser que o teste dê uma. Nunca o carregador de
+/// verdade: com o asset, ele faria `Isolate.run`, que não termina no
+/// `FakeAsync`.
+Future<CepTable?> _noTable() async => null;
+
 Future<_FakeScanner> _pump(
   WidgetTester tester, {
   MobileScannerException? failure,
   VoidCallback? onOpenSettings,
   _Ocr? ocr,
+  Future<CepTable?> Function() cepTableLoader = _noTable,
 }) async {
   tester.view.physicalSize = _view * 3;
   tester.view.devicePixelRatio = 3;
@@ -217,7 +235,11 @@ Future<_FakeScanner> _pump(
 
   await tester.pumpWidget(
     MaterialApp(
-      home: PackageReader(route: _route, onOpenSettings: onOpenSettings),
+      home: PackageReader(
+        route: _route,
+        onOpenSettings: onOpenSettings,
+        cepTableLoader: cepTableLoader,
+      ),
     ),
   );
   // O `start` que a tela pede depois do primeiro quadro (`autoStart: false`).
@@ -766,6 +788,76 @@ void main() {
       expect(_bairroChip('Papicu'), findsOneWidget);
       expect(_bairroChip('Meireles'), findsNothing);
       expect(scanner.starts, 1);
+    });
+  });
+
+  group('a tabela de CEPs', () {
+    testWidgets('é pedida uma vez por tela, ao abrir, e não a cada leitura', (
+      tester,
+    ) async {
+      var calls = 0;
+      final ocr = _Ocr();
+      final scanner = await _pump(
+        tester,
+        ocr: ocr,
+        cepTableLoader: () async {
+          calls++;
+          return null;
+        },
+      );
+      // Já ao abrir, antes de qualquer leitura: o parse corre enquanto o OCR
+      // aquece.
+      expect(calls, 1);
+
+      final inside = _inside(tester);
+      ocr.lines = _labelWithCep(inside);
+      await _show(tester, scanner, _capture([_qr(_a, inside)], image: true));
+      await _finishReading(tester);
+      // Sem a tabela, a leitura é a de antes dela, mesmo com o CEP lido.
+      expect(_inCard(find.text('lido na etiqueta')), findsOneWidget);
+
+      await _show(tester, scanner, _capture([_qr(_b, inside)], image: true));
+      await _finishReading(tester);
+      // A volta do app do Mercado Livre religa a câmera, não a tela.
+      await _lifecycle(tester, AppLifecycleState.inactive);
+      await _lifecycle(tester, AppLifecycleState.resumed);
+
+      expect(_inPanel(find.textContaining('2 pacotes')), findsOneWidget);
+      expect(calls, 1);
+    });
+
+    testWidgets('a leitura espera a tabela que ainda carrega, e a consulta', (
+      tester,
+    ) async {
+      final table = Completer<CepTable?>();
+      final ocr = _Ocr();
+      final scanner = await _pump(
+        tester,
+        ocr: ocr,
+        cepTableLoader: () => table.future,
+      );
+      final inside = _inside(tester);
+
+      ocr.lines = _labelWithCep(inside);
+      await _show(tester, scanner, _capture([_qr(_a, inside)], image: true));
+      // O OCR não espera a tabela: lê, e o pacote fica "lendo" até ela
+      // chegar.
+      for (var i = 0; i < 200 && ocr.reads == 0; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      await tester.pump();
+      expect(ocr.reads, 1);
+      expect(_inCard(find.text('lendo a etiqueta')), findsOneWidget);
+      expect(_inPanel(find.textContaining('0 pacotes')), findsOneWidget);
+
+      table.complete(CepTable.parse(_tsv));
+      await _finishReading(tester);
+
+      expect(_inCard(find.text('Papicu')), findsOneWidget);
+      expect(_inCard(find.text('etiqueta e CEP · confirmado')), findsOneWidget);
     });
   });
 }
