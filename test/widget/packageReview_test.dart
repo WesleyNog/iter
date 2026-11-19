@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/Utils/packageLabel.dart';
 import 'package:iter/Utils/packageSession.dart';
 import 'package:iter/Utils/packageStyle.dart';
@@ -461,6 +462,57 @@ void main() {
     await _pump(tester, previous: const ['Papicu']);
 
     expect(find.byKey(const ValueKey('substitui')), findsNothing);
+  });
+
+  testWidgets('com um pacote pelo CEP, a revisão dá o crédito do CEP Aberto, '
+      'visível', (tester) async {
+    // A ODbL pede o crédito onde o dado aparece, como o do OpenStreetMap no
+    // mapa: uma linha na própria revisão, nunca atrás de um botão.
+    final session = PackageSession()
+      ..add(_read('1'))
+      ..add(
+        const LabelRead(
+          shipmentId: '2',
+          type: PackageType.residencial,
+          cepBairro: 'Pici',
+          stopKey: 'p-2',
+        ),
+      );
+    expect(session['2']!.bairroSource, BairroSource.cepOnly);
+    expect(session.usedCepTable, isTrue);
+
+    await _pump(tester, session: session);
+
+    final credit = find.byKey(const ValueKey('atribuicao-cep'));
+    expect(credit, findsOneWidget);
+    final text = tester.widget<Text>(credit);
+    expect(
+      text.data,
+      'Bairros pelo CEP: contém informações do CEP Aberto (cepaberto.com), '
+      'sob a licença ODbL.',
+    );
+    // A mesma frase do cabeçalho do asset (cepAbertoNotice): os dois nunca
+    // dizem coisas diferentes.
+    expect(text.data!.toLowerCase(), endsWith(cepAbertoNotice.toLowerCase()));
+    final theme = Theme.of(tester.element(credit));
+    expect(text.style, theme.textTheme.bodySmall);
+    // Na própria folha, abaixo dos bairros e antes de salvar: o entregador
+    // passa por ela a caminho do botão.
+    final bairros = tester.getRect(find.text('Bairros'));
+    final salvar = tester.getRect(find.byKey(const ValueKey('salvar-carga')));
+    final line = tester.getRect(credit);
+    expect(line.top, greaterThan(bairros.bottom));
+    expect(line.bottom, lessThanOrEqualTo(salvar.top));
+  });
+
+  testWidgets('sem nenhum pacote pelo CEP, sem crédito', (tester) async {
+    final session = _carga();
+    expect(session.usedCepTable, isFalse);
+
+    await _pump(tester, session: session);
+
+    expect(find.byKey(const ValueKey('atribuicao-cep')), findsNothing);
+    expect(find.textContaining('CEP Aberto'), findsNothing);
   });
 
   testWidgets('voltar a ler não salva', (tester) async {

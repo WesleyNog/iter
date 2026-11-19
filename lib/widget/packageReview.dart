@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iter/Utils/bairros.dart';
+import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/Utils/packageLabel.dart';
 import 'package:iter/Utils/packageSession.dart';
 import 'package:iter/Utils/packageStyle.dart';
@@ -310,6 +311,23 @@ class _PackageReviewState extends State<PackageReview> {
                 'Substitui o que estava marcado no agendamento: '
                 '${replaced.join(', ')}.',
                 key: const ValueKey('substitui'),
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          // O crédito que a ODbL pede onde o dado aparece, como o do
+          // OpenStreetMap no mapa: uma linha à vista, nunca atrás de um botão
+          // nem numa página de licenças que o app não mostra. Só quando a
+          // tabela deu bairro a algum pacote desta carga. A frase é a do
+          // cabeçalho do asset ([cepAbertoNotice]), para os dois nunca
+          // dizerem coisas diferentes.
+          if (session.usedCepTable)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Bairros pelo CEP: '
+                '${cepAbertoNotice[0].toLowerCase()}'
+                '${cepAbertoNotice.substring(1)}',
+                key: const ValueKey('atribuicao-cep'),
                 style: theme.textTheme.bodySmall,
               ),
             ),
