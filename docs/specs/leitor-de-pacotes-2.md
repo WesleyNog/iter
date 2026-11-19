@@ -1062,7 +1062,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Daqui saiu a 8c: o pacote incompleto mostrado de novo não ganhava outra leitura.
   - Falta a confirmação visual de três passos (1D fora da mira não conta; só a chave da DANFE não faz nada; cantos do 1D no desenho de depuração) e o S21.
 
-- [ ] **10. A mira pelo espaço que sobra**
+- [x] **10. A mira pelo espaço que sobra**
   A mira passa a ser calculada pelo que o cartão e o painel ocupam de fato.
   - Aceite:
     - Em `scanFrame.dart`:
@@ -1245,7 +1245,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - nenhum texto com "permission".
   - Arquivos: `lib/widget/cameraError.dart`, `lib/services/appSettings.dart`, `test/widget/cameraError_test.dart`, `lib/Utils/packageStyle.dart` (as frases e uma tinta clara para o fundo preto da câmera, que não pode ser a `darkInk` que sai na 13)
 
-- [ ] **16. A tela montada**
+- [x] **16. A tela montada**
   A tela da câmera passa a ser o `ReaderLayout`, com cartão, painel e erro próprio.
   - Aceite:
     - O `build` (L473–577) fica sem AppBar e ganha `AnnotatedRegion(SystemUiOverlayStyle.light)`.
@@ -1289,7 +1289,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - `flutter test test/widget/` inteiro.
   - Arquivos: `lib/screens/packageReader.dart`, `lib/widget/scanFrame.dart`, `test/widget/packageReader_test.dart`, `test/widget/scanFrame_test.dart`, `test/widget/readerLayout_test.dart`
 
-- [ ] **17. Lista e revisão ligadas**
+- [x] **17. Lista e revisão ligadas**
   A revisão leva à lista filtrada e volta, sem folha dentro de folha e sem perder o que foi mudado.
   - Aceite:
     - `_openList` (L372) vira `_listSheet(filter)` mais o envelope do `_sheetOpen`.
