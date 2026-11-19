@@ -70,6 +70,15 @@ abstract final class ReaderTone {
   /// O que vai sobre uma cor cheia: o ✓, o ✗, o A, o Finalizar.
   static const Color onFilled = Colors.white;
 
+  /// O texto direto sobre o preto da câmera — o título e os botões da tela
+  /// de erro. Não é a [ink]: aquela é a do vidro claro, e preto sobre o
+  /// preto da câmera some.
+  static const Color cameraInk = Colors.white;
+
+  /// A dica e o ícone da tela de erro: o branco a 70%, um passo abaixo do
+  /// título e ainda texto sobre o preto.
+  static const Color cameraInkSoft = Colors.white70;
+
   // A depuração: só retângulos, nunca texto.
 
   /// As caixas do OCR.
@@ -276,3 +285,43 @@ String checkReasonLabel(CheckReason reason, int count) {
       return '$packages sem letra';
   }
 }
+
+// A tela de erro da câmera.
+
+/// O que a tela de erro da câmera diz: o que houve e, quando há, o que fazer.
+///
+/// Nunca a mensagem do plugin (`errorDetails.message`): ela é inglês e
+/// técnico, e "Camera permission denied." não diz ao entregador onde tocar.
+typedef CameraMessage = ({String title, String? hint});
+
+/// A câmera negada. A dica muda com o sistema, porque o caminho nos ajustes
+/// muda: no Android a câmera fica dentro de Permissões; no iPhone o
+/// interruptor está na própria página do iter — e mudar a permissão ali
+/// encerra o app, então o leitor é aberto de novo, e não religado.
+CameraMessage cameraDeniedMessage(TargetPlatform platform) => (
+  title: 'Sem acesso à câmera',
+  hint: switch (platform) {
+    TargetPlatform.iOS =>
+      'Nos ajustes do iter, ligue a Câmera e abra o leitor de novo.',
+    _ => 'Nos ajustes do iter, toque em Permissões e permita a Câmera.',
+  },
+);
+
+/// O aparelho sem câmera que o leitor consiga usar: nem os ajustes nem uma
+/// nova tentativa resolvem.
+const CameraMessage cameraUnsupportedMessage = (
+  title: 'Câmera indisponível',
+  hint: 'Este aparelho não tem uma câmera que o leitor consiga usar.',
+);
+
+/// Qualquer outro erro. Sem dica: a causa não se sabe, e o botão já diz o
+/// que fazer.
+const CameraMessage cameraFailedMessage = (
+  title: 'A câmera não abriu',
+  hint: null,
+);
+
+/// Os botões da tela de erro.
+const cameraOpenSettingsLabel = 'Abrir ajustes';
+const cameraRetryLabel = 'Tentar de novo';
+const cameraBackLabel = 'Voltar';
