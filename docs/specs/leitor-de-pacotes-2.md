@@ -1,6 +1,6 @@
 # Spec: Leitor de pacotes 2 — o CEP no lugar do endereço, o código de cima no lugar do QR, e a tela nova
 
-Status: **em implementação na branch `feat/leitor-2`** · tarefas sem aparelho feitas até a 15; próximo: checkpoints A e B no aparelho
+Status: **em implementação na branch `feat/leitor-2`** · feitas até a 23, menos a 21 (lista de bairros, esperando aprovação nome por nome) e a 17b; depois a 24 e o checkpoint C no aparelho
 · Escrita em 2026-11-18 · Continua `docs/specs/leitor-de-pacotes.md`, que segue
 valendo em tudo que esta não muda.
 
@@ -421,7 +421,7 @@ flutter test test/unit/packageLabel_test.dart
 flutter test test/unit/cepTable_test.dart
 flutter test test/unit/packageSession_test.dart
 flutter test test/widget/                    # cartão, painel, lista, revisão
-dart run tool/cepTable.dart <arquivo-da-fonte> > assets/data/ceps_rmf.tsv
+mkdir -p assets/data && dart run tool/cepTable.dart --cidades <cities.csv> --baixado-em AAAA-MM-DD -o assets/data/ceps_rmf.tsv <partes…>
 ```
 
 `test/widget_test.dart` continua falhando: é o modelo do contador, conhecido.
@@ -703,16 +703,11 @@ A tela continua a de hoje, mas a leitura já muda neste bloco (checkpoint A).
 - **Oferta da ODbL no Hosting** (`site/dados/ceps_rmf.tsv`). Assim a licença não depende de manter público um repositório que carrega a dívida dos fixtures antigos.
 - **Fonte.** A tabela vem do download do próprio Wesley. O espelho de 2023 no GitHub se diz MIT, o que é errado para dado ODbL: serve só de régua, nunca de fonte.
 
-### Pergunta em aberto
+### Pergunta que estava em aberto
 
-**Parque Santa Maria, em Fortaleza. Trava a 21.**
+**Parque Santa Maria, em Fortaleza. Respondida em 2026-11-19: apelido de Santa Maria (Fortaleza).**
 
-O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imprimem como Santa Maria. Na lista, "Parque Santa Maria" sem sufixo é o de Maracanaú. São três saídas:
-- **Apelido de Santa Maria (Fortaleza).** É a recomendação, se for o mesmo lugar para você: não renomeia nada.
-- **"Conhecido sem bairro".** A etiqueta cai em "A conferir", e o CEP não ajuda.
-- **Renomear o de Maracanaú** para "Parque Santa Maria - Maracanaú" e acrescentar o de Fortaleza. O D5 proíbe renomear, e as rotas já gravadas mudariam de barra nos gráficos.
-
-Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" como "cidade não bate", que é o lado seguro.
+O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imprimem como Santa Maria. Na lista, "Parque Santa Maria" sem sufixo é o de Maracanaú. O Wesley escolheu a recomendação: em Fortaleza, "Parque Santa Maria" é apelido de Santa Maria, e nada é renomeado. As outras saídas eram "conhecido sem bairro" (a etiqueta cairia em "A conferir" e o CEP não ajudaria) e renomear o de Maracanaú (o D5 proíbe, e as rotas gravadas mudariam de barra).
 
 ### Riscos que o plano carrega
 
@@ -1318,7 +1313,16 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
 
 **O download, antes da 18 (Wesley).** Cadastro e download em https://www.cepaberto.com/downloads/new: Ceará, partes 1–5, e cidades (`cities.csv`). Descompactar na pasta da régua, fora do repositório, e anotar a data. Ela vira o `--baixado-em` da 24 e o "baixado em" do cabeçalho do asset.
 
-- [ ] **18. A tabela de CEPs, com TSV escrito à mão**
+- [ ] **17b. A sessão esvaziada na lista da revisão volta para a câmera**
+  Decidido pelo Wesley em 2026-11-19, depois das revisões da 16 e da 17.
+  - Aceite:
+    - No `fix` do laço da revisão, se a sessão ficou vazia quando a lista fecha, o laço não abre uma revisão de 0 pacotes: sai como `back` ("Voltar a ler") e a câmera volta a ler.
+    - Com pelo menos um pacote, nada muda: a revisão nova abre com o rascunho.
+    - Ficam como estão, também por decisão dele: os botões R/C/A somem quando o cartão mostra um QR que não é do Mercado Livre, e o painel mantém "Letra de …" com a câmera em erro.
+  - Verificar: `flutter test test/widget/packageReader_test.dart`: Finalizar → revisão → "A conferir" → tirar o único pacote na lista → fechar → nenhuma revisão aberta, `start` da câmera chamado de novo uma vez, e o cartão de volta.
+  - Arquivos: `lib/screens/packageReader.dart`, `test/widget/packageReader_test.dart`
+
+- [x] **18. A tabela de CEPs, com TSV escrito à mão**
   O parse do asset e o nome dos Correios → lista, testados com linhas inventadas. É a primeira tarefa depois do download.
   - Aceite:
     - Em `cepTable.dart`:
@@ -1349,7 +1353,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - uma invariante nova: todo alvo de override está na lista da cidade.
   - Arquivos: `lib/Utils/cepTable.dart`, `lib/Utils/bairros.dart`, `test/unit/cepTable_test.dart`, `test/unit/bairros_test.dart`
 
-- [ ] **19. A evidência do CEP: a tabela e a rua**
+- [x] **19. A evidência do CEP: a tabela e a rua**
   `readLabel` passa a consultar a tabela e a conferir a rua, só no bloco do endereço do destinatário.
   - Aceite:
     - `streetSeen` confere a rua **só no bloco do endereço do destinatário**, por geometria:
@@ -1379,7 +1383,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - um CEP de logradouro vazio na tabela vira parada própria.
   - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
-- [ ] **20. A ferramenta que gera o asset**
+- [x] **20. A ferramenta que gera o asset**
   `tool/cepTable.dart`, escrita para o formato do download e testada com um CSV inventado.
   - Aceite:
     - É o primeiro `tool/` do repositório, onde a spec já o põe. Uso: `dart run tool/cepTable.dart --cidades <cities.csv> --baixado-em AAAA-MM-DD [--colunas cep=0,logradouro=1,bairro=3,cidade=4] [-o saída] <ce.cepaberto_parte_*.csv…>`.
@@ -1421,7 +1425,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
   - Arquivos: `tool/cepTable.dart`, `test/unit/cepTableTool_test.dart`, `.gitignore`
 
 - [ ] **21. A lista de bairros (D5)**
-  Os nomes que a tabela e a etiqueta usam e a lista não tem, um por um, com o diff aprovado. Espera a pergunta em aberto.
+  Os nomes que a tabela e a etiqueta usam e a lista não tem, um por um, com o diff aprovado. A pergunta do Parque Santa Maria foi respondida (apelido de Santa Maria). No download de 2026-11-19, o bloco do D5 trouxe 20 nomes de Fortaleza, 17 de Caucaia e 3 de Maracanaú.
   - Aceite:
     - Cada nome do bloco do stderr da 20 vira um destes:
       - uma linha nova na lista da cidade (L21, L147 ou L202);
@@ -1435,18 +1439,18 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
       - Boa Vista-Castelão vira apelido de Boa Vista;
       - Granja Lisboa (Caucaia), Área Rural de Caucaia e Área Rural de Maracanaú ficam como "conhecidos sem bairro";
       - os apelidos de grafia aparecem no diff para aprovação: Manuel Sátiro → Manoel Sátiro, Manoel Dias Branco → Manuel Dias Branco, Guajiru → Guajeru, Parque Genibaú → Genibaú e Parque São Gerardo → São Gerardo - Caucaia;
-      - o Parque Santa Maria de Fortaleza segue a resposta da pergunta em aberto.
+      - o Parque Santa Maria de Fortaleza vira apelido de Santa Maria (resposta de 2026-11-19).
     - Nada é renomeado nem removido. "Jereissati" sem I/II não entra, e "Jurema" fica. Nome que colide com o de outra cidade nunca entra sem sufixo (o invariante da 3 acusa).
     - O Wesley aprova o diff de `bairros.dart` nome por nome antes do commit.
   - Verificar:
     - `dart run tool/cepTable.dart …` sem bloco do D5 no stderr;
     - `flutter test test/unit/cepTable_test.dart test/unit/bairros_test.dart test/unit/packageLabel_test.dart`, com:
       - `bairroFromCorreios` em cada apelido novo;
-      - "Parque Santa Maria" lido com CEP de Fortaleza → o que a resposta decidir;
+      - "Parque Santa Maria" lido com CEP de Fortaleza → Santa Maria, e com CEP de Maracanaú → o Parque Santa Maria de lá;
       - os fixtures das fotos verdes **sem edição**. Nome novo alarga a vizinhança do aproximado, e a regra do único pode transformar um acerto de hoje em `null`.
   - Arquivos: `lib/Utils/bairros.dart`, `test/unit/cepTable_test.dart`, `test/unit/packageLabel_test.dart`
 
-- [ ] **22. O carregador**
+- [x] **22. O carregador**
   O leitor carrega a tabela num isolate quando a tela abre. Sem o asset, recebe `null` e segue como hoje.
   - Aceite:
     - `lib/services/cepTableAsset.dart` é novo, com `const cepTableAsset = 'assets/data/ceps_rmf.tsv'` e `Future<CepTable?> loadCepTableAsset({AssetBundle? bundle})` de nível superior:
@@ -1464,7 +1468,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - `flutter test test/widget/packageReader_test.dart`: o carregador injetado é chamado uma vez por tela. O `_pump` desse teste passa `cepTableLoader: () async => null`, ou uma tabela inline, em todos os casos. Nenhum teste de widget usa o carregador real: depois da 24 ele faria `Isolate.run` sobre o asset, e isso não termina no `FakeAsync`.
   - Arquivos: `lib/services/cepTableAsset.dart`, `lib/screens/packageReader.dart`, `test/unit/cepTableAsset_test.dart`, `test/widget/packageReader_test.dart`
 
-- [ ] **23. O crédito da ODbL**
+- [x] **23. O crédito da ODbL**
   Uma linha de crédito visível, antes de o asset existir.
   - Aceite:
     - Na revisão, perto de "Substitui…" (L162–171), entra uma linha `bodySmall` (chave `atribuicao-cep`): "Bairros pelo CEP: contém informações do CEP Aberto (cepaberto.com), sob a licença ODbL."
@@ -1477,7 +1481,7 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
 - [ ] **24. O asset**
   O commit de dados: tabela, cópia no Hosting, `pubspec` e teste do asset, juntos.
   - Aceite, em ordem:
-    1. **Gerar.** `dart run tool/cepTable.dart … > assets/data/ceps_rmf.tsv` sai com 0. Esperado: ~20 mil linhas e ~1 MB; o espelho de 2023-09 deu 20.193 linhas e 1.013.326 bytes.
+    1. **Gerar.** `mkdir -p assets/data`, depois `dart run tool/cepTable.dart … -o assets/data/ceps_rmf.tsv` sai com 0. Nunca com `>`: o `dart run` do Dart 3.11 escreve "Running build hooks..." no stdout antes do `main`, e isso iria parar na frente do cabeçalho. Esperado: ~20 mil linhas e ~1 MB; o espelho de 2023-09 deu 20.193 linhas e 1.013.326 bytes.
     2. **Cobertura.** Medir contra a amostra ViaCEP, com o script fora do repositório.
        - A régua: presente **e** com o mesmo bairro ≥ 80% na região. No espelho, foram 89,4% presentes e 83,4% concordando.
        - Abaixo da régua, parar e voltar com os números, pela regra do D2.
