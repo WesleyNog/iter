@@ -1512,4 +1512,236 @@ void main() {
       expect(read.houseNumber, isNotNull);
     });
   });
+
+  // A tabela da seção 1 de docs/specs/leitor-de-pacotes-2.md, linha por
+  // linha. Só nomes da lista: nenhum CEP, rua ou envio de etiqueta.
+  group('decideBairro — a tabela da seção 1', () {
+    test('X lido e X pelo CEP: confirmado pelos dois lados', () {
+      final decision = decideBairro(
+        labelBairro: 'Henrique Jorge',
+        rawLabel: 'Henrique Jorge',
+        cepBairro: 'Henrique Jorge',
+      );
+
+      expect(decision.bairro, 'Henrique Jorge');
+      expect(decision.source, BairroSource.both);
+      expect(decision.candidates, isEmpty);
+    });
+
+    test('X lido e nenhum pelo CEP: como hoje, lido na etiqueta', () {
+      final decision = decideBairro(
+        labelBairro: 'Henrique Jorge',
+        rawLabel: 'Henrique Jorge',
+      );
+
+      expect(decision.bairro, 'Henrique Jorge');
+      expect(decision.source, BairroSource.label);
+      expect(decision.candidates, isEmpty);
+    });
+
+    test(
+      'nenhum lido e Y pelo CEP, com a rua no texto: confirmado pela rua',
+      () {
+        final decision = decideBairro(
+          cepBairro: 'Rodolfo Teófilo',
+          streetConfirmed: true,
+        );
+
+        expect(decision.bairro, 'Rodolfo Teófilo');
+        expect(decision.source, BairroSource.cepStreet);
+        expect(decision.candidates, isEmpty);
+      },
+    );
+
+    test(
+      'nenhum lido e Y pelo CEP, sem a rua para conferir: entra marcado',
+      () {
+        final decision = decideBairro(cepBairro: 'Rodolfo Teófilo');
+
+        expect(decision.bairro, 'Rodolfo Teófilo');
+        expect(decision.source, BairroSource.cepOnly);
+        expect(decision.candidates, isEmpty);
+      },
+    );
+
+    test('X lido e Y ≠ X pelo CEP: nenhum automático, nem com a rua', () {
+      // O CEP de Henrique Jorge com um dígito trocado é um CEP de Pici: o
+      // CEP falha para o lado que engana, e nunca vence o nome lido.
+      for (final street in [false, true]) {
+        final decision = decideBairro(
+          labelBairro: 'Henrique Jorge',
+          rawLabel: 'Hentque Jorge',
+          cepBairro: 'Pici',
+          streetConfirmed: street,
+        );
+
+        expect(decision.bairro, isNull);
+        expect(decision.source, BairroSource.conflict);
+        expect(decision.candidates, ['Henrique Jorge', 'Pici']);
+      }
+    });
+
+    test('nada lido e nada pelo CEP: nenhum, sem origem', () {
+      final decision = decideBairro(rawLabel: 'Bairro Inventado');
+
+      expect(decision.bairro, isNull);
+      expect(decision.source, isNull);
+      expect(decision.candidates, isEmpty);
+    });
+
+    test('o nome antigo: lido sem casar e diferente do CEP, no máximo '
+        'sem confirmação — mesmo com a rua', () {
+      // A tabela parou antes da redivisão de Maracanaú: a etiqueta diz um
+      // nome que a lista ainda não tem, e o CEP diz o antigo. A rua protege
+      // de dígito errado, não de tabela velha.
+      for (final street in [false, true]) {
+        final decision = decideBairro(
+          rawLabel: 'Santo Sátiro',
+          cepBairro: 'Acaracuzinho',
+          streetConfirmed: street,
+        );
+
+        expect(decision.bairro, 'Acaracuzinho');
+        expect(decision.source, BairroSource.cepOnly);
+        expect(decision.candidates, isEmpty);
+      }
+    });
+
+    test('o nome antigo não vale para o mesmo nome escrito de outro jeito', () {
+      // "Ellery" sem cidade não casa (apelido só com o CEP), e "Centro" pode
+      // ter vindo sem o sufixo da cidade: os dois são o nome do CEP.
+      expect(
+        decideBairro(
+          rawLabel: 'Ellery',
+          cepBairro: 'Vila Ellery',
+          streetConfirmed: true,
+        ).source,
+        BairroSource.cepStreet,
+      );
+      expect(
+        decideBairro(
+          rawLabel: 'CENTRO',
+          cepBairro: 'Centro - Caucaia',
+          streetConfirmed: true,
+        ).source,
+        BairroSource.cepStreet,
+      );
+    });
+
+    test('nome de outra cidade com CEP: conflito entre os dois', () {
+      for (final street in [false, true]) {
+        final decision = decideBairro(
+          rawLabel: 'Cocó',
+          otherCityBairro: 'Cocó',
+          cepBairro: 'Toco',
+          streetConfirmed: street,
+        );
+
+        expect(decision.bairro, isNull);
+        expect(decision.source, BairroSource.conflict);
+        expect(decision.candidates, ['Cocó', 'Toco']);
+      }
+    });
+
+    test('nome de outra cidade sem CEP: nenhum — "cidade não bate" é da '
+        'sessão', () {
+      final decision = decideBairro(rawLabel: 'Cocó', otherCityBairro: 'Cocó');
+
+      expect(decision.bairro, isNull);
+      expect(decision.source, isNull);
+      expect(decision.candidates, isEmpty);
+    });
+
+    test('nome de outra cidade igual ao do CEP: nenhum, nunca um conflito '
+        '"X ou X?"', () {
+      // Só a sessão junta os dois: um quadro leu "Cocó" com um CEP de
+      // Caucaia fora da tabela, outro leu o CEP de Fortaleza que a tabela dá
+      // como Cocó. O CEP não discorda do nome, então não há conflito com
+      // ele; a cidade que não bate continua, e nada se grava sozinho.
+      for (final street in [false, true]) {
+        final decision = decideBairro(
+          labelBairro: 'Cocó',
+          rawLabel: 'Cocó',
+          otherCityBairro: 'Cocó',
+          cepBairro: 'Cocó',
+          streetConfirmed: street,
+        );
+
+        expect(decision.bairro, isNull);
+        expect(decision.source, isNull);
+        expect(decision.candidates, isEmpty);
+      }
+    });
+
+    test('nome de outra cidade vence o mesmo nome lido sem cidade', () {
+      final decision = decideBairro(
+        labelBairro: 'Cocó',
+        rawLabel: 'Cocó',
+        otherCityBairro: 'Cocó',
+      );
+
+      expect(decision.bairro, isNull);
+      expect(decision.source, isNull);
+    });
+  });
+
+  group('LabelRead — a origem e o lado do CEP', () {
+    test('com bairro e sem origem, conta como lida na etiqueta', () {
+      expect(
+        const LabelRead(shipmentId: _envio, bairro: 'Papicu').bairroSource,
+        BairroSource.label,
+      );
+      expect(_read(_foto1()).bairroSource, BairroSource.label);
+    });
+
+    test('sem bairro e sem origem, nenhuma origem — e o lado do CEP vazio', () {
+      const read = LabelRead(shipmentId: _envio, rawBairro: 'Fora da Lista');
+
+      expect(read.bairroSource, isNull);
+      expect(read.cepBairro, isNull);
+      expect(read.street, isNull);
+      expect(read.streetConfirmed, isFalse);
+    });
+
+    test('a origem dada vence a derivada', () {
+      const read = LabelRead(
+        shipmentId: _envio,
+        bairro: 'Papicu',
+        cepBairro: 'Papicu',
+        bairroSource: BairroSource.both,
+      );
+
+      expect(read.bairroSource, BairroSource.both);
+    });
+
+    test('withType não apaga nenhum campo novo', () {
+      const read = LabelRead(
+        shipmentId: _envio,
+        rawBairro: 'Cocó',
+        otherCityBairro: 'Cocó',
+        cep: _cepCaucaia,
+        houseNumber: '575',
+        stopKey: '$_cepCaucaia 575',
+        cepBairro: 'Toco',
+        street: 'Rua Inventada Qualquer',
+        streetConfirmed: true,
+        bairroSource: BairroSource.conflict,
+      );
+
+      final typed = read.withType(PackageType.agencia);
+
+      expect(typed.type, PackageType.agencia);
+      expect(typed.shipmentId, _envio);
+      expect(typed.bairro, isNull);
+      expect(typed.rawBairro, 'Cocó');
+      expect(typed.otherCityBairro, 'Cocó');
+      expect(typed.cep, _cepCaucaia);
+      expect(typed.houseNumber, '575');
+      expect(typed.stopKey, '$_cepCaucaia 575');
+      expect(typed.cepBairro, 'Toco');
+      expect(typed.street, 'Rua Inventada Qualquer');
+      expect(typed.streetConfirmed, isTrue);
+      expect(typed.bairroSource, BairroSource.conflict);
+    });
+  });
 }

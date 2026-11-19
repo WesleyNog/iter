@@ -13,9 +13,9 @@
 /// cima, que carrega o mesmo número, conta o pacote — ver [identityFrom].
 ///
 /// A etiqueta carrega dados de **terceiros**: nome, rua, CEP e complemento de
-/// quem vai receber. Daqui só sai o bairro e a letra; o CEP, o número da casa
-/// e a chave de parada vivem na memória da sessão — nada disso vai para log
-/// nem para o banco.
+/// quem vai receber. Daqui só sai o bairro e a letra; o CEP, a rua, o número
+/// da casa e a chave de parada vivem na memória da sessão — nada disso vai
+/// para log nem para o banco.
 library;
 
 import 'dart:convert';
@@ -78,7 +78,12 @@ class LabelRead {
     this.cep,
     this.houseNumber,
     this.stopKey,
-  });
+    this.cepBairro,
+    this.street,
+    this.streetConfirmed = false,
+    BairroSource? bairroSource,
+  }) : bairroSource =
+           bairroSource ?? (bairro == null ? null : BairroSource.label);
 
   final String shipmentId;
 
@@ -120,8 +125,35 @@ class LabelRead {
   /// e [houseNumber]: o pacote vira parada própria.
   final String? stopKey;
 
+  /// O lado do CEP: o bairro que a tabela de CEPs dá para [cep] — sempre um
+  /// nome de `bairrosDaRegiao`, ou `null`. Nasce vazio, porque só a consulta
+  /// à tabela o preenche; até lá, [decideBairro] decide com o lado da
+  /// etiqueta sozinho, como antes.
+  final String? cepBairro;
+
+  /// O logradouro que a tabela dá para [cep]. Só na memória da sessão, como
+  /// [cep]: é a entrada que a roteirização vai pedir, nunca vai para o banco.
+  final String? street;
+
+  /// O logradouro de [street] aparece no texto lido. É o que tira o bairro
+  /// do CEP da marca: um CEP lido errado aponta para outra rua, e a palavra
+  /// não bate.
+  final bool streetConfirmed;
+
+  /// De onde veio o bairro **desta leitura**.
+  ///
+  /// Sem origem e com [bairro], é [BairroSource.label]: quem monta a leitura
+  /// sem a tabela de CEPs não precisa dizer a origem, e o bairro dela é o
+  /// lido na etiqueta. [bairro] continua sendo o que o **texto** diz; a
+  /// decisão sobre os dois lados é de [decideBairro], e quem a guarda é a
+  /// sessão.
+  final BairroSource? bairroSource;
+
   /// A mesma leitura com a letra que a segunda olhada achou — a da tarja
   /// recortada e ampliada ([letterIn]). `null` mantém a que já havia.
+  ///
+  /// Carrega **todos** os outros campos: um que ficasse para trás sumiria em
+  /// silêncio na segunda olhada, que só deveria acrescentar a letra.
   LabelRead withType(PackageType? type) => LabelRead(
     shipmentId: shipmentId,
     type: type ?? this.type,
@@ -131,6 +163,10 @@ class LabelRead {
     cep: cep,
     houseNumber: houseNumber,
     stopKey: stopKey,
+    cepBairro: cepBairro,
+    street: street,
+    streetConfirmed: streetConfirmed,
+    bairroSource: bairroSource,
   );
 }
 
@@ -807,4 +843,129 @@ int _distance(String a, String b) {
   }
 
   return previous[b.length];
+}
+
+// ---------------------------------------------------------------------------
+// Decisão: o bairro sobre o que cada lado disse
+
+/// De onde veio o bairro. A revisão conta cada origem separada, porque "lido
+/// na etiqueta" e "deduzido do CEP" não erram do mesmo jeito.
+///
+/// - [label]: só o nome lido na etiqueta, como sempre foi;
+/// - [both]: o nome lido e o CEP dizem o mesmo;
+/// - [cepStreet]: só o CEP, com a rua dele no texto lido;
+/// - [cepOnly]: só o CEP, sem a rua para conferir — conta, mas **marcado**;
+/// - [conflict]: os dois lados discordam, e nenhum vence sozinho;
+/// - [manual]: o entregador escolheu. Só a sessão usa; [decideBairro] nunca
+///   devolve.
+enum BairroSource { label, both, cepStreet, cepOnly, conflict, manual }
+
+/// O bairro decidido, a origem dele e, num conflito, os dois nomes.
+class BairroDecision {
+  /// Um bairro com a origem dele. Conflito não tem bairro: é
+  /// [BairroDecision.conflict].
+  const BairroDecision(String this.bairro, BairroSource this.source)
+    : assert(source != BairroSource.conflict),
+      candidates = const [];
+
+  /// Nenhum bairro, e nada a escolher.
+  const BairroDecision.none()
+    : bairro = null,
+      source = null,
+      candidates = const [];
+
+  /// Os dois lados discordam: nenhum bairro automático. [candidates] leva o
+  /// nome da etiqueta primeiro e o do CEP depois — o "X ou Y?" da revisão.
+  BairroDecision.conflict(String fromLabel, String fromCep)
+    : assert(fromLabel != fromCep),
+      bairro = null,
+      source = BairroSource.conflict,
+      candidates = List.unmodifiable([fromLabel, fromCep]);
+
+  /// Sempre um nome de `bairrosDaRegiao`, ou `null`: sem bairro, ou num
+  /// conflito.
+  final String? bairro;
+
+  /// `null` só quando não há bairro nem conflito.
+  final BairroSource? source;
+
+  /// Os dois nomes de um conflito; vazio em qualquer outra origem.
+  final List<String> candidates;
+}
+
+/// O bairro de um pacote a partir do que cada lado disse — a tabela da
+/// seção 1 de `docs/specs/leitor-de-pacotes-2.md`.
+///
+/// O nome lido falha para `null`; o CEP falha para o lado que engana — um
+/// dígito errado é outro CEP válido, de outro bairro, sem aviso. Por isso o
+/// CEP sozinho nunca vence o nome lido, e sem a rua para conferir entra
+/// marcado:
+///
+/// | lido na etiqueta | pelo CEP     | resultado                        |
+/// |------------------|--------------|----------------------------------|
+/// | X                | X            | X, [BairroSource.both]           |
+/// | X                | —            | X, [BairroSource.label]          |
+/// | —                | Y, com a rua | Y, [BairroSource.cepStreet]      |
+/// | —                | Y, sem a rua | Y, [BairroSource.cepOnly]        |
+/// | X                | Y ≠ X        | nenhum, [BairroSource.conflict]  |
+///
+/// E mais duas regras:
+///
+/// - **O nome antigo.** Com [rawLabel] lido, sem casar com a lista e
+///   diferente do nome do CEP, o bairro do CEP entra no máximo como
+///   [BairroSource.cepOnly], mesmo com a rua. A tabela do CEP Aberto parou
+///   antes da redivisão de Maracanaú e traz Acaracuzinho onde a etiqueta diz
+///   Santo Sátiro: a rua protege de dígito errado, não de tabela velha.
+/// - **Outra cidade.** [otherCityBairro] — o nome que [matchBairro] parou
+///   por ser de outra cidade — contra um [cepBairro] diferente é conflito
+///   entre os dois; sem [cepBairro], ou com o mesmo nome, nenhum, que a
+///   sessão mostra como "cidade não bate". Ele vem antes de
+///   [labelBairro]: o mesmo nome lido sem cidade, num quadro que perdeu o
+///   CEP, não apaga a cidade que não bate.
+///
+/// Função pura sobre a evidência: não lê tabela nem linha de OCR. Quem
+/// guarda a decisão é a sessão, que a refaz a cada leitura.
+BairroDecision decideBairro({
+  String? labelBairro,
+  String? rawLabel,
+  String? otherCityBairro,
+  String? cepBairro,
+  bool streetConfirmed = false,
+}) {
+  if (otherCityBairro != null) {
+    // O mesmo nome dos dois lados só se encontra na sessão, com o CEP de dois
+    // quadros diferentes: não há conflito com o CEP, e a cidade que não bate
+    // continua — nada se grava sozinho, e nunca um "X ou X?".
+    return cepBairro == null || cepBairro == otherCityBairro
+        ? const BairroDecision.none()
+        : BairroDecision.conflict(otherCityBairro, cepBairro);
+  }
+
+  if (labelBairro != null) {
+    if (cepBairro == null) {
+      return BairroDecision(labelBairro, BairroSource.label);
+    }
+    return labelBairro == cepBairro
+        ? BairroDecision(labelBairro, BairroSource.both)
+        : BairroDecision.conflict(labelBairro, cepBairro);
+  }
+
+  if (cepBairro == null) return const BairroDecision.none();
+
+  final oldName = rawLabel != null && !_saysName(rawLabel, cepBairro);
+  return streetConfirmed && !oldName
+      ? BairroDecision(cepBairro, BairroSource.cepStreet)
+      : BairroDecision(cepBairro, BairroSource.cepOnly);
+}
+
+/// [raw] diz o nome [name] da lista sem aproximação nenhuma: igual depois de
+/// [normalizeKey], com ou sem o sufixo da cidade ("Centro" e "Centro -
+/// Caucaia"), ou pelo apelido dos Correios ("Ellery" e "Vila Ellery").
+///
+/// Nunca pelo parecido: um nome a uma letra do outro pode ser outro bairro
+/// (Bela Vista e Boa Vista), e na dúvida a marca fica.
+bool _saysName(String raw, String name) {
+  final key = normalizeKey(raw);
+  return key == normalizeKey(name) ||
+      RegionCity.values.any((city) => _exactIn(city, key) == name);
 }
