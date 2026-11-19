@@ -913,6 +913,18 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     E `git diff --stat d993051 -- lib/controller/routeController.dart test/unit/routeController_test.dart` não imprime nada (critério 5).
   - Arquivos: `lib/Utils/packageSession.dart`, `test/unit/packageSession_test.dart`
 
+- [ ] **7b. O mesmo nome, com e sem cidade, não é conflito**
+  Decidido depois da revisão da 7. Num quadro o CEP sumiu e "Centro" casou sem cidade, que é o de Fortaleza; em outro, o CEP de Caucaia deu "Centro - Caucaia". O texto impresso é um só, e só um dos quadros sabia a cidade.
+  - Aceite:
+    - Em `_filledFrom`, dois nomes do lado da etiqueta com a **mesma chave** (`normalizeKey` sem o sufixo de cidade) não são conflito: fica o que casou com cidade.
+    - Nomes de chaves diferentes continuam conflito, como hoje.
+    - Vale nas duas ordens: sem cidade e depois com cidade, ou com cidade e depois sem.
+  - Verificar: `flutter test test/unit/packageSession_test.dart`. Testes:
+    - "Centro" sem cidade e depois "Centro - Caucaia" → "Centro - Caucaia", sem conflito;
+    - o mesmo na ordem inversa;
+    - "Centro" e "Papicu" → conflito, como hoje.
+  - Arquivos: `lib/Utils/packageSession.dart`, `test/unit/packageSession_test.dart`
+
   **Checkpoint A:**
   - `flutter test` inteiro, e `flutter analyze` sem aviso novo.
   - Teste antigo que precisou de edição para passar é regressão até prova em contrário, nunca ajuste.
@@ -1271,6 +1283,11 @@ Até a resposta, uma etiqueta de Fortaleza com esse nome vai para "A conferir" c
     - A rua confirma com **duas** palavras distintas do logradouro, de 4 letras ou mais depois de `normalizeKey`, encontradas no bloco. Rua com menos de duas palavras que contam nunca confirma e fica `cepOnly`, o lado de mais marca.
     - `readLabel({…, CepTable? ceps})` encadeia: o CEP (2), a cidade (3), o nome na cidade (4) e `ceps?[cep]`. Daí saem `cepBairro`, `street` e `streetConfirmed`, e a origem desta leitura, por `decideBairro` (6).
     - O pacote vira parada própria quando `entry?.coversLocality ?? isDistrictCep(cep)`.
+    - O lado do CEP é uma unidade: `cep`, `cepBairro`, `street` e `streetConfirmed` vêm sempre da **mesma** leitura, a primeira que trouxe um CEP. Hoje (7) cada campo pega o primeiro não nulo, então o CEP de uma leitura pode ficar ao lado da rua de outra. Uma leitura posterior com outro valor de CEP:
+      - com bairro pela tabela diferente → conflito, como qualquer discordância do mesmo lado;
+      - com o mesmo bairro → nada muda;
+      - se a primeira não estava na tabela e a nova está → a unidade inteira passa a ser a da nova, mas no máximo `cepOnly`, porque dois CEPs lidos para o mesmo pacote quer dizer que um deles está errado.
+    - Teste: leitura 1 com um CEP fora da tabela, leitura 2 com outro CEP na tabela e a rua confirmada → `cepOnly`, com `cep` e `street` da leitura 2.
     - Com `ceps: null`, bairro, texto lido, letra e parada saem iguais aos da 7 em todos os fixtures.
   - Verificar: `flutter test test/unit/packageLabel_test.dart`, com tabelas de teste inline e CEPs fictícios. Testes:
     - critério 1: foto1, foto2 e as duas fotos novas sem as linhas do endereço, com a do CEP e com a mira → o bairro certo, `cepOnly`; com o endereço inteiro → `both`;
