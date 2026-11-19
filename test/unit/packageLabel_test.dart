@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iter/Utils/bairros.dart';
 import 'package:iter/Utils/packageLabel.dart';
 
 /// Converte a posição normalizada (topo, esquerda, largura, altura em fração
@@ -221,6 +222,24 @@ LabelRead _readIn(
   Rect? window,
 }) =>
     readLabel(shipmentId: _envio, qrCorners: qr, lines: lines, window: window);
+
+// A cidade pela faixa do CEP. CEPs fictícios, um em cada faixa — nenhum é o
+// de uma etiqueta.
+
+/// Um CEP fictício de Caucaia (61600000–61699999), fora dos distritos.
+const _cepCaucaia = '61609001';
+
+/// Um CEP fictício de Maracanaú (61900000–61939999).
+const _cepMaracanau = '61909001';
+
+/// O CEP de um distrito de Caucaia inteiro: 61677000–61699999, terminado em
+/// 000.
+const _cepDistrito = '61680000';
+
+/// A foto 1 com [bairro] na linha de baixo do endereço, no lugar de "Papicu",
+/// e [cep] no lugar do CEP dela.
+List<OcrLine> _foto1Em(String bairro, String cep) =>
+    _withCep(_replacing(_foto1(), 'Papicu', bairro), cep);
 
 void main() {
   group('shipmentIdFromQr', () {
@@ -781,6 +800,148 @@ void main() {
       expect(matchBairro('Água Fria'), isNull);
       expect(matchBairro(''), isNull);
       expect(matchBairro(' , '), isNull);
+    });
+  });
+
+  group('casamento restrito à cidade do CEP', () {
+    test('"Centro" é o Centro da cidade do CEP', () {
+      expect(
+        matchBairro('Centro', city: RegionCity.caucaia),
+        'Centro - Caucaia',
+      );
+      expect(
+        matchBairro('Centro', city: RegionCity.maracanau),
+        'Centro - Maracanaú',
+      );
+      expect(matchBairro('Centro', city: RegionCity.fortaleza), 'Centro');
+    });
+
+    test('"Siqueira" e "Boa Vista" com Maracanaú são os de Maracanaú', () {
+      expect(
+        matchBairro('Siqueira', city: RegionCity.maracanau),
+        'Siqueira - Maracanaú',
+      );
+      expect(
+        matchBairro('Boa Vista', city: RegionCity.maracanau),
+        'Boa Vista - Maracanaú',
+      );
+    });
+
+    test('nome exato de outra cidade não casa — nem com o parecido daqui', () {
+      // Cada um está a 1 ou 2 letras de um nome da cidade do CEP. Um dígito
+      // da cidade lido errado (616 × 615) levaria um nome lido limpo a outro
+      // bairro, sem marca nenhuma.
+      for (final (lido, cidade) in [
+        ('Cocó', RegionCity.caucaia), // Toco
+        ('Pici', RegionCity.caucaia), // Picuí
+        ('Genibaú', RegionCity.caucaia), // Genipabu
+        ('Bela Vista', RegionCity.maracanau), // Boa Vista - Maracanaú
+        ('Picuí', RegionCity.fortaleza), // Pici
+        ('Jurema', RegionCity.caucaia),
+      ]) {
+        expect(matchBairro(lido, city: cidade), isNull, reason: lido);
+      }
+    });
+
+    test('apelido dos Correios só vale na cidade dele', () {
+      expect(matchBairro('Ellery', city: RegionCity.fortaleza), 'Vila Ellery');
+      expect(
+        matchBairro('Sapiranga-Coité', city: RegionCity.fortaleza),
+        'Sapiranga',
+      );
+      // Sem cidade não há prova de qual lugar os Correios querem dizer: é o
+      // casamento de hoje, sem apelido nenhum.
+      expect(matchBairro('Ellery'), isNull);
+      // E o apelido de outra cidade para o casamento, como o nome exato.
+      expect(matchBairro('Ellery', city: RegionCity.caucaia), isNull);
+    });
+
+    test('o parecido só entre os nomes da cidade', () {
+      // Sem cidade, "Picu" fica a uma letra de Pici e de Picuí: nenhum.
+      expect(matchBairro('Picu'), isNull);
+      // Com a cidade, só sobra um vizinho.
+      expect(matchBairro('Picu', city: RegionCity.fortaleza), 'Pici');
+      expect(matchBairro('Picu', city: RegionCity.caucaia), 'Picuí');
+      // E o erro de OCR de sempre continua corrigido.
+      expect(matchBairro('Meirelles', city: RegionCity.fortaleza), 'Meireles');
+    });
+
+    test('critério 2: "Centro" com CEP de Caucaia ou de Maracanaú', () {
+      final caucaia = _readIn(_foto1Em('Centro', _cepCaucaia));
+      expect(caucaia.bairro, 'Centro - Caucaia');
+      expect(caucaia.rawBairro, 'Centro');
+      expect(caucaia.otherCityBairro, isNull);
+      expect(caucaia.stopKey, '$_cepCaucaia 575');
+
+      final maracanau = _readIn(_foto1Em('Centro', _cepMaracanau));
+      expect(maracanau.bairro, 'Centro - Maracanaú');
+      expect(maracanau.otherCityBairro, isNull);
+
+      // Com CEP de Fortaleza, o de sempre.
+      expect(_readIn(_foto1Em('Centro', _cep)).bairro, 'Centro');
+    });
+
+    test('"Cocó" com CEP de Caucaia: nenhum bairro, nunca Toco', () {
+      final read = _readIn(_foto1Em('Cocó', _cepCaucaia));
+
+      expect(read.bairro, isNull);
+      expect(read.rawBairro, 'Cocó');
+      // O nome que parou o casamento vai junto, para a sessão mostrar
+      // "cidade não bate" em vez de "fora da lista".
+      expect(read.otherCityBairro, 'Cocó');
+      // O CEP e a parada não dependem do bairro.
+      expect(read.cep, _cepCaucaia);
+      expect(read.stopKey, '$_cepCaucaia 575');
+    });
+
+    test('o nome de outra cidade guardado é o da lista, não o lido', () {
+      final read = _readIn(_foto1Em('ELLERY', _cepCaucaia));
+
+      expect(read.bairro, isNull);
+      expect(read.rawBairro, 'ELLERY');
+      expect(read.otherCityBairro, 'Vila Ellery');
+    });
+
+    test('nome que existe em duas outras cidades: guarda o de Fortaleza', () {
+      final read = _readIn(_foto1Em('Siqueira', _cepCaucaia));
+
+      expect(read.bairro, isNull);
+      expect(read.otherCityBairro, 'Siqueira');
+    });
+
+    test('sem o CEP, ou com CEP fora das três faixas, o casamento de hoje', () {
+      final semCep = _readIn([
+        for (final line in _foto1Em('Cocó', _cep))
+          if (!_isCepLine(line)) line,
+      ]);
+      expect(semCep.bairro, 'Cocó');
+      expect(semCep.otherCityBairro, isNull);
+
+      // Um CEP do interior do Ceará, fora das três faixas.
+      final foraDaRegiao = _readIn(_foto1Em('Centro', '62099001'));
+      expect(foraDaRegiao.bairro, 'Centro');
+      expect(foraDaRegiao.otherCityBairro, isNull);
+    });
+
+    test('CEP de distrito de Caucaia: parada própria, com CEP e número', () {
+      final read = _readIn(_foto1Em('Cumbuco', _cepDistrito));
+
+      expect(read.bairro, 'Cumbuco');
+      expect(read.cep, _cepDistrito);
+      expect(read.houseNumber, '575');
+      // Um CEP cobre o distrito inteiro: o mesmo número em ruas diferentes
+      // contaria menos paradas.
+      expect(read.stopKey, isNull);
+    });
+
+    test('withType não apaga o nome de outra cidade', () {
+      final read = _readIn(
+        _without(_foto1Em('Cocó', _cepCaucaia), 'R'),
+      ).withType(PackageType.agencia);
+
+      expect(read.type, PackageType.agencia);
+      expect(read.rawBairro, 'Cocó');
+      expect(read.otherCityBairro, 'Cocó');
     });
   });
 

@@ -22,6 +22,7 @@ import 'dart:convert';
 import 'dart:ui' show Offset, Rect;
 
 import 'package:iter/Utils/bairros.dart';
+import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/Utils/text.dart';
 
 /// A letra na tarja preta abaixo do QR.
@@ -73,6 +74,7 @@ class LabelRead {
     this.type,
     this.bairro,
     this.rawBairro,
+    this.otherCityBairro,
     this.cep,
     this.houseNumber,
     this.stopKey,
@@ -91,6 +93,13 @@ class LabelRead {
   /// mostrar o que não casou com a lista.
   final String? rawBairro;
 
+  /// O nome da lista, de **outra** cidade, que [rawBairro] dizia exato — ou
+  /// pelo apelido dos Correios — quando o CEP é de uma cidade diferente
+  /// ([matchBairro]). Aí [bairro] fica `null`: um dígito da cidade lido
+  /// errado levaria o nome a outro bairro sem marca, e a sessão mostra
+  /// "cidade não bate" em vez de "fora da lista".
+  final String? otherCityBairro;
+
   /// O CEP do destinatário, da linha rotulada "CEP". Só existe na memória da
   /// sessão, como [stopKey].
   ///
@@ -106,6 +115,9 @@ class LabelRead {
 
   /// CEP + número da casa: mesmo prédio, qualquer apartamento, é uma parada —
   /// como o app do Mercado Livre conta. Só existe na memória da sessão.
+  ///
+  /// `null` num CEP de distrito de Caucaia ([isDistrictCep]), mesmo com [cep]
+  /// e [houseNumber]: o pacote vira parada própria.
   final String? stopKey;
 
   /// A mesma leitura com a letra que a segunda olhada achou — a da tarja
@@ -115,6 +127,7 @@ class LabelRead {
     type: type ?? this.type,
     bairro: bairro,
     rawBairro: rawBairro,
+    otherCityBairro: otherCityBairro,
     cep: cep,
     houseNumber: houseNumber,
     stopKey: stopKey,
@@ -266,6 +279,10 @@ bool _allInside(List<Offset> corners, Rect? window) =>
 /// [window] é a mira, em coordenadas do quadro. Ela só decide o CEP quando a
 /// âncora "Endereço:" sumiu ([_recipientCep]); sem [window], esse caminho fica
 /// desligado e o CEP sem âncora é nenhum.
+///
+/// A cidade sai da faixa do CEP ([cityOfCep]) e restringe o casamento do
+/// bairro à lista dela ([matchBairro]). Sem CEP, ou com um fora das três
+/// faixas, o casamento é o de sempre.
 LabelRead readLabel({
   required String shipmentId,
   required List<Offset> qrCorners,
@@ -273,8 +290,8 @@ LabelRead readLabel({
   Rect? window,
 }) {
   final address = _addressOf(lines);
-  final bairro = address == null ? null : _bairroOf(address);
   final cep = _recipientCep(address, lines, window);
+  final bairro = address == null ? null : _bairroOf(address, cityOfCep(cep));
   final number = address == null ? null : _houseNumberOf(address);
 
   return LabelRead(
@@ -282,6 +299,7 @@ LabelRead readLabel({
     type: _typeOf(qrCorners, lines),
     bairro: bairro?.name,
     rawBairro: bairro?.raw,
+    otherCityBairro: bairro?.otherCity,
     cep: cep,
     houseNumber: number,
     stopKey: _stopKeyOf(cep, number),
@@ -500,20 +518,26 @@ _Address? _addressOf(List<OcrLine> lines) {
 /// Sem casamento, `raw` é o texto mais provável de ser o bairro — o depois da
 /// vírgula, ou a linha logo abaixo do rótulo —, nunca a última linha do bloco,
 /// que pode ser um CEP ilegível que não encerrou o endereço.
-({String? name, String? raw}) _bairroOf(_Address address) {
+///
+/// Com [city], um texto que é o nome exato, ou o apelido, de **outra** cidade
+/// também encerra a busca, sem nome e com `otherCity` ([_matchIn]): a
+/// etiqueta disse um bairro, e procurar outro nas linhas de baixo seria
+/// escolher contra ela.
+({String? name, String? raw, String? otherCity}) _bairroOf(
+  _Address address,
+  RegionCity? city,
+) {
   final afterComma = _bairroText(address.text);
-  if (afterComma != null) {
-    final match = matchBairro(afterComma);
-    if (match != null) return (name: match, raw: afterComma);
-  }
 
-  for (final line in address.lines.skip(1)) {
-    final match = matchBairro(line);
-    if (match != null) return (name: match, raw: line);
+  for (final text in [?afterComma, ...address.lines.skip(1)]) {
+    final match = _matchIn(text, city);
+    if (match.name != null || match.otherCity != null) {
+      return (name: match.name, raw: text, otherCity: match.otherCity);
+    }
   }
 
   final below = address.lines.length > 1 ? address.lines[1] : null;
-  return (name: null, raw: afterComma ?? below);
+  return (name: null, raw: afterComma ?? below, otherCity: null);
 }
 
 /// O que vem depois da **última** vírgula: "Rua Pereira de Miranda 575,
@@ -535,8 +559,12 @@ String? _bairroText(String address) {
 ///
 /// Sem a âncora nunca há número ([_houseNumberOf]), então o CEP lido só pela
 /// mira não faz parada: sozinho, juntaria casas diferentes numa parada só.
+///
+/// Pelo mesmo motivo, um CEP de distrito de Caucaia ([isDistrictCep]) não faz
+/// parada: ali um CEP cobre o distrito inteiro, e o mesmo número em ruas
+/// diferentes viraria uma parada só — **menos** paradas, o lado que esconde.
 String? _stopKeyOf(String? cep, String? number) =>
-    cep == null || number == null ? null : '$cep $number';
+    cep == null || number == null || isDistrictCep(cep) ? null : '$cep $number';
 
 /// O número da casa: o último número antes da vírgula do bairro.
 ///
@@ -682,16 +710,79 @@ final Map<String, String> _bairroKeys = {
 /// A regra só protege quando os dois vizinhos estão na lista: "Distrito
 /// Industrial" sem o numeral vira "Distrito Industrial I", porque o III fica a
 /// 3 letras e a lista não tem o II.
-String? matchBairro(String raw) {
+///
+/// **Com [city]** — a cidade da faixa do CEP —, o casamento fica restrito à
+/// lista dela, nesta ordem:
+///
+/// 1. o igual entre os nomes da cidade, sem o sufixo ([bairroKeysOf]): um
+///    "Centro" com CEP de Caucaia é "Centro - Caucaia";
+/// 2. o apelido dos Correios naquela cidade ([correiosAliases]);
+/// 3. o igual, ou o apelido, de **outra** cidade → `null`, sem casamento
+///    automático;
+/// 4. o parecido, com a mesma regra do único, só entre os nomes da cidade.
+///
+/// O 3 vem antes do 4 de propósito: um dígito da cidade lido errado (616 ×
+/// 615) levaria um nome lido **limpo** a outro bairro, sem marca nenhuma —
+/// Cocó a Toco, Pici a Picuí, Genibaú a Genipabu, Bela Vista à Boa Vista de
+/// Maracanaú. O nome lido inteiro é prova mais forte que um dígito do CEP.
+///
+/// **Sem [city]** é o casamento de antes, exatamente, e sem apelido nenhum:
+/// um apelido descreve como os Correios chamam um lugar de **uma** cidade, e
+/// sem o CEP não há prova de qual cidade a etiqueta fala.
+String? matchBairro(String raw, {RegionCity? city}) => _matchIn(raw, city).name;
+
+/// O casamento de [matchBairro], dizendo também o nome de outra cidade que o
+/// parou no passo 3 — a sessão mostra esse caso como "cidade não bate", e não
+/// como um nome fora da lista.
+///
+/// Num nome que existe em duas outras cidades ("Siqueira" com CEP de
+/// Caucaia), vale a primeira na ordem de [RegionCity], Fortaleza antes. Nada
+/// se grava por ele: o pacote fica sem bairro do mesmo jeito.
+({String? name, String? otherCity}) _matchIn(String raw, RegionCity? city) {
   final key = normalizeKey(raw);
-  if (key.isEmpty) return null;
+  if (key.isEmpty) return (name: null, otherCity: null);
 
-  final exact = _bairroKeys[key];
-  if (exact != null) return exact;
+  if (city == null) {
+    return (
+      name: _bairroKeys[key] ?? _onlyNear(key, _bairroKeys),
+      otherCity: null,
+    );
+  }
 
+  final here = _exactIn(city, key);
+  if (here != null) return (name: here, otherCity: null);
+
+  for (final other in RegionCity.values) {
+    if (other == city) continue;
+    final there = _exactIn(other, key);
+    if (there != null) return (name: null, otherCity: there);
+  }
+
+  return (name: _onlyNear(key, bairroKeysOf(city)), otherCity: null);
+}
+
+/// O nome de [city] cuja chave é [key]: primeiro o da lista, depois o
+/// apelido dos Correios. `bairros_test` garante que nenhum apelido é chave
+/// exata da mesma cidade, então a ordem nunca esconde um dos dois.
+String? _exactIn(RegionCity city, String key) =>
+    bairroKeysOf(city)[key] ?? _aliasKeys[city]?[key];
+
+/// [correiosAliases] por chave normalizada: "Sapiranga-Coité" e "SAPIRANGA
+/// COITE" são o mesmo apelido.
+final Map<RegionCity, Map<String, String>> _aliasKeys = {
+  for (final MapEntry(key: city, value: aliases) in correiosAliases.entries)
+    city: {
+      for (final MapEntry(key: correios, value: name) in aliases.entries)
+        normalizeKey(correios): name,
+    },
+};
+
+/// O único nome de [keys] dentro da tolerância de [key] — até 1 letra em
+/// chave de até 6, até 2 acima —, ou `null` se nenhum ou mais de um.
+String? _onlyNear(String key, Map<String, String> keys) {
   final limit = key.length <= 6 ? 1 : 2;
   String? match;
-  for (final entry in _bairroKeys.entries) {
+  for (final entry in keys.entries) {
     if (_distance(key, entry.key) > limit) continue;
     if (match != null) return null;
     match = entry.value;
