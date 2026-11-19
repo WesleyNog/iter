@@ -1,6 +1,6 @@
 # Spec: Leitor de pacotes 2 — o CEP no lugar do endereço, o código de cima no lugar do QR, e a tela nova
 
-Status: **em implementação na branch `feat/leitor-2`** · feitas até a 23, menos a 21 (lista de bairros, esperando aprovação nome por nome) e a 17b; depois a 24 e o checkpoint C no aparelho
+Status: **em implementação na branch `feat/leitor-2`** · feitas até a 23, menos a 21 (lista de bairros, esperando aprovação nome por nome); depois a 24 e o checkpoint C no aparelho
 · Escrita em 2026-11-18 · Continua `docs/specs/leitor-de-pacotes.md`, que segue
 valendo em tudo que esta não muda.
 
@@ -1313,7 +1313,7 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
 
 **O download, antes da 18 (Wesley).** Cadastro e download em https://www.cepaberto.com/downloads/new: Ceará, partes 1–5, e cidades (`cities.csv`). Descompactar na pasta da régua, fora do repositório, e anotar a data. Ela vira o `--baixado-em` da 24 e o "baixado em" do cabeçalho do asset.
 
-- [ ] **17b. A sessão esvaziada na lista da revisão volta para a câmera**
+- [x] **17b. A sessão esvaziada na lista da revisão volta para a câmera**
   Decidido pelo Wesley em 2026-11-19, depois das revisões da 16 e da 17.
   - Aceite:
     - No `fix` do laço da revisão, se a sessão ficou vazia quando a lista fecha, o laço não abre uma revisão de 0 pacotes: sai como `back` ("Voltar a ler") e a câmera volta a ler.
