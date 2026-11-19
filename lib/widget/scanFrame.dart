@@ -5,10 +5,13 @@ import 'package:flutter/material.dart';
 /// A janela de leitura por cima da câmera: fora dela fosco e escuro, dentro
 /// nítido, com a borda.
 ///
-/// Só **guia**. O QR é detectado no quadro inteiro e o OCR lê o quadro inteiro
-/// — o endereço às vezes passa da borda, e recortar a leitura pela janela
-/// perderia o bairro. O que a máscara faz é dizer onde pôr a etiqueta, que é o
-/// que os leitores de código que o entregador já usa fazem.
+/// O QR é detectado no quadro inteiro e o OCR lê o quadro inteiro — o
+/// endereço às vezes passa da borda, e recortar a leitura pela janela perderia
+/// o bairro. Mas a janela não é só guia: levada ao quadro por [coverToFrame],
+/// ela é a **mira** que decide o que só a etiqueta da frente pode dizer — o
+/// código de cima sem QR só conta com os cantos dentro dela, e o CEP sem a
+/// âncora "Endereço:" só vale com o centro dentro dela. No CD os pacotes
+/// ficam empilhados, e a etiqueta vizinha também está no quadro.
 ///
 /// **No formato da etiqueta, e tão grande quanto couber.** A primeira versão
 /// era 300×260, mais larga que alta — e como a etiqueta é alta, o entregador a
@@ -79,6 +82,52 @@ class ScanFrame extends StatelessWidget {
       ),
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Do quadro da câmera à tela, e de volta
+
+/// O `MobileScanner` desenha a câmera com `BoxFit.cover`: o quadro é ampliado
+/// até cobrir a tela inteira, centrado, e o que passa da borda é cortado.
+///
+/// Uma conta só, nas duas direções ([coverToView] e [coverToFrame]): o
+/// desenho de depuração vai do quadro para a tela, e a mira vai da tela para o
+/// quadro, onde a câmera dá os cantos dos códigos e o OCR dá as caixas. Duas
+/// contas escritas à parte deixariam a mira desenhada num lugar e decidindo em
+/// outro — e o código de cima da etiqueta da frente seria julgado fora dela.
+///
+/// [frame] e [view] não podem ser vazios: a câmera diz `Size.zero` enquanto
+/// não sabe o tamanho do quadro, e quem chama confere antes.
+({double scale, Offset shift}) _cover(Size frame, Size view) {
+  assert(!frame.isEmpty && !view.isEmpty, 'quadro ou tela sem tamanho');
+  final scale = [
+    view.width / frame.width,
+    view.height / frame.height,
+  ].reduce((a, b) => a > b ? a : b);
+  return (
+    scale: scale,
+    shift: Offset(
+      (view.width - frame.width * scale) / 2,
+      (view.height - frame.height * scale) / 2,
+    ),
+  );
+}
+
+/// Onde o ponto [p] do quadro da câmera aparece na tela — ver [_cover].
+Offset coverToView(Offset p, {required Size frame, required Size view}) {
+  final cover = _cover(frame, view);
+  return p * cover.scale + cover.shift;
+}
+
+/// O retângulo [r] da tela, nas coordenadas do quadro da câmera — ver
+/// [_cover]. É assim que a mira ([ScanFrame.windowFor]) chega ao espaço dos
+/// cantos dos códigos e das linhas do OCR.
+Rect coverToFrame(Rect r, {required Size frame, required Size view}) {
+  final cover = _cover(frame, view);
+  return Rect.fromPoints(
+    (r.topLeft - cover.shift) / cover.scale,
+    (r.bottomRight - cover.shift) / cover.scale,
+  );
 }
 
 /// A tela inteira menos a janela: `evenOdd` faz do retângulo de dentro um

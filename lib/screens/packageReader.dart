@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:iter/Utils/cepTable.dart';
 import 'package:iter/Utils/packageLabel.dart';
 import 'package:iter/Utils/packageSession.dart';
 import 'package:iter/model/newRouteModal.dart';
@@ -52,15 +53,21 @@ class PackageReader extends StatefulWidget {
 class _PackageReaderState extends State<PackageReader>
     with WidgetsBindingObserver {
   final _controller = MobileScannerController(
-    formats: const [BarcodeFormat.qrCode],
-    // O quadro vem junto com o QR: é nele que o OCR lê bairro e letra, e é
-    // no mesmo espaço dele que o plugin dá os cantos do QR — nas duas
+    // O QR e o código de barras de cima (Code 128), que carrega o mesmo
+    // número do envio e conta o pacote quando o QR desbotou — e nada além:
+    // Codabar, ITF e Code 39 não têm dígito verificador obrigatório. Ver
+    // [identityFrom].
+    formats: const [BarcodeFormat.qrCode, BarcodeFormat.code128],
+    // O quadro vem junto com o código: é nele que o OCR lê bairro e letra, e
+    // é no mesmo espaço dele que o plugin dá os cantos — nas duas
     // plataformas o JPEG devolvido é a imagem já em pé sobre a qual os cantos
-    // foram calculados.
+    // foram calculados. Para o QR isso foi conferido no aparelho; para o
+    // código de cima, é o que o desenho de depuração confere.
     returnImage: true,
     detectionSpeed: DetectionSpeed.normal,
-    // Com `returnImage`, cada quadro com QR vira um JPEG. 300 ms limita isso
-    // a ~3 por segundo, que é mais do que alguém troca de pacote.
+    // Com `returnImage`, cada quadro com um código vira um JPEG — com o Code
+    // 128, até um quadro só com a chave da DANFE. 300 ms limita isso a ~3
+    // por segundo, que é mais do que alguém troca de pacote.
     detectionTimeoutMs: 300,
     // A documentação diz que o Android cai em 640×480 sem isto, e o código
     // usa 1920×1080. Endereço em letra miúda precisa dos pixels: declarado,
@@ -95,7 +102,13 @@ class _PackageReaderState extends State<PackageReader>
   ScanMarkKind? _mark;
   int _markSerial = 0;
 
-  // Só em debug: o que o OCR e o QR viram, desenhado sobre a câmera.
+  /// O tamanho do corpo da tela, onde a câmera e a mira são desenhadas.
+  /// Guardado pelo `LayoutBuilder` do corpo, **sem** `setState`: só
+  /// [_onDetect] o lê, para levar a mira ao quadro, e nada na tela depende
+  /// dele. `null` até o primeiro layout — e aí nenhum código de cima conta.
+  Size? _viewSize;
+
+  // Só em debug: o que o OCR e os códigos viram, desenhado sobre a câmera.
   bool _debug = false;
   _DebugFrame? _debugFrame;
 
@@ -140,18 +153,32 @@ class _PackageReaderState extends State<PackageReader>
   // Leitura
 
   void _onDetect(BarcodeCapture capture) {
-    if (_sheetOpen || _inFlight != null) return;
+    if (!mounted || _sheetOpen || _inFlight != null) return;
+
+    final codes = [
+      for (final barcode in capture.barcodes)
+        if (_kindOf(barcode.format) case final kind?)
+          if (barcode.rawValue case final raw? when raw.isNotEmpty)
+            ScannedCode(raw, kind, corners: barcode.corners),
+    ];
+    final window = _windowInFrame(capture.size);
+    // Quais etiquetas a captura mostra: o QR vence sempre, e o código de
+    // cima só conta sem QR e dentro da mira. A chave da DANFE e os outros
+    // códigos 1D somem aqui, em silêncio.
+    final identity = identityFrom(codes, window: window);
+
+    final rejected = identity.rejected;
+    if (rejected != null && rejected != _rejected) {
+      setState(() => _rejected = rejected);
+    }
+    if (identity.labels.isEmpty) {
+      _showUncountedCodes(capture.size, codes);
+      return;
+    }
 
     String? repeated;
-    for (final barcode in capture.barcodes) {
-      final raw = barcode.rawValue;
-      if (raw == null || raw.isEmpty) continue;
-
-      final id = shipmentIdFromQr(raw);
-      if (id == null) {
-        if (raw != _rejected) setState(() => _rejected = raw);
-        continue;
-      }
+    for (final label in identity.labels) {
+      final id = label.shipmentId;
 
       if (_removed.contains(id)) {
         _show(_Flash(id, _FlashKind.removed));
@@ -166,17 +193,19 @@ class _PackageReaderState extends State<PackageReader>
 
       final image = capture.image;
       if (image == null) {
-        // Não acontece com `returnImage`; se acontecer, o QR basta para
+        // Não acontece com `returnImage`; se acontecer, o código basta para
         // contar, e a letra fica "?".
         _record(LabelRead(shipmentId: id));
         return;
       }
 
       _inFlight = _read(
-        id,
-        barcode.corners,
-        capture.size,
-        image,
+        label,
+        window: window,
+        frameSize: capture.size,
+        jpeg: image,
+        linearCorners: _linearCornersOf(codes),
+        sameIdOnBoth: identity.sameIdOnBoth,
       ).whenComplete(() => _inFlight = null);
       return;
     }
@@ -184,9 +213,39 @@ class _PackageReaderState extends State<PackageReader>
     if (repeated != null) _show(_Flash(repeated, _FlashKind.repeated));
   }
 
-  /// Faltou letra ou bairro, e a janela de novas olhadas ainda está aberta.
+  /// A mira desenhada ([ScanFrame.windowFor]), levada ao quadro da câmera —
+  /// o espaço dos cantos dos códigos e das linhas do OCR.
+  ///
+  /// `null` enquanto a tela ou o quadro não têm tamanho: aí nenhum código de
+  /// cima conta e o CEP sem a âncora fica desligado, que é o lado que não
+  /// conta a etiqueta vizinha.
+  Rect? _windowInFrame(Size frame) {
+    final view = _viewSize;
+    if (view == null || view.isEmpty || frame.isEmpty) return null;
+    return coverToFrame(
+      ScanFrame.windowFor(view, _frameInsets(context)),
+      frame: frame,
+      view: view,
+    );
+  }
+
+  /// Em depuração, um código de cima que **não** contou ainda aparece: é o
+  /// que diz, no aparelho, se ele ficou fora da mira de verdade ou se os
+  /// cantos dele não estão no espaço de `capture.size` — nesse caso, um
+  /// código dentro da mira seria julgado fora, e nada mais na tela mostraria.
+  void _showUncountedCodes(Size frame, List<ScannedCode> codes) {
+    if (!_debug) return;
+    final linear = _linearCornersOf(codes);
+    if (linear.isEmpty) return;
+    setState(
+      () => _debugFrame = _DebugFrame(frame, const [], linear, const []),
+    );
+  }
+
+  /// Faltou letra ou bairro, ou o bairro é só do CEP, e a janela de novas
+  /// olhadas ainda está aberta — ver [PackageEntry.wantsAnotherLook].
   bool _wantsAnotherLook(String id, PackageEntry entry) {
-    if (entry.type != null && entry.bairro != null) return false;
+    if (!entry.wantsAnotherLook) return false;
 
     final attempts = _attempts[id];
     if (attempts == null) return false;
@@ -194,12 +253,28 @@ class _PackageReaderState extends State<PackageReader>
         DateTime.now().difference(attempts.first) < _retryWindow;
   }
 
+  /// Lê a etiqueta [label] no quadro [jpeg].
+  ///
+  /// A letra se ancora nos cantos do **QR** ([LabelIdentity.qrCorners]). Num
+  /// pacote contado pelo código de cima eles vêm vazios: `readLabel` não acha
+  /// janela para a letra e [_lookAtStripe] volta `null` sozinho, sem OCR
+  /// nenhum — logo abaixo do código de cima ficam as caixas pretas, e a
+  /// janela leria letra onde não há. O pacote entra com "?".
+  ///
+  /// A mira ([window]) vai para `readLabel`: é ela que liga o CEP sem a
+  /// âncora "Endereço:", só com o centro dentro dela.
+  ///
+  /// [linearCorners] e [sameIdOnBoth] só servem à depuração.
   Future<void> _read(
-    String id,
-    List<Offset> corners,
-    Size frameSize,
-    Uint8List jpeg,
-  ) async {
+    LabelIdentity label, {
+    required Rect? window,
+    required Size frameSize,
+    required Uint8List jpeg,
+    required List<List<Offset>> linearCorners,
+    required bool? sameIdOnBoth,
+  }) async {
+    final id = label.shipmentId;
+    final corners = label.qrCorners;
     var read = LabelRead(shipmentId: id);
     final watch = Stopwatch()..start();
     final file = File(
@@ -210,30 +285,45 @@ class _PackageReaderState extends State<PackageReader>
     try {
       await file.writeAsBytes(jpeg, flush: true);
       final lines = await TextReader.read(file.path);
-      read = readLabel(shipmentId: id, qrCorners: corners, lines: lines);
+      read = readLabel(
+        shipmentId: id,
+        qrCorners: corners,
+        lines: lines,
+        window: window,
+      );
       var fromStripe = false;
       if (read.type == null) {
         read = read.withType(await _lookAtStripe(file.path, corners));
         fromStripe = read.type != null;
       }
-      if (_debug) _debugFrame = _DebugFrame(frameSize, corners, lines);
+      if (_debug) {
+        _debugFrame = _DebugFrame(frameSize, corners, linearCorners, lines);
+      }
       // Em debug, o que a leitura conseguiu — sim ou não, e o tempo. Nenhum
-      // texto e nenhum número de envio: é o que mede, no aparelho, o
-      // critério de 1 s e as taxas de letra e bairro, sem pôr o endereço de
-      // ninguém no log.
+      // texto, nenhum número de envio e nenhum CEP: é o que mede, no
+      // aparelho, o critério de 1 s e as taxas de letra, bairro e código de
+      // cima, sem pôr o endereço de ninguém no log.
       if (kDebugMode) {
-        debugPrint(
-          'Leitura: ${_summary(read, lines, watch)}'
-          '${fromStripe ? ' (letra da tarja)' : ''}',
+        final summary = _summary(
+          read,
+          lines,
+          watch,
+          fromQr: label.fromQr,
+          sameIdOnBoth: sameIdOnBoth,
+        );
+        debugPrint('Leitura: $summary${fromStripe ? ' (letra da tarja)' : ''}');
+        final diagnostics = labelDiagnostics(
+          qrCorners: corners,
+          lines: lines,
+          window: window,
         );
         debugPrint(
           'Diagnóstico: quadro ${frameSize.width.round()}x'
-          '${frameSize.height.round()}; '
-          '${labelDiagnostics(qrCorners: corners, lines: lines)}',
+          '${frameSize.height.round()}; $diagnostics',
         );
       }
     } catch (e) {
-      // OCR falhou neste quadro: o pacote conta pelo QR, e a próxima olhada
+      // OCR falhou neste quadro: o pacote conta pelo código, e a próxima olhada
       // tenta de novo. Em debug, só o **código** do erro — a mensagem de um
       // motor de OCR pode carregar o texto da etiqueta. É o que diz, no
       // primeiro teste no aparelho, se o canal nativo nem foi registrado.
@@ -505,72 +595,85 @@ class _PackageReaderState extends State<PackageReader>
               ),
           ],
         ),
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: MobileScanner(
-                controller: _controller,
-                onDetect: _onDetect,
-                useAppLifecycleState: false,
-              ),
-            ),
-            if (_debug && _debugFrame != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: CustomPaint(painter: _DebugPainter(_debugFrame!)),
+        // O tamanho do corpo é o espaço da câmera e da mira; [_onDetect] o
+        // usa para levar a mira ao quadro. Guardado sem `setState`: nada
+        // desenhado depende dele.
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            _viewSize = constraints.biggest;
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: MobileScanner(
+                    controller: _controller,
+                    onDetect: _onDetect,
+                    useAppLifecycleState: false,
+                  ),
                 ),
-              ),
-            // A janela tem o formato da etiqueta e o maior tamanho que cabe
-            // entre o cartão de cima e a barra de baixo — ver [ScanFrame].
-            Positioned.fill(child: ScanFrame(insets: _frameInsets(context))),
-            if (_mark != null)
-              Positioned.fill(
-                child: LayoutBuilder(
-                  builder: (context, constraints) => Stack(
+                if (_debug && _debugFrame != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(painter: _DebugPainter(_debugFrame!)),
+                    ),
+                  ),
+                // A janela tem o formato da etiqueta e o maior tamanho que cabe
+                // entre o cartão de cima e a barra de baixo — ver [ScanFrame].
+                Positioned.fill(
+                  child: ScanFrame(insets: _frameInsets(context)),
+                ),
+                if (_mark != null)
+                  Positioned.fill(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => Stack(
+                        children: [
+                          Positioned.fromRect(
+                            rect: ScanFrame.windowFor(
+                              constraints.biggest,
+                              _frameInsets(context),
+                            ),
+                            child: Center(
+                              child: ScanMark(
+                                kind: _mark!,
+                                serial: _markSerial,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Positioned(top: 12, left: 12, right: 12, child: _flashCard()),
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 12 + MediaQuery.of(context).padding.bottom,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Positioned.fromRect(
-                        rect: ScanFrame.windowFor(
-                          constraints.biggest,
-                          _frameInsets(context),
+                      if (_rejected != null)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Esse código não é uma etiqueta do Mercado Livre.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              shadows: [Shadow(blurRadius: 6)],
+                            ),
+                          ),
                         ),
-                        child: Center(
-                          child: ScanMark(kind: _mark!, serial: _markSerial),
-                        ),
+                      PackageCounterBar(
+                        session: _session,
+                        onOpenList: _openList,
+                        onFinish: _openReview,
                       ),
                     ],
                   ),
                 ),
-              ),
-            Positioned(top: 12, left: 12, right: 12, child: _flashCard()),
-            Positioned(
-              left: 12,
-              right: 12,
-              bottom: 12 + MediaQuery.of(context).padding.bottom,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_rejected != null)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        'Esse código não é uma etiqueta do Mercado Livre.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          shadows: [Shadow(blurRadius: 6)],
-                        ),
-                      ),
-                    ),
-                  PackageCounterBar(
-                    session: _session,
-                    onOpenList: _openList,
-                    onFinish: _openReview,
-                  ),
-                ],
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -705,15 +808,61 @@ class _PackageReaderState extends State<PackageReader>
   );
 }
 
-String _summary(LabelRead read, List<OcrLine> lines, Stopwatch watch) {
+/// O formato do plugin no tipo do parser. Só os dois que o controller pede
+/// chegam aqui; outro qualquer não conta.
+CodeKind? _kindOf(BarcodeFormat format) => switch (format) {
+  BarcodeFormat.qrCode => CodeKind.qr,
+  BarcodeFormat.code128 => CodeKind.linear,
+  _ => null,
+};
+
+/// Os cantos de cada código 1D da captura — só para o desenho de depuração.
+List<List<Offset>> _linearCornersOf(List<ScannedCode> codes) => [
+  for (final code in codes)
+    if (code.kind == CodeKind.linear && code.corners.isNotEmpty) code.corners,
+];
+
+/// O que a leitura conseguiu, para o log de depuração: só sim/não, a letra,
+/// a origem do bairro (o nome do [BairroSource]) e o tempo.
+///
+/// **Nunca** o texto lido, o número do envio nem o CEP — `debugPrint` imprime
+/// em release também, e o que a etiqueta diz é o endereço de outra pessoa.
+///
+/// - `pelo QR`/`pelo código de cima`: de onde veio o número do envio.
+/// - `CEP`: o CEP do destinatário foi lido — com a âncora, ou sem ela e
+///   dentro da mira. É o "CEP não" do teste com a etiqueta vizinha.
+/// - `cidade`: o CEP cai numa das três faixas da região ([cityOfCep]).
+/// - `1D=QR`: o código de cima é o número de algum QR da mesma captura. `-`
+///   quando os dois não vieram juntos — nunca "não", que diria que eles
+///   discordam ([identityFrom]).
+String _summary(
+  LabelRead read,
+  List<OcrLine> lines,
+  Stopwatch watch, {
+  required bool fromQr,
+  required bool? sameIdOnBoth,
+}) {
+  String yesNo(bool value) => value ? 'sim' : 'não';
+
   final bairro = read.bairro != null
       ? 'sim'
+      : read.otherCityBairro != null
+      ? 'cidade não bate'
       : read.rawBairro != null
       ? 'fora da lista'
       : 'não';
-  return '${watch.elapsedMilliseconds} ms, ${lines.length} linhas, '
-      'letra ${read.type == null ? 'não' : packageTypeLetter(read.type!)}, '
-      'bairro $bairro, parada ${read.stopKey == null ? 'não' : 'sim'}';
+  return [
+    '${watch.elapsedMilliseconds} ms',
+    '${lines.length} linhas',
+    fromQr ? 'pelo QR' : 'pelo código de cima',
+    'letra ${read.type == null ? 'não' : packageTypeLetter(read.type!)}',
+    'bairro $bairro',
+    'origem ${read.bairroSource?.name ?? '-'}',
+    'CEP ${yesNo(read.cep != null)}',
+    'cidade ${yesNo(cityOfCep(read.cep) != null)}',
+    'parada ${yesNo(read.stopKey != null)}',
+    '1D=QR ${sameIdOnBoth == null ? '-' : yesNo(sameIdOnBoth)}',
+  ].join(', ');
 }
 
 /// Apaga quadros que sobraram — de uma sessão que o sistema matou no meio do
@@ -749,18 +898,29 @@ class _Flash {
 }
 
 class _DebugFrame {
-  const _DebugFrame(this.size, this.corners, this.lines);
+  const _DebugFrame(this.size, this.corners, this.linearCorners, this.lines);
 
   final Size size;
+
+  /// Os cantos do QR que ancoram a letra; vazio num pacote do código de cima.
   final List<Offset> corners;
+
+  /// Os cantos de cada código 1D da captura, dentro ou fora da mira.
+  final List<List<Offset>> linearCorners;
+
   final List<OcrLine> lines;
 }
 
-/// Desenha os cantos do QR (verde) e as caixas do OCR (amarelo) sobre a
-/// câmera. É o teste de que os dois estão no mesmo espaço de coordenadas: se
-/// a tarja da letra não cair dentro de uma caixa amarela logo abaixo do verde,
-/// a janela da letra está no lugar errado. Só existe em debug, e não escreve
-/// texto nenhum — só retângulos.
+/// Desenha os cantos do QR (verde), os dos códigos de barras (rosa) e as
+/// caixas do OCR (amarelo) sobre a câmera.
+///
+/// É o teste de que tudo está no mesmo espaço de coordenadas. Se a tarja da
+/// letra não cair dentro de uma caixa amarela logo abaixo do verde, a janela
+/// da letra está no lugar errado. Se o rosa não cair em cima do código de
+/// barras, `capture.size` não é o espaço dos cantos do 1D naquela plataforma,
+/// e a mira julga o código de cima no lugar errado — a correção é em
+/// [coverToFrame]. Só existe em debug, e não escreve texto nenhum — só
+/// retângulos.
 class _DebugPainter extends CustomPainter {
   const _DebugPainter(this.frame);
 
@@ -768,17 +928,11 @@ class _DebugPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (frame.size.isEmpty) return;
+    if (frame.size.isEmpty || size.isEmpty) return;
 
-    // O `MobileScanner` desenha a câmera com `BoxFit.cover`.
-    final scale = [
-      size.width / frame.size.width,
-      size.height / frame.size.height,
-    ].reduce((a, b) => a > b ? a : b);
-    final dx = (size.width - frame.size.width * scale) / 2;
-    final dy = (size.height - frame.size.height * scale) / 2;
+    // A mesma conta que leva a mira ao quadro, na outra direção.
     Offset map(Offset point) =>
-        Offset(point.dx * scale + dx, point.dy * scale + dy);
+        coverToView(point, frame: frame.size, view: size);
 
     final ocr = Paint()
       ..color = Colors.yellowAccent
@@ -799,6 +953,18 @@ class _DebugPainter extends CustomPainter {
       canvas.drawPath(
         Path()..addPolygon(frame.corners.map(map).toList(), true),
         qr,
+      );
+    }
+
+    final linear = Paint()
+      ..color = Colors.pinkAccent
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+    for (final corners in frame.linearCorners) {
+      if (corners.length < 2) continue;
+      canvas.drawPath(
+        Path()..addPolygon(corners.map(map).toList(), true),
+        linear,
       );
     }
   }
