@@ -450,11 +450,22 @@ class _PackageReaderState extends State<PackageReader>
   void _setType(String id, PackageType type) =>
       setState(() => _session.setType(id, type));
 
+  void _setBairro(String id, String bairro) =>
+      setState(() => _session.setBairro(id, bairro));
+
   void _remove(String id) => setState(() {
     _session.remove(id);
     _attempts.remove(id);
     _removed.add(id);
     if (_flash?.shipmentId == id) _flash = null;
+  });
+
+  /// O "Desfazer" da lista. Tira o pacote de [_removed] no mesmo
+  /// `setState`: [_onDetect] olha [_removed] antes da sessão, e o pacote que
+  /// voltou mostraria "Tirado da carga" sempre que a câmera o visse.
+  void _restore(PackageEntry entry) => setState(() {
+    _session.restore(entry);
+    _removed.remove(entry.shipmentId);
   });
 
   void _countAgain(String id) => setState(() {
@@ -472,15 +483,28 @@ class _PackageReaderState extends State<PackageReader>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheet) => SizedBox(
-        height: MediaQuery.of(sheet).size.height * 0.75,
-        child: PackageList(
-          session: _session,
-          initialFilter: filter,
-          onRemove: _remove,
-          onSetType: _setType,
-        ),
-      ),
+      builder: (sheet) {
+        final media = MediaQuery.of(sheet);
+        final keyboard = media.viewInsets.bottom;
+        // A busca abre o teclado numérico: sem descontá-lo, ele cobriria as
+        // linhas que a busca acabou de achar.
+        final height = media.size.height * 0.75 - keyboard;
+
+        return Padding(
+          padding: EdgeInsets.only(bottom: keyboard),
+          child: SizedBox(
+            height: height < 240 ? 240 : height,
+            child: PackageList(
+              session: _session,
+              initialFilter: filter,
+              onRemove: _remove,
+              onRestore: _restore,
+              onSetType: _setType,
+              onSetBairro: _setBairro,
+            ),
+          ),
+        );
+      },
     );
 
     if (mounted) setState(() => _sheetOpen = false);
