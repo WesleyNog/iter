@@ -1399,13 +1399,16 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
 - [ ] **19c. O bairro impresso sem âncora, no leiaute real**
   A revisão da 19b mostrou que a regra "uma linha inteira casa exato" quase nunca dispara: na etiqueta real o bairro vem depois da vírgula, na linha da rua, e quebra para a linha de baixo ("…, Rodolfo" / "Teófilo"). Nas duas etiquetas anonimizadas, sem "Endereço:" e com a tabela dizendo outro bairro, o resultado ainda é `cepStreet`, sem marca. O que o Wesley aprovou foi a intenção, "marcar como já acontece quando a etiqueta tem Endereço:", e esta tarefa faz a 19b cumprir isso.
   - Aceite:
-    - No bloco sem âncora (as mesmas linhas de `streetSeen`, dentro da mira), as linhas são juntadas como `_addressOf` junta as da âncora, e o texto depois da última vírgula é comparado **exato** (com os apelidos da cidade, nunca o aproximado) com a lista da cidade do CEP. Se não casar, cada linha inteira é tentada, como hoje.
-    - O resultado é o `printedBairro` da 19b: diferente do bairro da tabela → no máximo `cepOnly`; igual → nada muda.
+    - No bloco sem âncora (as mesmas linhas de `streetSeen`, dentro da mira), as linhas são juntadas como `_addressOf` junta as da âncora, e o texto depois da última vírgula é comparado com a lista da cidade do CEP; depois, cada linha inteira. Se dois textos derem nomes diferentes, vale o que discorda do bairro da tabela (só acrescenta marca).
+    - O casamento é o da cidade do CEP: exato, os apelidos da cidade e, **só para a marca**, a tolerância da cidade (`_onlyNear`, o único candidato), a mesma que o caminho com âncora já usa. O OCR que lê "Hentque Jorge" no lugar de "Henrique Jorge" ainda é o bairro impresso. Um nome parecido nunca vira o bairro do pacote: ele só decide se a leitura fica no máximo `cepOnly`. Igual ao da tabela → nada muda.
     - O bairro impresso continua sem virar o bairro da etiqueta e sem criar conflito, como na 19b.
+    - Mudam, por decisão do orquestrador sobre a intenção aprovada (só mais marcas), dois testes existentes: o da 19b "só o nome exato marca: um parecido, não" ("Papicv" com a tabela Aldeota passa a ser `cepOnly`, com `printedBairro` Papicu), e a segunda asserção do da 19 "a rua de uma vizinha fora da mira não confirma" (com o quadro inteiro, a rua confirma e o "Centro" depois da vírgula marca: `cepOnly`). O ponto desse teste, a mira barrar a vizinha, continua na primeira asserção.
   - Verificar: `flutter test test/unit/packageLabel_test.dart test/unit/packageSession_test.dart`:
-    - as duas etiquetas anonimizadas sem o rótulo "Endereço:", com a rua fictícia na tabela e a tabela dizendo outro bairro da lista → `cepOnly`; com a tabela dizendo o bairro impresso → `cepStreet` (os testes da 19 e da 19b passam sem edição);
+    - as duas etiquetas anonimizadas sem o rótulo "Endereço:", com a rua fictícia na tabela e a tabela dizendo outro bairro da lista → `cepOnly`; com a tabela dizendo o bairro impresso → `cepStreet`;
+    - foto1 e foto2 sem o rótulo: `printedBairro` é o bairro delas;
     - bairro quebrado em duas linhas depois da vírgula → casa;
-    - texto depois da vírgula que não é nome da lista ("casa 2", "apto 101") → nenhuma marca nova.
+    - texto depois da vírgula que não chega perto de nome nenhum ("casa 2", "apto 101") → nenhuma marca nova;
+    - os demais testes da 19 e da 19b passam sem edição.
   - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
 - [x] **20. A ferramenta que gera o asset**
