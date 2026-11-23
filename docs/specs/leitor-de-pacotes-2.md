@@ -1,6 +1,6 @@
 # Spec: Leitor de pacotes 2 — o CEP no lugar do endereço, o código de cima no lugar do QR, e a tela nova
 
-Status: **em implementação na branch `feat/leitor-2`** · feitas até a 23, menos a 21; em curso: 19b, 21 (lista aprovada), 21b (Itaitinga) e 24; depois o checkpoint C no aparelho
+Status: **em implementação na branch `feat/leitor-2`** · feitas até a 23, menos a 21; 19b e 21 feitas; em curso: 19c, 21b (Itaitinga) e 24; depois o checkpoint C no aparelho
 · Escrita em 2026-11-18 · Continua `docs/specs/leitor-de-pacotes.md`, que segue
 valendo em tudo que esta não muda.
 
@@ -1383,7 +1383,7 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - um CEP de logradouro vazio na tabela vira parada própria.
   - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
-- [ ] **19b. Dois lados que discordam sempre marcam**
+- [x] **19b. Dois lados que discordam sempre marcam**
   Três ajustes que as revisões da 19 acharam, aprovados pelo Wesley em 2026-11-19. Os três só acrescentam marca: nenhum faz um bairro errado passar sem aviso.
   - Aceite:
     - **Bairro impresso sem âncora.** No bloco sem "Endereço:" (as linhas que `streetSeen` lê acima do CEP), se uma linha casa **exato** com um nome da lista da cidade do CEP e esse nome é diferente do bairro da tabela, a leitura fica no máximo `cepOnly`, mesmo com a rua confirmada. É a regra do "Nome antigo" estendida ao caso sem âncora (a redivisão de Maracanaú: etiqueta Santo Sátiro, tabela Acaracuzinho). O mesmo teste fecha a rua com nome de bairro confirmando um CEP lido errado.
@@ -1395,6 +1395,18 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - CEP A na tabela com a rua (`cepStreet`), depois CEP B fora da tabela → `cepOnly`; a ordem inversa continua `cepOnly`;
     - dois CEPs diferentes → `stopKey` nulo; o mesmo CEP duas vezes → a parada de sempre.
   - Arquivos: `lib/Utils/packageLabel.dart`, `lib/Utils/packageSession.dart`, `test/unit/packageLabel_test.dart`, `test/unit/packageSession_test.dart`
+
+- [ ] **19c. O bairro impresso sem âncora, no leiaute real**
+  A revisão da 19b mostrou que a regra "uma linha inteira casa exato" quase nunca dispara: na etiqueta real o bairro vem depois da vírgula, na linha da rua, e quebra para a linha de baixo ("…, Rodolfo" / "Teófilo"). Nas duas etiquetas anonimizadas, sem "Endereço:" e com a tabela dizendo outro bairro, o resultado ainda é `cepStreet`, sem marca. O que o Wesley aprovou foi a intenção, "marcar como já acontece quando a etiqueta tem Endereço:", e esta tarefa faz a 19b cumprir isso.
+  - Aceite:
+    - No bloco sem âncora (as mesmas linhas de `streetSeen`, dentro da mira), as linhas são juntadas como `_addressOf` junta as da âncora, e o texto depois da última vírgula é comparado **exato** (com os apelidos da cidade, nunca o aproximado) com a lista da cidade do CEP. Se não casar, cada linha inteira é tentada, como hoje.
+    - O resultado é o `printedBairro` da 19b: diferente do bairro da tabela → no máximo `cepOnly`; igual → nada muda.
+    - O bairro impresso continua sem virar o bairro da etiqueta e sem criar conflito, como na 19b.
+  - Verificar: `flutter test test/unit/packageLabel_test.dart test/unit/packageSession_test.dart`:
+    - as duas etiquetas anonimizadas sem o rótulo "Endereço:", com a rua fictícia na tabela e a tabela dizendo outro bairro da lista → `cepOnly`; com a tabela dizendo o bairro impresso → `cepStreet` (os testes da 19 e da 19b passam sem edição);
+    - bairro quebrado em duas linhas depois da vírgula → casa;
+    - texto depois da vírgula que não é nome da lista ("casa 2", "apto 101") → nenhuma marca nova.
+  - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
 - [x] **20. A ferramenta que gera o asset**
   `tool/cepTable.dart`, escrita para o formato do download e testada com um CSV inventado.
@@ -1437,7 +1449,7 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - rodar sobre o download real sai com 0.
   - Arquivos: `tool/cepTable.dart`, `test/unit/cepTableTool_test.dart`, `.gitignore`
 
-- [ ] **21. A lista de bairros (D5)**
+- [x] **21. A lista de bairros (D5)**
   Os nomes que a tabela e a etiqueta usam e a lista não tem, um por um, com o diff aprovado. A pergunta do Parque Santa Maria foi respondida (apelido de Santa Maria). No download de 2026-11-19, o bloco do D5 trouxe 20 nomes de Fortaleza, 17 de Caucaia e 3 de Maracanaú.
   - Aceite:
     - Cada nome do bloco do stderr da 20 vira um destes:
