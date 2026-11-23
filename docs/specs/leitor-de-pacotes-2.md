@@ -1,6 +1,6 @@
 # Spec: Leitor de pacotes 2 — o CEP no lugar do endereço, o código de cima no lugar do QR, e a tela nova
 
-Status: **em implementação na branch `feat/leitor-2`** · feitas até a 23, menos a 21 (lista de bairros, esperando aprovação nome por nome); depois a 24 e o checkpoint C no aparelho
+Status: **em implementação na branch `feat/leitor-2`** · feitas até a 23, menos a 21; em curso: 19b, 21 (lista aprovada), 21b (Itaitinga) e 24; depois o checkpoint C no aparelho
 · Escrita em 2026-11-18 · Continua `docs/specs/leitor-de-pacotes.md`, que segue
 valendo em tudo que esta não muda.
 
@@ -1383,6 +1383,19 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - um CEP de logradouro vazio na tabela vira parada própria.
   - Arquivos: `lib/Utils/packageLabel.dart`, `test/unit/packageLabel_test.dart`
 
+- [ ] **19b. Dois lados que discordam sempre marcam**
+  Três ajustes que as revisões da 19 acharam, aprovados pelo Wesley em 2026-11-19. Os três só acrescentam marca: nenhum faz um bairro errado passar sem aviso.
+  - Aceite:
+    - **Bairro impresso sem âncora.** No bloco sem "Endereço:" (as linhas que `streetSeen` lê acima do CEP), se uma linha casa **exato** com um nome da lista da cidade do CEP e esse nome é diferente do bairro da tabela, a leitura fica no máximo `cepOnly`, mesmo com a rua confirmada. É a regra do "Nome antigo" estendida ao caso sem âncora (a redivisão de Maracanaú: etiqueta Santo Sátiro, tabela Acaracuzinho). O mesmo teste fecha a rua com nome de bairro confirmando um CEP lido errado.
+    - **Dois CEPs, as duas ordens.** Quando o mesmo pacote recebe dois valores de CEP diferentes, ele fica no máximo `cepOnly`, qualquer que seja a ordem. Hoje só "primeiro fora da tabela, depois na tabela" marca; "primeiro na tabela com a rua, depois outro fora dela" fica `cepStreet`.
+    - **A parada nesse caso.** Com dois valores de CEP diferentes no mesmo pacote, `stopKey` vira nulo: o pacote é parada própria. O erro vai para mais paradas, nunca junta dois endereços.
+    - Fica como está: o primeiro CEP na tabela com bairro fora da lista conta como "fora da tabela" (os dois caminhos marcam).
+  - Verificar: `flutter test test/unit/packageLabel_test.dart test/unit/packageSession_test.dart`, com tabelas inline e CEPs fictícios:
+    - sem âncora, "Papicu" impresso acima do CEP, tabela diz Aldeota com a rua confirmada → `cepOnly`; com o bairro impresso igual ao da tabela → `cepStreet` (os fixtures sem rótulo da 19 continuam `cepStreet`, sem edição);
+    - CEP A na tabela com a rua (`cepStreet`), depois CEP B fora da tabela → `cepOnly`; a ordem inversa continua `cepOnly`;
+    - dois CEPs diferentes → `stopKey` nulo; o mesmo CEP duas vezes → a parada de sempre.
+  - Arquivos: `lib/Utils/packageLabel.dart`, `lib/Utils/packageSession.dart`, `test/unit/packageLabel_test.dart`, `test/unit/packageSession_test.dart`
+
 - [x] **20. A ferramenta que gera o asset**
   `tool/cepTable.dart`, escrita para o formato do download e testada com um CSV inventado.
   - Aceite:
@@ -1440,6 +1453,12 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
       - Granja Lisboa (Caucaia), Área Rural de Caucaia e Área Rural de Maracanaú ficam como "conhecidos sem bairro";
       - os apelidos de grafia aparecem no diff para aprovação: Manuel Sátiro → Manoel Sátiro, Manoel Dias Branco → Manuel Dias Branco, Guajiru → Guajeru, Parque Genibaú → Genibaú e Parque São Gerardo → São Gerardo - Caucaia;
       - o Parque Santa Maria de Fortaleza vira apelido de Santa Maria (resposta de 2026-11-19).
+    - **Aprovado pelo Wesley em 2026-11-19**, sobre o bloco do D5 do download de 2026-11-19 (é a aprovação nome por nome; o diff não pode ter nome fora desta lista):
+      - Fortaleza, linhas novas (bairros oficiais que faltavam): Lagoa Redonda, Álvaro Weyne, Monte Castelo, Aracapé, Jóquei Clube, Novo Mondubim, Ancuri, Alto da Balança, Padre Andrade, Parquelândia, Coaçu, José Bonifácio, Jardim Cearense, Parque Presidente Vargas e Moura Brasil. O Ancuri volta à lista de Fortaleza: os 87 CEPs com esse nome são da faixa de Fortaleza.
+      - Caucaia, linhas novas: Padre Júlio Maria, São Miguel, Tabapuá Brasília, Paumirim, Padre Romualdo, Urucutuba e Junco. Apelido: Tabapuá Brasília II → Tabapuá Brasília. O qualificador "(Jurema)" sai por `stripCorreiosQualifier`.
+      - Maracanaú, linhas novas: Menino Jesus de Praga e Santo Antônio.
+      - Os já decididos no plano: Carrapicho, Santo Sátiro, Pajuçara Park, Parque Tropical, Senador José Afonso Sancho e Santa Edwiges; os distritos de Caucaia (Catuana, Bom Princípio, Guararu, Mirambé, Tucunduba e Sítios Novos); os apelidos Boa Vista-Castelão → Boa Vista, Manuel Sátiro → Manoel Sátiro, Manoel Dias Branco → Manuel Dias Branco, Guajiru → Guajeru, Parque Genibaú → Genibaú, Parque Santa Maria → Santa Maria (Fortaleza) e Parque São Gerardo → São Gerardo - Caucaia; e os conhecidos sem bairro Granja Lisboa (Caucaia), Área Rural de Caucaia e Área Rural de Maracanaú.
+      - A cidade de cada nome que a etiqueta imprime e a tabela não tem é a que o plano mediu; nome que colidir com outra cidade ganha o sufixo dela, como "Centro - Caucaia".
     - Nada é renomeado nem removido. "Jereissati" sem I/II não entra, e "Jurema" fica. Nome que colide com o de outra cidade nunca entra sem sufixo (o invariante da 3 acusa).
     - O Wesley aprova o diff de `bairros.dart` nome por nome antes do commit.
   - Verificar:
@@ -1449,6 +1468,23 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
       - "Parque Santa Maria" lido com CEP de Fortaleza → Santa Maria, e com CEP de Maracanaú → o Parque Santa Maria de lá;
       - os fixtures das fotos verdes **sem edição**. Nome novo alarga a vizinhança do aproximado, e a regra do único pode transformar um acerto de hoje em `null`.
   - Arquivos: `lib/Utils/bairros.dart`, `test/unit/cepTable_test.dart`, `test/unit/packageLabel_test.dart`
+
+- [ ] **21b. Itaitinga, a quarta cidade**
+  Pedido do Wesley em 2026-11-19: o Ancuri de lá e o resto da cidade precisam existir no app.
+  - Aceite:
+    - `RegionCity.itaitinga('Itaitinga')`, com `itaitinga_bairros` em `bairros.dart` e em `bairrosDaRegiao`. Todo `switch` sobre `RegionCity` ganha o caso, sem `default`.
+    - `cityOfCep`: Itaitinga é 61880000–61889999 (faixa dos Correios; no download de 2026-11-19, os 10 CEPs desse bloco são todos de Itaitinga, id 4361 no `cities.csv`). A ferramenta da 20 passa a aceitar "Itaitinga" e "… (Itaitinga)" pelo nome, e o teste das faixas continua conferindo `cepRanges` contra `cityOfCep` em cada borda.
+    - A lista. O CEP Aberto só tem 10 CEPs da cidade, porque quase toda ela usa o CEP geral 61880-000; a lista vem dos nomes do CEP Aberto e da relação pública de 20 bairros (cepsbrasil.com.br, 2026-11-19): Ancuri, Angorá, Antônio Miguel, Barrocão, Boa Esperança, Caracanga, Carapió, Centro, Gereraú, Jabuti, Jibóia, Lagoa de Dentro, Parque Dom Pedro, Parque Genezaré, Parque Santo Antônio, Pedras, Ponta da Serra, Riachão e Vila Machado. Nome que já existe em outra cidade ganha o sufixo: "Ancuri - Itaitinga", "Centro - Itaitinga", "Boa Esperança - Itaitinga", "Pedras - Itaitinga" e o que mais o invariante acusar. Nada de outra cidade é renomeado.
+    - Grafias do CEP Aberto: Jubuti → Jabuti e Parque Dom Pedro II → Parque Dom Pedro, em `correiosAliases`. "Área Rural de Itaitinga" fica em `correiosNamesWithoutBairro`.
+    - O CEP geral 61880-000 cobre a cidade: na tabela ele vem sem logradouro (`coversLocality`), e `isDistrictCep` passa a devolver `true` para ele também, para a parada ficar certa sem a tabela. Quase toda Itaitinga é esse CEP, e CEP + número juntaria a "Rua A, 100" com a "Rua B, 100".
+    - Fora da faixa, nada muda: um CEP de Itaitinga lido antes desta tarefa caía em "sem cidade"; agora casa só com a lista de Itaitinga.
+  - Verificar: `flutter test test/unit/bairros_test.dart test/unit/cepTable_test.dart test/unit/cepTableTool_test.dart test/unit/packageLabel_test.dart`:
+    - `cityOfCep` nas bordas 61879999, 61880000, 61889999 e 61890000;
+    - "Ancuri" com CEP de Fortaleza → Ancuri; com CEP de Itaitinga → "Ancuri - Itaitinga"; "Centro" com CEP de Itaitinga → "Centro - Itaitinga";
+    - `bairroFromCorreios(itaitinga, 'Jubuti')` → Jabuti; `'Gereraú'` → Gereraú;
+    - `isDistrictCep('61880000')` e uma etiqueta com 61880-000 → parada própria;
+    - os invariantes de colisão e de override com a cidade nova; os fixtures das fotos sem edição.
+  - Arquivos: `lib/Utils/bairros.dart`, `lib/Utils/cepTable.dart`, `tool/cepTable.dart`, os testes deles e, se o compilador pedir um caso novo, o arquivo do `switch`.
 
 - [x] **22. O carregador**
   O leitor carrega a tabela num isolate quando a tela abre. Sem o asset, recebe `null` e segue como hoje.
