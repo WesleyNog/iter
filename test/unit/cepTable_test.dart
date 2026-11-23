@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/Utils/bairros.dart';
 import 'package:iter/Utils/cepTable.dart';
+import 'package:iter/services/cepTableAsset.dart' show cepTableAsset;
 
 /// Uma linha do asset: CEP, cidade, bairro dos Correios e logradouro,
 /// separados por tab. Os CEPs destes testes são todos inventados.
@@ -561,5 +564,131 @@ void main() {
     expect(cepAbertoNotice, contains('CEP Aberto'));
     expect(cepAbertoNotice, contains('cepaberto.com'));
     expect(cepAbertoNotice, contains('ODbL'));
+  });
+
+  // A 24: o asset de verdade, gerado por tool/cepTable.dart. Mexer na lista
+  // de bairros, nos apelidos ou trocar o download aparece aqui, e não no
+  // aparelho. Lido do disco, como o teste das bandeiras dos postos: o
+  // carregador real faria Isolate.run, que este teste não precisa.
+  group('o asset', () {
+    final file = File(cepTableAsset);
+    late final text = file.readAsStringSync();
+    late final table = CepTable.parse(text);
+    late final rows = [
+      for (final line in text.split('\n'))
+        if (line.isNotEmpty && !line.startsWith('#')) line.split('\t'),
+    ];
+
+    test('o arquivo existe', () {
+      expect(file.existsSync(), isTrue, reason: cepTableAsset);
+    });
+
+    test('o cabeçalho dá o crédito, a licença e a data do download', () {
+      // A ODbL pede o crédito e a licença junto do banco derivado; a data
+      // diz de qual download o bairro de cada CEP saiu.
+      expect(table.header, contains('CEP Aberto'));
+      expect(table.header, contains('ODbL'));
+      expect(
+        table.header,
+        contains('https://opendatacommons.org/licenses/odbl/1-0/'),
+      );
+      expect(table.header, matches(RegExp(r'baixado em \d{4}-\d{2}-\d{2}')));
+    });
+
+    test('nenhuma linha malformada, e mais de 15 mil CEPs', () {
+      expect(table.malformedLines, 0);
+      expect(table.length, greaterThan(15000));
+      expect(table.length, rows.length);
+    });
+
+    test('os CEPs são estritamente crescentes', () {
+      // A ferramenta ordena: um CEP fora de ordem quer dizer que o arquivo
+      // não saiu dela, ou saiu e foi mexido à mão.
+      final ceps = [for (final fields in rows) int.tryParse(fields.first)];
+      expect(ceps, isNot(contains(null)));
+
+      var outOfOrder = -1;
+      for (var i = 1; i < ceps.length; i++) {
+        if (ceps[i]! <= ceps[i - 1]!) {
+          outOfOrder = i;
+          break;
+        }
+      }
+      expect(outOfOrder, -1, reason: 'a primeira linha de dado fora de ordem');
+    });
+
+    test('a cidade de cada linha é a da faixa do CEP', () {
+      // Pela faixa, e não por uma lista de cidades escrita aqui: Itaitinga
+      // entra como as outras três, e uma quinta cidade também entraria.
+      final wrong = <String>[
+        for (final fields in rows)
+          if (fields.length != 4 || cityOfCep(fields[0])?.label != fields[1])
+            fields.join(' | '),
+      ];
+      expect(wrong, isEmpty, reason: '${wrong.length} linha(s)');
+      expect(
+        table.entries.every((entry) => entry.city == cityOfCep(entry.cep)),
+        isTrue,
+      );
+    });
+
+    test('todo bairro dos Correios casa, ou é um conhecido sem bairro', () {
+      // O bloco do D5 de novo, agora sobre o asset embarcado: a falha lista
+      // todos os nomes, com quantos CEPs usam cada um, prontos para virar
+      // linha da lista, apelido ou conhecido sem bairro.
+      final unmatched = <String, int>{};
+      for (final entry in table.entries) {
+        final name = entry.correiosBairro;
+        if (name == null || entry.bairro != null) continue;
+        if (correiosNamesWithoutBairro[entry.city]?.contains(name) ?? false) {
+          continue;
+        }
+        final key = '${entry.city.label}: $name';
+        unmatched[key] = (unmatched[key] ?? 0) + 1;
+      }
+
+      final ranked = unmatched.entries.toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+      expect(
+        unmatched,
+        isEmpty,
+        reason: [
+          '${unmatched.length} nome(s) sem bairro na lista:',
+          for (final MapEntry(key: name, value: count) in ranked)
+            '- $name: $count CEP(s)',
+        ].join('\n'),
+      );
+    });
+
+    test('o pubspec declara o arquivo, e não a pasta', () {
+      // Declarado e ausente quebra o build; presente e não declarado, o
+      // carregador devolve null em silêncio. O arquivo, e não a pasta, para
+      // nada mais que caia em assets/data/ embarcar.
+      final lines = [
+        for (final line in File('pubspec.yaml').readAsLinesSync()) line.trim(),
+      ];
+      expect(lines, contains('- $cepTableAsset'));
+      expect(lines, isNot(contains('- assets/data/')));
+      expect(lines, isNot(contains('- assets/data')));
+    });
+
+    test('a cópia do site/ tem os mesmos bytes', () {
+      // É a oferta da tabela derivada que a ODbL exige, servida pelo
+      // Hosting: uma cópia diferente ofereceria outro banco.
+      final asset = file.readAsBytesSync();
+      final site = File('site/dados/ceps_rmf.tsv');
+      expect(site.existsSync(), isTrue, reason: site.path);
+
+      final offered = site.readAsBytesSync();
+      expect(offered.length, asset.length);
+      var firstDifference = -1;
+      for (var i = 0; i < asset.length; i++) {
+        if (offered[i] != asset[i]) {
+          firstDifference = i;
+          break;
+        }
+      }
+      expect(firstDifference, -1, reason: 'primeiro byte diferente');
+    });
   });
 }

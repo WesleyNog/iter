@@ -107,6 +107,7 @@ flutter:
     - assets/images/
     - assets/logo/
     - assets/Icon/
+    - assets/data/ceps_rmf.tsv
     - .env
 
   # An image asset can refer to one or more resolution-specific "variants", see

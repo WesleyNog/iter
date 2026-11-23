@@ -1537,6 +1537,20 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
        - A régua: presente **e** com o mesmo bairro ≥ 80% na região. No espelho, foram 89,4% presentes e 83,4% concordando.
        - Abaixo da régua, parar e voltar com os números, pela regra do D2.
        - Caucaia e Maracanaú abaixo da régua não param a tarefa (Decidido no plano).
+       - **Medido em 2026-11-23, sobre o download de 2026-11-19.** O asset gerado tem 20.220 CEPs (Fortaleza 16.195, Caucaia 2.453, Maracanaú 1.562, Itaitinga 10), 1.015.240 bytes, nenhuma linha malformada e nenhum nome no bloco do D5. Contra os 6.130 CEPs da amostra ViaCEP, lidos o asset pelo `CepTable.parse` e os dois lados pelo `bairroFromCorreios` do próprio app:
+
+         | cidade | amostra | presente | presente e mesmo bairro, nome cru | presente e mesmo bairro, pela lista | os dois na lista, discordando |
+         |---|---|---|---|---|---|
+         | **região** | 6.130 | **89,4%** | **83,3%** | **86,6%** | 77 (1,3%) |
+         | Fortaleza | 4.076 | 93,9% | 88,3% | 93,4% | 21 (0,5%) |
+         | Caucaia | 1.137 | 75,0% | 73,1% | 73,1% | 6 (0,5%) |
+         | Maracanaú | 917 | 87,5% | 73,6% | 73,6% | 50 (5,5%) |
+         | Itaitinga | 0 | — | — | — | — |
+
+         - A região passa a régua pelos dois critérios.
+         - "Nome cru" é o critério da régua de 2026-11-18: sem parênteses, pela chave normalizada. O script antigo dá 83,4% sobre o mesmo download, porque conta bairro vazio igual a vazio. "Pela lista" é o bairro que o app grava: só conta quando os dois lados dão o mesmo nome da lista. A diferença está toda em Fortaleza, onde os apelidos e o override juntam grafias.
+         - Caucaia e Maracanaú ficam abaixo, como no espelho, e não param a tarefa. Os 50 discordantes de Maracanaú são todos a redivisão: Acaracuzinho/Santo Sátiro (18), Alto Alegre II/Senador José Afonso Sancho (15), Pajuçara/Pajuçara Park (10) e Pajuçara/Parque Tropical (7). É o risco "A tabela velha de Maracanaú", que a 25 conta.
+         - A amostra não tem nenhum CEP de Itaitinga: foi coletada por rua em Fortaleza, Caucaia e Maracanaú. A cidade fica sem medida.
     3. **Commit único.** O Flutter quebra o build com asset declarado e ausente, e o carregador devolve `null` em silêncio com asset presente e não declarado. Por isso entram juntos:
        - o TSV;
        - a cópia idêntica em `site/dados/ceps_rmf.tsv`, que é a oferta da tabela derivada exigida pela ODbL;
@@ -1551,6 +1565,7 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
          - o `pubspec.yaml` declara o arquivo;
          - a cópia do `site/` tem os mesmos bytes;
        - na spec, os números medidos (região e por cidade) e a data do download.
+       - **O grep de privacidade não olha os dois TSV; uma prova mais forte olha.** Decidido pelo Wesley em 2026-11-23. A tabela traz toda rua da região, então traz também as linhas do CEP Aberto dos dois CEPs reais das fotos, com as ruas reais. É dado público, sem nome nem número, e nada no repositório diz quais linhas estavam nas fotos. Tirar essas linhas faria o contrário: um buraco em 2 de 20.220 apontaria para os destinatários. O lugar do grep, nos dois arquivos, é a prova de que nada das etiquetas entrou neles: regerar com a ferramenta a partir do download, fora do repositório, e `cmp` com os dois, que têm de ser idênticos byte a byte. No resto do repositório o grep vale como antes: `git diff HEAD -- . ':!assets/data/ceps_rmf.tsv' ':!site/dados/ceps_rmf.tsv' | grep -F -f <lista>` não imprime nada.
     4. **Deploy do Hosting, só com o ok do Wesley:** `firebase deploy --only hosting --project iter-mn`. É o único passo voltado para fora.
   - Verificar:
     - `flutter test test/unit/cepTable_test.dart`;
