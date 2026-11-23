@@ -1,6 +1,6 @@
 # Spec: Leitor de pacotes 2 — o CEP no lugar do endereço, o código de cima no lugar do QR, e a tela nova
 
-Status: **em implementação na branch `feat/leitor-2`** · feitas até a 23, menos a 21; 19b e 21 feitas; em curso: 19c, 21b (Itaitinga) e 24; depois o checkpoint C no aparelho
+Status: **em implementação na branch `feat/leitor-2`** · feitas até a 24, com 19b, 19c, 21 e 21b (Itaitinga); a tabela está no app e no site; próximo: o checkpoint C no iPhone, depois a 25 (carga real) e a 26 (documentação)
 · Escrita em 2026-11-18 · Continua `docs/specs/leitor-de-pacotes.md`, que segue
 valendo em tudo que esta não muda.
 
@@ -1396,7 +1396,7 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - dois CEPs diferentes → `stopKey` nulo; o mesmo CEP duas vezes → a parada de sempre.
   - Arquivos: `lib/Utils/packageLabel.dart`, `lib/Utils/packageSession.dart`, `test/unit/packageLabel_test.dart`, `test/unit/packageSession_test.dart`
 
-- [ ] **19c. O bairro impresso sem âncora, no leiaute real**
+- [x] **19c. O bairro impresso sem âncora, no leiaute real**
   A revisão da 19b mostrou que a regra "uma linha inteira casa exato" quase nunca dispara: na etiqueta real o bairro vem depois da vírgula, na linha da rua, e quebra para a linha de baixo ("…, Rodolfo" / "Teófilo"). Nas duas etiquetas anonimizadas, sem "Endereço:" e com a tabela dizendo outro bairro, o resultado ainda é `cepStreet`, sem marca. O que o Wesley aprovou foi a intenção, "marcar como já acontece quando a etiqueta tem Endereço:", e esta tarefa faz a 19b cumprir isso.
   - Aceite:
     - No bloco sem âncora (as mesmas linhas de `streetSeen`, dentro da mira), as linhas são juntadas como `_addressOf` junta as da âncora, e o texto depois da última vírgula é comparado com a lista da cidade do CEP; depois, cada linha inteira. Se dois textos derem nomes diferentes, vale o que discorda do bairro da tabela (só acrescenta marca).
@@ -1484,12 +1484,12 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
       - os fixtures das fotos verdes **sem edição**. Nome novo alarga a vizinhança do aproximado, e a regra do único pode transformar um acerto de hoje em `null`.
   - Arquivos: `lib/Utils/bairros.dart`, `test/unit/cepTable_test.dart`, `test/unit/packageLabel_test.dart`
 
-- [ ] **21b. Itaitinga, a quarta cidade**
+- [x] **21b. Itaitinga, a quarta cidade**
   Pedido do Wesley em 2026-11-19: o Ancuri de lá e o resto da cidade precisam existir no app.
   - Aceite:
     - `RegionCity.itaitinga('Itaitinga')`, com `itaitinga_bairros` em `bairros.dart` e em `bairrosDaRegiao`. Todo `switch` sobre `RegionCity` ganha o caso, sem `default`.
     - `cityOfCep`: Itaitinga é 61880000–61889999 (faixa dos Correios; no download de 2026-11-19, os 10 CEPs desse bloco são todos de Itaitinga, id 4361 no `cities.csv`). A ferramenta da 20 passa a aceitar "Itaitinga" e "… (Itaitinga)" pelo nome, e o teste das faixas continua conferindo `cepRanges` contra `cityOfCep` em cada borda.
-    - A lista. O CEP Aberto só tem 10 CEPs da cidade, porque quase toda ela usa o CEP geral 61880-000; a lista vem dos nomes do CEP Aberto e da relação pública de 20 bairros (cepsbrasil.com.br, 2026-11-19): Ancuri, Angorá, Antônio Miguel, Barrocão, Boa Esperança, Caracanga, Carapió, Centro, Gereraú, Jabuti, Jibóia, Lagoa de Dentro, Parque Dom Pedro, Parque Genezaré, Parque Santo Antônio, Pedras, Ponta da Serra, Riachão e Vila Machado. Nome que já existe em outra cidade ganha o sufixo: "Ancuri - Itaitinga", "Centro - Itaitinga", "Boa Esperança - Itaitinga", "Pedras - Itaitinga" e o que mais o invariante acusar. Nada de outra cidade é renomeado.
+    - A lista. O CEP Aberto só tem 10 CEPs da cidade, porque quase toda ela usa o CEP geral 61880-000; a lista vem dos nomes do CEP Aberto e da relação pública de cepsbrasil.com.br (2026-11-19), que diz 20 bairros e nomeia estes 19: Ancuri, Angorá, Antônio Miguel, Barrocão, Boa Esperança, Caracanga, Carapió, Centro, Gereraú, Jabuti, Jibóia, Lagoa de Dentro, Parque Dom Pedro, Parque Genezaré, Parque Santo Antônio, Pedras, Ponta da Serra, Riachão e Vila Machado. Nome que já existe em outra cidade ganha o sufixo: "Ancuri - Itaitinga", "Centro - Itaitinga", "Boa Esperança - Itaitinga", "Pedras - Itaitinga" e o que mais o invariante acusar. Nada de outra cidade é renomeado.
     - Grafias do CEP Aberto: Jubuti → Jabuti e Parque Dom Pedro II → Parque Dom Pedro, em `correiosAliases`. "Área Rural de Itaitinga" fica em `correiosNamesWithoutBairro`.
     - O CEP geral 61880-000 cobre a cidade: na tabela ele vem sem logradouro (`coversLocality`), e `isDistrictCep` passa a devolver `true` para ele também, para a parada ficar certa sem a tabela. Quase toda Itaitinga é esse CEP, e CEP + número juntaria a "Rua A, 100" com a "Rua B, 100".
     - Fora da faixa, nada muda: um CEP de Itaitinga lido antes desta tarefa caía em "sem cidade"; agora casa só com a lista de Itaitinga.
@@ -1529,7 +1529,7 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
   - Verificar: `flutter test test/widget/packageReview_test.dart`: a linha aparece com um pacote `cepOnly` na sessão e some sem nenhum.
   - Arquivos: `lib/widget/packageReview.dart`, `test/widget/packageReview_test.dart`
 
-- [ ] **24. O asset**
+- [x] **24. O asset**
   O commit de dados: tabela, cópia no Hosting, `pubspec` e teste do asset, juntos.
   - Aceite, em ordem:
     1. **Gerar.** `mkdir -p assets/data`, depois `dart run tool/cepTable.dart … -o assets/data/ceps_rmf.tsv` sai com 0. Nunca com `>`: o `dart run` do Dart 3.11 escreve "Running build hooks..." no stdout antes do `main`, e isso iria parar na frente do cabeçalho. Esperado: ~20 mil linhas e ~1 MB; o espelho de 2023-09 deu 20.193 linhas e 1.013.326 bytes.
@@ -1566,7 +1566,7 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
          - a cópia do `site/` tem os mesmos bytes;
        - na spec, os números medidos (região e por cidade) e a data do download.
        - **O grep de privacidade não olha os dois TSV; uma prova mais forte olha.** Decidido pelo Wesley em 2026-11-23. A tabela traz toda rua da região, então traz também as linhas do CEP Aberto dos dois CEPs reais das fotos, com as ruas reais. É dado público, sem nome nem número, e nada no repositório diz quais linhas estavam nas fotos. Tirar essas linhas faria o contrário: um buraco em 2 de 20.220 apontaria para os destinatários. O lugar do grep, nos dois arquivos, é a prova de que nada das etiquetas entrou neles: regerar com a ferramenta a partir do download, fora do repositório, e `cmp` com os dois, que têm de ser idênticos byte a byte. No resto do repositório o grep vale como antes: `git diff HEAD -- . ':!assets/data/ceps_rmf.tsv' ':!site/dados/ceps_rmf.tsv' | grep -F -f <lista>` não imprime nada.
-    4. **Deploy do Hosting, só com o ok do Wesley:** `firebase deploy --only hosting --project iter-mn`. É o único passo voltado para fora.
+    4. **Deploy do Hosting, só com o ok do Wesley:** `firebase deploy --only hosting --project iter-mn`. Feito com o ok dele em 2026-11-23 (release do canal live às 16:25 UTC), junto com o link na página inicial, o endereço do site no crédito do leitor e o parágrafo das etiquetas na política de privacidade, os três também aprovados por ele. É o único passo voltado para fora.
   - Verificar:
     - `flutter test test/unit/cepTable_test.dart`;
     - `df -h` e depois `flutter build apk --release`, anotando o aumento do pacote (~200 KB esperados).
