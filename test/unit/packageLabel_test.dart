@@ -2295,4 +2295,186 @@ void main() {
       }
     });
   });
+
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 19b. Quadros feitos à mão no
+  // leiaute da foto 1, sem a âncora: uma rua inventada, o bairro sozinho na
+  // linha de baixo e o CEP fictício. A rua confirma em todos; é o bairro
+  // impresso que decide a marca.
+  group('o bairro impresso sem a âncora', () {
+    final l = _on(_foto1Size);
+    final mira = Offset.zero & _foto1Size;
+
+    /// Sem "Endereço:": a rua, [bairro] sozinho logo abaixo dela e colado
+    /// acima do CEP, e o CEP.
+    List<OcrLine> semAncora(String bairro, {String cep = _cep}) => [
+      l('Rua Alfa Beta 100,', .67, .10, .48, .03),
+      l(bairro, .69, .10, .08, .02),
+      l('CEP: $cep', .73, .09, .21, .02),
+    ];
+
+    CepTable tabela(
+      String bairro, {
+      String cep = _cep,
+      String cidade = 'Fortaleza',
+      String rua = 'Rua Alfa Beta',
+    }) => CepTable.parse('$cep\t$cidade\t$bairro\t$rua');
+
+    test('"Papicu" impresso acima do CEP e a tabela diz Aldeota, com a rua '
+        'confirmada: no máximo sem confirmação', () {
+      final read = _readWith(
+        semAncora('Papicu'),
+        tabela('Aldeota'),
+        window: mira,
+      );
+
+      // Sem a âncora, o texto não dá bairro: o impresso só marca. Nem é o
+      // nome lido, que seria um conflito.
+      expect(read.bairro, isNull);
+      expect(read.rawBairro, isNull);
+      expect(read.printedBairro, 'Papicu');
+      expect(read.cepBairro, 'Aldeota');
+      expect(read.streetConfirmed, isTrue);
+      expect(read.bairroSource, BairroSource.cepOnly);
+
+      final entry = PackageEntry.fromRead(read);
+      expect(entry.bairro, 'Aldeota');
+      expect(entry.bairroSource, BairroSource.cepOnly);
+      // O quadro feito à mão não tem a tarja: o "?" vem junto.
+      expect(entry.checkReasons, contains(CheckReason.cepSemConfirmacao));
+    });
+
+    test('o bairro impresso igual ao da tabela: confirmado pela rua', () {
+      final read = _readWith(
+        semAncora('Papicu'),
+        tabela('Papicu'),
+        window: mira,
+      );
+
+      expect(read.printedBairro, 'Papicu');
+      expect(read.bairroSource, BairroSource.cepStreet);
+      expect(PackageEntry.fromRead(read).bairroSource, BairroSource.cepStreet);
+    });
+
+    test('a rua com nome de bairro não confirma um CEP lido errado', () {
+      // A etiqueta diz Papicu, e o CEP saiu com um dígito errado: o vizinho
+      // é de Aldeota, numa rua que leva o nome do bairro impresso. As duas
+      // palavras dela estão no bloco, e a rua sozinha confirmaria o CEP
+      // errado.
+      final lines = semAncora('Papicu', cep: _cepVizinha);
+      final vizinho = tabela(
+        'Aldeota',
+        cep: _cepVizinha,
+        rua: 'Rua Papicu Alfa',
+      );
+      expect(streetSeen('Rua Papicu Alfa', lines, window: mira), isTrue);
+
+      final read = _readWith(lines, vizinho, window: mira);
+      expect(read.cep, _cepVizinha);
+      expect(read.streetConfirmed, isTrue);
+      expect(read.printedBairro, 'Papicu');
+      expect(read.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('só o nome exato marca: um parecido, não', () {
+      final read = _readWith(
+        semAncora('Papicv'),
+        tabela('Aldeota'),
+        window: mira,
+      );
+
+      expect(read.printedBairro, isNull);
+      expect(read.bairroSource, BairroSource.cepStreet);
+    });
+
+    test('o apelido dos Correios conta como o nome', () {
+      expect(
+        _readWith(
+          semAncora('Ellery'),
+          tabela('Vila Ellery'),
+          window: mira,
+        ).bairroSource,
+        BairroSource.cepStreet,
+      );
+
+      final outro = _readWith(
+        semAncora('Ellery'),
+        tabela('Aldeota'),
+        window: mira,
+      );
+      expect(outro.printedBairro, 'Vila Ellery');
+      expect(outro.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('na lista da cidade do CEP: "Centro" com CEP de Caucaia', () {
+      String? origem(String bairro) => _readWith(
+        semAncora('Centro', cep: _cepCaucaia),
+        tabela(bairro, cep: _cepCaucaia, cidade: 'Caucaia'),
+        window: mira,
+      ).bairroSource?.name;
+
+      expect(origem('Centro'), BairroSource.cepStreet.name);
+      expect(origem('Icaraí'), BairroSource.cepOnly.name);
+    });
+
+    test('só as linhas que streetSeen lê: em outra coluna, longe do CEP ou '
+        'fora da mira, o impresso não marca', () {
+      // A rua colada acima do CEP, sozinha no bloco.
+      final rua = l('Rua Alfa Beta 100,', .70, .10, .40, .02);
+      final cep = l('CEP: $_cep', .73, .09, .21, .02);
+      LabelRead read(List<OcrLine> lines, {Rect? window}) =>
+          _readWith(lines, tabela('Aldeota'), window: window ?? mira);
+
+      // Em outra coluna, logo acima da rua.
+      final coluna = read([l('Papicu', .67, .50, .08, .02), rua, cep]);
+      expect(coluna.printedBairro, isNull);
+      expect(coluna.bairroSource, BairroSource.cepStreet);
+
+      // Alinhada, mas acima de um vão: fora do bloco.
+      final longe = read([l('Papicu', .60, .10, .08, .02), rua, cep]);
+      expect(longe.printedBairro, isNull);
+      expect(longe.bairroSource, BairroSource.cepStreet);
+
+      // No bloco, com o centro fora da mira, que deixa a rua e o CEP dentro.
+      final foraDaMira = read(
+        semAncora('Papicu'),
+        window: const Rect.fromLTRB(120, 0, 720, 1280),
+      );
+      expect(foraDaMira.cep, _cep);
+      expect(foraDaMira.streetConfirmed, isTrue);
+      expect(foraDaMira.printedBairro, isNull);
+      expect(foraDaMira.bairroSource, BairroSource.cepStreet);
+    });
+
+    test('com a âncora, o bairro lido decide, como antes: o impresso é só '
+        'do caso sem ela', () {
+      final read = _readWith(_foto1Em('Papicu', _cep), tabela('Aldeota'));
+
+      expect(read.printedBairro, isNull);
+      expect(read.bairro, 'Papicu');
+      expect(read.bairroSource, BairroSource.conflict);
+    });
+
+    test('withType leva o impresso: a letra da tarja não tira a marca', () {
+      final read = _readWith(
+        semAncora('Papicu'),
+        tabela('Aldeota'),
+        window: mira,
+      ).withType(PackageType.agencia);
+
+      expect(read.type, PackageType.agencia);
+      expect(read.printedBairro, 'Papicu');
+      expect(PackageEntry.fromRead(read).bairroSource, BairroSource.cepOnly);
+    });
+
+    test('sem a tabela, o impresso não muda nada: nenhum bairro, nenhuma '
+        'origem', () {
+      final read = _readIn(semAncora('Papicu'), window: mira);
+
+      expect(read.cep, _cep);
+      expect(read.bairro, isNull);
+      expect(read.rawBairro, isNull);
+      expect(read.bairroSource, isNull);
+      expect(PackageEntry.fromRead(read).bairro, isNull);
+    });
+  });
 }

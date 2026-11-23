@@ -995,7 +995,9 @@ void main() {
       expect(entry.cep, '60999001');
       expect(entry.houseNumber, '10');
       expect(entry.street, 'Rua Inventada Qualquer');
-      expect(entry.stopKey, '60999001 10');
+      // Tarefa 19b: dois valores de CEP no mesmo pacote, e ele é parada
+      // própria — a chave de um deles poria o pacote no endereço errado.
+      expect(entry.stopKey, isNull);
       expect(entry.labelBairro, 'Papicu');
       expect(entry.cepBairro, 'Papicu');
     });
@@ -1911,6 +1913,254 @@ void main() {
 
       session.remove('2');
       expect(session.usedCepTable, isFalse);
+    });
+  });
+
+  // docs/specs/leitor-de-pacotes-2.md, tarefa 19b: dois lados que discordam
+  // sempre marcam. CEPs, ruas e números inventados.
+  group('dois CEPs no mesmo pacote, nas duas ordens', () {
+    const primeiro = '60999001';
+    const segundo = '60999002';
+
+    final naTabelaComRua = _evidence(
+      '1',
+      cep: primeiro,
+      cepBairro: 'Benfica',
+      street: 'Rua Inventada Qualquer',
+      confirmed: true,
+    );
+    final foraDaTabela = _evidence('1', cep: segundo);
+
+    test('CEP na tabela com a rua, depois outro fora dela: sem confirmação, '
+        'e a unidade fica a do primeiro', () {
+      final session = PackageSession()..add(naTabelaComRua);
+      expect(session['1']!.bairroSource, BairroSource.cepStreet);
+
+      final outcome = session.add(foraDaTabela);
+
+      final entry = session['1']!;
+      expect(outcome, ReadOutcome.completed);
+      expect(entry.bairro, 'Benfica');
+      expect(entry.bairroSource, BairroSource.cepOnly);
+      expect(entry.checkReasons, [CheckReason.cepSemConfirmacao]);
+      expect(entry.cep, primeiro);
+      expect(entry.street, 'Rua Inventada Qualquer');
+      expect(session.pacotesPorBairro, {'Benfica': 1});
+
+      // O primeiro CEP com a rua de novo não tira a marca.
+      session.add(naTabelaComRua);
+      expect(session['1']!.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('a ordem inversa continua sem confirmação', () {
+      final session = PackageSession()
+        ..add(foraDaTabela)
+        ..add(naTabelaComRua);
+
+      final entry = session['1']!;
+      expect(entry.cep, primeiro);
+      expect(entry.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('outro CEP com o mesmo bairro não muda nada à vista, mas a rua que '
+        'confirma depois não tira a marca', () {
+      final session = PackageSession()
+        ..add(
+          _evidence(
+            '1',
+            cep: primeiro,
+            cepBairro: 'Benfica',
+            street: 'Rua Inventada Qualquer',
+          ),
+        );
+
+      expect(
+        session.add(_evidence('1', cep: segundo, cepBairro: 'Benfica')),
+        ReadOutcome.repeated,
+      );
+
+      session.add(naTabelaComRua);
+      final entry = session['1']!;
+      expect(entry.streetConfirmed, isTrue);
+      expect(entry.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('dois CEPs diferentes: parada própria, nas duas ordens', () {
+      final comPrimeiro = _evidence(
+        '1',
+        bairro: 'Papicu',
+        cep: primeiro,
+        number: '10',
+      );
+      final comSegundo = _evidence(
+        '1',
+        bairro: 'Papicu',
+        cep: segundo,
+        number: '10',
+      );
+      // Outro pacote no endereço do primeiro CEP.
+      final vizinho = _evidence(
+        '2',
+        bairro: 'Papicu',
+        cep: primeiro,
+        number: '10',
+      );
+
+      for (final reads in [
+        [comPrimeiro, comSegundo],
+        [comSegundo, comPrimeiro],
+      ]) {
+        final session = PackageSession()
+          ..add(vizinho)
+          ..add(reads.first);
+        expect(session['1']!.stopKey, isNotNull);
+        expect(session.stops, reads.first == comPrimeiro ? 1 : 2);
+
+        expect(session.add(reads.last), ReadOutcome.completed);
+        expect(session['1']!.stopKey, isNull);
+        expect(session.stops, 2);
+
+        // Uma terceira leitura não traz a parada de volta.
+        session.add(reads.first);
+        expect(session['1']!.stopKey, isNull);
+      }
+    });
+
+    test('o mesmo CEP duas vezes: a parada de sempre', () {
+      final read = _evidence(
+        '1',
+        bairro: 'Papicu',
+        cep: primeiro,
+        number: '10',
+      );
+      final session = PackageSession()
+        ..add(_evidence('2', bairro: 'Papicu', cep: primeiro, number: '10'))
+        ..add(read);
+
+      expect(session.add(read), ReadOutcome.repeated);
+      expect(session['1']!.stopKey, '$primeiro 10');
+      expect(session.stops, 1);
+    });
+  });
+
+  // Tarefa 19b: o bairro impresso sem a âncora, diferente do da tabela, é
+  // evidência do pacote, não só de um quadro.
+  group('o bairro impresso sem a âncora, na sessão', () {
+    const cep = '60999001';
+
+    LabelRead semAncora({String? printed, bool confirmed = true}) => LabelRead(
+      shipmentId: '1',
+      type: PackageType.residencial,
+      cep: cep,
+      cepBairro: 'Aldeota',
+      street: 'Rua Inventada Qualquer',
+      streetConfirmed: confirmed,
+      printedBairro: printed,
+    );
+
+    test('o quadro que não leu a linha do bairro não tira a marca, nas duas '
+        'ordens', () {
+      for (final reads in [
+        [semAncora(printed: 'Papicu'), semAncora()],
+        [semAncora(), semAncora(printed: 'Papicu')],
+      ]) {
+        final session = PackageSession();
+        for (final read in reads) {
+          session.add(read);
+        }
+
+        final entry = session['1']!;
+        expect(entry.bairro, 'Aldeota');
+        expect(entry.bairroSource, BairroSource.cepOnly);
+        expect(entry.checkReasons, [CheckReason.cepSemConfirmacao]);
+      }
+    });
+
+    test('impresso igual ao da tabela: confirmado pela rua', () {
+      final session = PackageSession()
+        ..add(semAncora(printed: 'Aldeota'))
+        ..add(semAncora());
+
+      expect(session['1']!.bairroSource, BairroSource.cepStreet);
+    });
+
+    test('um quadro que leu o impresso igual ao da tabela não esconde o '
+        'diferente que outro leu, nas duas ordens', () {
+      for (final reads in [
+        [semAncora(printed: 'Aldeota'), semAncora(printed: 'Papicu')],
+        [semAncora(printed: 'Papicu'), semAncora(printed: 'Aldeota')],
+      ]) {
+        final session = PackageSession();
+        for (final read in reads) {
+          session.add(read);
+        }
+
+        final entry = session['1']!;
+        expect(entry.bairro, 'Aldeota');
+        expect(entry.bairroSource, BairroSource.cepOnly);
+        expect(entry.checkReasons, [CheckReason.cepSemConfirmacao]);
+      }
+    });
+
+    test('a letra tocada não tira as marcas: nem o impresso, nem os dois '
+        'CEPs', () {
+      // O primeiro CEP com a rua confirmada e o número: sem marca nenhuma,
+      // seria cepStreet e parada pela chave.
+      LabelRead comRua(String id) => LabelRead(
+        shipmentId: id,
+        type: PackageType.residencial,
+        cep: cep,
+        houseNumber: '10',
+        stopKey: '$cep 10',
+        cepBairro: 'Aldeota',
+        street: 'Rua Inventada Qualquer',
+        streetConfirmed: true,
+      );
+
+      final session = PackageSession()
+        // '1': só o impresso diferente.
+        ..add(semAncora(printed: 'Papicu'))
+        // '2': só os dois CEPs.
+        ..add(comRua('2'))
+        ..add(
+          const LabelRead(
+            shipmentId: '2',
+            type: PackageType.residencial,
+            cep: '60999002',
+          ),
+        )
+        ..setType('1', PackageType.agencia)
+        ..setType('2', PackageType.agencia)
+        ..add(comRua('1'))
+        ..add(comRua('2'));
+
+      final impresso = session['1']!;
+      expect(impresso.type, PackageType.agencia);
+      expect(impresso.bairroSource, BairroSource.cepOnly);
+
+      final doisCeps = session['2']!;
+      expect(doisCeps.type, PackageType.agencia);
+      expect(doisCeps.bairroSource, BairroSource.cepOnly);
+      expect(doisCeps.stopKey, isNull);
+    });
+
+    test('o nome lido com a âncora, num quadro depois, decide como antes', () {
+      final session = PackageSession()
+        ..add(semAncora(printed: 'Papicu'))
+        ..add(
+          LabelRead(
+            shipmentId: '1',
+            type: PackageType.residencial,
+            bairro: 'Papicu',
+            rawBairro: 'Papicu',
+            cep: cep,
+            cepBairro: 'Aldeota',
+          ),
+        );
+
+      final entry = session['1']!;
+      expect(entry.bairroSource, BairroSource.conflict);
+      expect(entry.candidates, ['Papicu', 'Aldeota']);
     });
   });
 }

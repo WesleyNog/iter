@@ -81,6 +81,7 @@ class LabelRead {
     this.cepBairro,
     this.street,
     this.streetConfirmed = false,
+    this.printedBairro,
     BairroSource? bairroSource,
   }) : bairroSource =
            bairroSource ?? (bairro == null ? null : BairroSource.label);
@@ -142,6 +143,16 @@ class LabelRead {
   /// errado aponta para outra rua, e a palavra não bate.
   final bool streetConfirmed;
 
+  /// Sem a âncora "Endereço:": o nome da lista que uma linha do bloco acima
+  /// do CEP diz **exato**, na cidade do CEP ([readLabel]). Só na memória da
+  /// sessão.
+  ///
+  /// Não é o bairro da etiqueta — sem a âncora, o texto não dá bairro, e
+  /// [bairro] fica `null`. É só marca: diferente do bairro pela tabela
+  /// ([cepBairro]), o bairro do CEP entra no máximo como
+  /// [BairroSource.cepOnly], mesmo com a rua ([decideBairro]).
+  final String? printedBairro;
+
   /// De onde veio o bairro **desta leitura**: a decisão de [decideBairro]
   /// sobre os dois lados que [readLabel] leu.
   ///
@@ -169,6 +180,7 @@ class LabelRead {
     cepBairro: cepBairro,
     street: street,
     streetConfirmed: streetConfirmed,
+    printedBairro: printedBairro,
     bairroSource: bairroSource,
   );
 }
@@ -361,6 +373,10 @@ Rect? windowForRead(LabelIdentity label, Rect? window) {
 /// está no bloco do endereço ([streetSeen]) —, e [decideBairro] dá a
 /// origem desta leitura. Sem a tabela, ou com um CEP fora dela, a leitura
 /// é a de antes da tabela.
+///
+/// Sem a âncora, o nome da lista que uma linha do bloco acima do CEP diz
+/// exato vai para [LabelRead.printedBairro] ([_printedBairroOf]): diferente
+/// do bairro pela tabela, ele marca.
 LabelRead readLabel({
   required String shipmentId,
   required List<Offset> qrCorners,
@@ -376,10 +392,14 @@ LabelRead readLabel({
   final entry = ceps?[cep];
   final cepBairro = entry?.bairro;
   final streetConfirmed = streetSeen(entry?.street, lines, window: window);
+  final printedBairro = address == null
+      ? _printedBairroOf(lines, window, cep: cep, cepBairro: cepBairro)
+      : null;
   final decision = decideBairro(
     labelBairro: bairro?.name,
     rawLabel: bairro?.raw,
     otherCityBairro: bairro?.otherCity,
+    printedBairro: printedBairro,
     cepBairro: cepBairro,
     streetConfirmed: streetConfirmed,
   );
@@ -396,6 +416,7 @@ LabelRead readLabel({
     cepBairro: cepBairro,
     street: entry?.street,
     streetConfirmed: streetConfirmed,
+    printedBairro: printedBairro,
     bairroSource: decision.source,
   );
 }
@@ -826,11 +847,48 @@ bool streetSeen(String? street, List<OcrLine> lines, {Rect? window}) {
   final address = _addressOf(lines);
   final block = address?.block ?? _linesAboveCep(lines, window);
   final seen = {
-    for (final line in block)
-      if (window == null || window.contains(line.box.center))
-        ..._wordsOf(line.text),
+    for (final line in _inWindow(block, window)) ..._wordsOf(line.text),
   };
   return words.where(seen.contains).length >= 2;
+}
+
+/// As linhas de [block] que contam: as com o centro dentro de [window]. Sem
+/// [window], todas.
+Iterable<OcrLine> _inWindow(List<OcrLine> block, Rect? window) => window == null
+    ? block
+    : block.where((line) => window.contains(line.box.center));
+
+/// Sem a âncora, o nome da lista que o bloco acima do CEP imprime: uma
+/// linha **inteira** que, depois de [normalizeKey], é o nome exato — ou o
+/// apelido dos Correios — de um bairro da cidade do [cep] ([_exactIn]).
+/// Nunca o parecido: o nome que ele daria pode ser outro bairro (Bela Vista
+/// e Boa Vista), e o aproximado é para o bairro que se grava, não para a
+/// marca.
+///
+/// As linhas são as mesmas que [streetSeen] lê sem a âncora
+/// ([_linesAboveCep], só as com o centro na mira). É ali que o bairro fica
+/// quando quebra para a linha de baixo — "Papicu" sozinho, logo acima do
+/// CEP — e onde a rua que leva o nome de um bairro confirmaria um CEP lido
+/// errado.
+///
+/// Com duas linhas que dizem nomes diferentes, vale a que discorda de
+/// [cepBairro]: a marca nunca se perde pela ordem das linhas. Sem cidade
+/// pelo CEP, nenhum: a tabela só tem CEPs das três faixas.
+String? _printedBairroOf(
+  List<OcrLine> lines,
+  Rect? window, {
+  required String? cep,
+  required String? cepBairro,
+}) {
+  final city = cityOfCep(cep);
+  if (city == null) return null;
+
+  final names = [
+    for (final line in _inWindow(_linesAboveCep(lines, window), window))
+      ?_exactIn(city, normalizeKey(line.text)),
+  ];
+  return names.where((name) => name != cepBairro).firstOrNull ??
+      names.firstOrNull;
 }
 
 /// Sem a âncora, o bloco do endereço é o que fica logo acima da linha do CEP
@@ -1124,6 +1182,11 @@ class BairroDecision {
 ///   [BairroSource.cepOnly], mesmo com a rua. A tabela do CEP Aberto parou
 ///   antes da redivisão de Maracanaú e traz Acaracuzinho onde a etiqueta diz
 ///   Santo Sátiro: a rua protege de dígito errado, não de tabela velha.
+///   Sem a âncora, vale o mesmo para [printedBairro] — o nome da lista que o
+///   bloco acima do CEP imprime ([LabelRead.printedBairro]) — diferente do
+///   nome do CEP. Ele fecha também a rua que leva o nome de um bairro: o
+///   bairro impresso na linha de baixo confirmaria a rua de um CEP lido
+///   errado.
 /// - **Outra cidade.** [otherCityBairro] — o nome que [matchBairro] parou
 ///   por ser de outra cidade — contra um [cepBairro] diferente é conflito
 ///   entre os dois; sem [cepBairro], ou com o mesmo nome, nenhum, que a
@@ -1137,6 +1200,7 @@ BairroDecision decideBairro({
   String? labelBairro,
   String? rawLabel,
   String? otherCityBairro,
+  String? printedBairro,
   String? cepBairro,
   bool streetConfirmed = false,
 }) {
@@ -1160,7 +1224,9 @@ BairroDecision decideBairro({
 
   if (cepBairro == null) return const BairroDecision.none();
 
-  final oldName = rawLabel != null && !_saysName(rawLabel, cepBairro);
+  final oldName =
+      (rawLabel != null && !_saysName(rawLabel, cepBairro)) ||
+      (printedBairro != null && printedBairro != cepBairro);
   return streetConfirmed && !oldName
       ? BairroDecision(cepBairro, BairroSource.cepStreet)
       : BairroDecision(cepBairro, BairroSource.cepOnly);

@@ -95,13 +95,15 @@ class PackageEntry {
     this.houseNumber,
     this.street,
     this.stopKey,
+    String? printedBairro,
     Set<RegionCity> cepCities = const {},
-    bool cepReplaced = false,
+    bool twoCeps = false,
     BairroDecision decision = const BairroDecision.none(),
     ConflictKind? conflictKind,
   }) : _labelCity = labelCity,
+       _printedBairro = printedBairro,
        _cepCities = cepCities,
-       _cepReplaced = cepReplaced,
+       _twoCeps = twoCeps,
        _decision = decision,
        _conflictKind = conflictKind;
 
@@ -110,6 +112,7 @@ class PackageEntry {
       labelBairro: read.bairro,
       rawLabel: read.rawBairro,
       otherCityBairro: read.otherCityBairro,
+      printedBairro: read.printedBairro,
       cepBairro: read.cepBairro,
       streetConfirmed: read.streetConfirmed,
     );
@@ -126,6 +129,7 @@ class PackageEntry {
       houseNumber: read.houseNumber,
       street: read.street,
       stopKey: read.stopKey,
+      printedBairro: read.printedBairro,
       cepCities: {?cityOfCep(read.cep)},
       decision: decision,
       conflictKind: _kindOf(decision),
@@ -161,6 +165,15 @@ class PackageEntry {
   /// CEP, que não precisa ser a que trouxe o nome.
   final RegionCity? _labelCity;
 
+  /// Sem a âncora, o nome da lista que o bloco acima do CEP imprime
+  /// ([LabelRead.printedBairro]), da primeira leitura que o trouxe — ou da
+  /// primeira que o trouxe diferente de [cepBairro] ([_filledFrom]). Não é
+  /// bairro, é marca: diferente de [cepBairro], o bairro do CEP fica no
+  /// máximo [BairroSource.cepOnly] ([decideBairro]). Guardado no pacote, e
+  /// não só no quadro: o quadro seguinte, que não leu a linha do bairro e
+  /// leu a rua, não pode tirar a marca.
+  final String? _printedBairro;
+
   // O lado do CEP: uma unidade. [cep], [cepBairro], [street] e
   // [streetConfirmed] vêm sempre da mesma leitura ([_filledFrom]).
 
@@ -193,11 +206,17 @@ class PackageEntry {
   /// "cidade não bate" ([_twoCities]).
   final Set<RegionCity> _cepCities;
 
-  /// O lado do CEP é o de um **segundo** CEP, que tomou o lugar de um
-  /// primeiro fora da tabela. Dois CEPs lidos para o mesmo pacote querem
-  /// dizer que um deles está errado, e a rua de um não diz qual: o bairro
-  /// pelo CEP fica no máximo [BairroSource.cepOnly].
-  final bool _cepReplaced;
+  /// As leituras trouxeram **dois valores** de CEP para o mesmo pacote, em
+  /// qualquer ordem. Um deles está errado, e a rua de um não diz qual:
+  ///
+  /// - o bairro pelo CEP fica no máximo [BairroSource.cepOnly], com a
+  ///   unidade que for — a do primeiro, ou a do segundo que tomou o lugar de
+  ///   um primeiro fora da tabela;
+  /// - [stopKey] fica `null`, e o pacote é parada própria: o erro vai para
+  ///   mais paradas, nunca junta dois endereços.
+  ///
+  /// Não volta atrás: o mesmo CEP lido de novo não desfaz o outro.
+  final bool _twoCeps;
 
   final BairroDecision _decision;
 
@@ -299,8 +318,9 @@ class PackageEntry {
         houseNumber: houseNumber,
         street: street,
         stopKey: stopKey,
+        printedBairro: _printedBairro,
         cepCities: _cepCities,
-        cepReplaced: _cepReplaced,
+        twoCeps: _twoCeps,
         decision: decision ?? _decision,
         conflictKind: decision == null ? _conflictKind : null,
       );
@@ -324,11 +344,19 @@ class PackageEntry {
   ///
   /// - com outro bairro pela tabela, é conflito, como qualquer discordância
   ///   do mesmo lado;
-  /// - com o mesmo bairro, ou sem bairro pela tabela, nada muda;
+  /// - com o mesmo bairro, ou sem bairro pela tabela, a unidade fica a do
+  ///   primeiro;
   /// - se o primeiro não tinha bairro pela tabela e o novo tem, a unidade
-  ///   inteira passa a ser a do novo, mas no máximo
-  ///   [BairroSource.cepOnly] ([_cepReplaced]): dois CEPs lidos para o
-  ///   mesmo pacote querem dizer que um deles está errado.
+  ///   inteira passa a ser a do novo.
+  ///
+  /// E em todos, nas duas ordens, o pacote fica no máximo
+  /// [BairroSource.cepOnly] e sem chave de parada ([_twoCeps]): dois CEPs
+  /// lidos para o mesmo pacote querem dizer que um deles está errado.
+  ///
+  /// O bairro impresso sem a âncora ([_printedBairro]) vem da primeira
+  /// leitura que o trouxe, e fica: é marca, e um quadro que não leu a linha
+  /// não a tira. Só um impresso que discorda de [cepBairro] toma o lugar de
+  /// um que concorda — nunca o contrário —, em qualquer ordem.
   ///
   /// O nome de outra cidade conta como o mesmo nome lido sem cidade, e os
   /// dois ficam: [decideBairro] dá a vez ao de outra cidade, então a cidade
@@ -413,8 +441,8 @@ class PackageEntry {
     var cepBairro = this.cepBairro;
     var street = this.street;
     var streetConfirmed = this.streetConfirmed;
-    var cepReplaced = _cepReplaced;
     final otherCep = cep != null && read.cep != null && read.cep != cep;
+    final twoCeps = _twoCeps || otherCep;
     final readCepBairro = read.cepBairro;
     if (cep == null && cepBairro == null && street == null) {
       // O primeiro CEP: a unidade inteira desta leitura.
@@ -437,14 +465,22 @@ class PackageEntry {
       street ??= read.street;
       streetConfirmed = streetConfirmed || read.streetConfirmed;
     } else if (cepBairro == null && readCepBairro != null) {
-      // Outro CEP, e só ele com bairro pela tabela: a unidade dele, marcada.
+      // Outro CEP, e só ele com bairro pela tabela: a unidade dele, marcada
+      // por [twoCeps].
       cep = read.cep;
       cepBairro = readCepBairro;
       street = read.street;
       streetConfirmed = read.streetConfirmed;
-      cepReplaced = true;
     }
-    // Outro CEP com o mesmo bairro, ou sem bairro pela tabela: nada muda.
+    // Outro CEP com o mesmo bairro, ou sem bairro pela tabela: a unidade
+    // fica, marcada por [twoCeps].
+
+    // O impresso que discorda do bairro pelo CEP fica, e um que concorda cede
+    // ao que discorda: a marca nunca se perde pela ordem dos quadros, como
+    // em [readLabel] não se perde pela ordem das linhas.
+    final printedBairro = _printedBairro != null && _printedBairro != cepBairro
+        ? _printedBairro
+        : read.printedBairro ?? _printedBairro;
 
     final stuck =
         bairroSource == BairroSource.manual ||
@@ -457,8 +493,9 @@ class PackageEntry {
                   labelBairro: labelBairro,
                   rawLabel: rawBairro,
                   otherCityBairro: otherCityBairro,
+                  printedBairro: printedBairro,
                   cepBairro: cepBairro,
-                  streetConfirmed: streetConfirmed && !cepReplaced,
+                  streetConfirmed: streetConfirmed && !twoCeps,
                 ),
                 cities: cities,
               );
@@ -475,9 +512,12 @@ class PackageEntry {
       cep: cep,
       houseNumber: houseNumber ?? read.houseNumber,
       street: street,
-      stopKey: stopKey ?? read.stopKey,
+      // Dois CEPs: parada própria — juntar pela chave de um deles poria o
+      // pacote no endereço errado.
+      stopKey: twoCeps ? null : stopKey ?? read.stopKey,
+      printedBairro: printedBairro,
       cepCities: cities,
-      cepReplaced: cepReplaced,
+      twoCeps: twoCeps,
       decision: decision,
       conflictKind: stuck
           ? _conflictKind
@@ -487,6 +527,12 @@ class PackageEntry {
     );
   }
 
+  /// A leitura não trouxe nada de novo para quem lê: o "Já lido".
+  ///
+  /// As duas marcas que só abaixam a origem — [_twoCeps] e [_printedBairro]
+  /// — ficam de fora. Um segundo CEP com o mesmo bairro, sobre um pacote já
+  /// sem confirmação, não muda nada à vista; mas a marca vale para as
+  /// leituras seguintes, e [PackageSession.add] guarda a entrada assim mesmo.
   bool _sameAs(PackageEntry other) =>
       type == other.type &&
       labelBairro == other.labelBairro &&
@@ -501,7 +547,6 @@ class PackageEntry {
       stopKey == other.stopKey &&
       _cepCities.length == other._cepCities.length &&
       _cepCities.containsAll(other._cepCities) &&
-      _cepReplaced == other._cepReplaced &&
       bairro == other.bairro &&
       bairroSource == other.bairroSource &&
       _sameList(candidates, other.candidates) &&
@@ -660,11 +705,13 @@ class PackageSession {
       return ReadOutcome.added;
     }
 
+    // Guarda sempre, mesmo no "Já lido": a leitura pode ter armado uma marca
+    // que não aparece agora e vale para as próximas ([PackageEntry._sameAs]).
     final filled = current._filledFrom(read);
-    if (filled._sameAs(current)) return ReadOutcome.repeated;
-
     _entries[read.shipmentId] = filled;
-    return ReadOutcome.completed;
+    return filled._sameAs(current)
+        ? ReadOutcome.repeated
+        : ReadOutcome.completed;
   }
 
   /// A escolha do entregador — nos botões R/C/A do painel, pelo pacote do
