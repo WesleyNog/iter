@@ -1570,6 +1570,7 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
   - Verificar:
     - `flutter test test/unit/cepTable_test.dart`;
     - `df -h` e depois `flutter build apk --release`, anotando o aumento do pacote (~200 KB esperados).
+    - **Medido em 2026-11-23, em `bbd14c7`:** o build passou (9,1 GB livres antes, 5,7 GB depois). No APK, o TSV de 1.015.240 bytes ocupa 199.532 bytes comprimido (80% de compressão), que é o aumento do pacote. O APK universal ficou com 116,6 MB.
   - Arquivos: `assets/data/ceps_rmf.tsv`, `site/dados/ceps_rmf.tsv`, `pubspec.yaml`, `test/unit/cepTable_test.dart`, `docs/specs/leitor-de-pacotes-2.md`
 
   **Checkpoint D:**
