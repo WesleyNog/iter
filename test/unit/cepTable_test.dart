@@ -350,6 +350,152 @@ void main() {
     });
   });
 
+  // A 21: o bloco do D5 do download de 2026-11-19, aprovado pelo Wesley nome
+  // por nome. Cada nome está escrito como o CEP Aberto o escreve — sem o
+  // acento de "Julio", com o "(Jurema)" —, e sai daqui como o nome da lista.
+  group('o bloco do D5 de 2026-11-19', () {
+    void expectEach(RegionCity city, Map<String, String> names) {
+      for (final MapEntry(key: correios, value: bairro) in names.entries) {
+        expect(
+          bairroFromCorreios(city, correios),
+          bairro,
+          reason: '${city.label}: $correios',
+        );
+      }
+    }
+
+    test('Fortaleza: os bairros oficiais que faltavam', () {
+      expectEach(RegionCity.fortaleza, {
+        'Lagoa Redonda': 'Lagoa Redonda',
+        'Álvaro Weyne': 'Álvaro Weyne',
+        'Monte Castelo': 'Monte Castelo',
+        'Aracapé': 'Aracapé',
+        'Jóquei Clube': 'Jóquei Clube',
+        'Novo Mondubim': 'Novo Mondubim',
+        'Ancuri': 'Ancuri',
+        'Alto da Balança': 'Alto da Balança',
+        'Padre Andrade': 'Padre Andrade',
+        'Parquelândia': 'Parquelândia',
+        'Coaçu': 'Coaçu',
+        'José Bonifácio': 'José Bonifácio',
+        'Jardim Cearense': 'Jardim Cearense',
+        'Parque Presidente Vargas': 'Parque Presidente Vargas',
+        'Moura Brasil': 'Moura Brasil',
+      });
+    });
+
+    test('Caucaia: os bairros e os distritos', () {
+      expectEach(RegionCity.caucaia, {
+        'Padre Julio Maria': 'Padre Júlio Maria',
+        'São Miguel (Jurema)': 'São Miguel',
+        'Tabapuá Brasília': 'Tabapuá Brasília',
+        'Paumirim': 'Paumirim',
+        'Padre Romualdo': 'Padre Romualdo',
+        'Urucutuba (Jurema)': 'Urucutuba',
+        'Junco': 'Junco',
+        // Os distritos: a tabela os devolve, então entram como bairro.
+        'Catuana': 'Catuana',
+        'Bom Princípio': 'Bom Princípio',
+        'Guararu': 'Guararu',
+        'Mirambé': 'Mirambé',
+        'Tucunduba': 'Tucunduba',
+        'Sítios Novos': 'Sítios Novos',
+      });
+    });
+
+    test('Maracanaú: os bairros que faltavam', () {
+      expectEach(RegionCity.maracanau, {
+        'Menino Jesus de Praga': 'Menino Jesus de Praga',
+        'Santo Antônio': 'Santo Antônio',
+      });
+    });
+
+    test('os nomes que a etiqueta imprime e a tabela não tem', () {
+      // Entram pela etiqueta, mas são bairros da lista como qualquer outro:
+      // um download novo que os traga casa exato.
+      expectEach(RegionCity.caucaia, {
+        'Carrapicho': 'Carrapicho',
+        'Santa Edwiges': 'Santa Edwiges',
+      });
+      expectEach(RegionCity.maracanau, {
+        'Santo Sátiro': 'Santo Sátiro',
+        'Pajuçara Park': 'Pajuçara Park',
+        'Parque Tropical': 'Parque Tropical',
+        'Senador José Afonso Sancho': 'Senador José Afonso Sancho',
+      });
+    });
+
+    test('os apelidos de grafia, cada um na cidade dele', () {
+      expectEach(RegionCity.fortaleza, {
+        'Boa Vista-Castelão': 'Boa Vista',
+        'Manuel Sátiro': 'Manoel Sátiro',
+        'Manoel Dias Branco': 'Manuel Dias Branco',
+        'Guajiru': 'Guajeru',
+        'Parque Genibaú': 'Genibaú',
+        'Parque Santa Maria': 'Santa Maria',
+      });
+      expectEach(RegionCity.caucaia, {
+        'Tabapuá Brasília II (Jurema)': 'Tabapuá Brasília',
+        'Parque São Gerardo': 'São Gerardo - Caucaia',
+      });
+    });
+
+    test('"Parque Santa Maria": Santa Maria em Fortaleza, o de lá em '
+        'Maracanaú', () {
+      // O apelido é de Fortaleza: em Maracanaú o nome é exato, e é o
+      // Parque Santa Maria de lá.
+      expect(
+        bairroFromCorreios(RegionCity.fortaleza, 'Parque Santa Maria'),
+        'Santa Maria',
+      );
+      expect(
+        bairroFromCorreios(RegionCity.maracanau, 'Parque Santa Maria'),
+        'Parque Santa Maria',
+      );
+    });
+  });
+
+  group('correiosNamesWithoutBairro', () {
+    test('os três do D5, escritos como o CEP Aberto os escreve', () {
+      // A ferramenta compara o nome como ele veio, sem normalizar: uma
+      // grafia diferente aqui devolveria o nome ao bloco do D5.
+      expect(
+        correiosNamesWithoutBairro[RegionCity.caucaia],
+        containsAll(['Granja Lisboa', 'Área Rural de Caucaia']),
+      );
+      expect(
+        correiosNamesWithoutBairro[RegionCity.maracanau],
+        contains('Área Rural de Maracanaú'),
+      );
+    });
+
+    test('nenhum conhecido sem bairro casa por bairroFromCorreios', () {
+      // Um nome que casa não é "sem bairro": estar nos dois lugares
+      // esconderia, no bloco do D5, que a lista passou a tê-lo.
+      for (final MapEntry(key: city, value: names)
+          in correiosNamesWithoutBairro.entries) {
+        for (final name in names) {
+          expect(
+            bairroFromCorreios(city, name),
+            isNull,
+            reason: '${city.label}: $name',
+          );
+        }
+      }
+    });
+
+    test('Granja Lisboa com CEP de Caucaia nunca vira a de Fortaleza', () {
+      // O ViaCEP diz Urucutuba para esses CEPs, e o nome colidiria com o
+      // de Fortaleza.
+      final entry = CepTable.parse(
+        _line('61609101', 'Caucaia', 'Granja Lisboa', 'Rua Exemplo'),
+      )['61609101'];
+
+      expect(entry?.correiosBairro, 'Granja Lisboa');
+      expect(entry?.bairro, isNull);
+    });
+  });
+
   test('cepAbertoNotice dá o crédito da ODbL', () {
     expect(cepAbertoNotice, contains('CEP Aberto'));
     expect(cepAbertoNotice, contains('cepaberto.com'));

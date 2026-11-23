@@ -262,22 +262,25 @@ void main() {
 
     group('o bloco do D5', () {
       test('o nome que a lista não casa, por cidade e por número de CEPs', () {
-        final build = _build([
-          ..._oneOfEach,
-          '60999102,Rua Exemplo,,Bairro Inventado,9001,6',
-          '60999103,Rua Exemplo,,Bairro Inventado,9001,6',
-          '60999104,Rua Exemplo,,Meirelles,9001,6',
-          // Casa: exato, apelido, override, qualificador.
-          '60999105,Rua Exemplo,,Dionisio Torres,9001,6',
-          '60999106,Rua Exemplo,,Ellery,9001,6',
-          '60999107,Rua Exemplo,,São João do Tauape,9001,6',
-          '61699102,Rua Exemplo,,Toco (Jurema),9002,6',
-          // Bairro vazio não é nome nenhum.
-          '61699103,Rua Exemplo,,,9002,6',
-          // "Toco" é de Caucaia: num CEP de Fortaleza, não casa.
-          '60999108,Rua Exemplo,,Toco,9001,6',
-          '61699104,Rua Exemplo,,Área Rural de Caucaia,9002,6',
-        ]);
+        final build = _build(
+          [
+            ..._oneOfEach,
+            '60999102,Rua Exemplo,,Bairro Inventado,9001,6',
+            '60999103,Rua Exemplo,,Bairro Inventado,9001,6',
+            '60999104,Rua Exemplo,,Meirelles,9001,6',
+            // Casa: exato, apelido, override, qualificador.
+            '60999105,Rua Exemplo,,Dionisio Torres,9001,6',
+            '60999106,Rua Exemplo,,Ellery,9001,6',
+            '60999107,Rua Exemplo,,São João do Tauape,9001,6',
+            '61699102,Rua Exemplo,,Toco (Jurema),9002,6',
+            // Bairro vazio não é nome nenhum.
+            '61699103,Rua Exemplo,,,9002,6',
+            // "Toco" é de Caucaia: num CEP de Fortaleza, não casa.
+            '60999108,Rua Exemplo,,Toco,9001,6',
+            '61699104,Rua Exemplo,,Área Rural de Caucaia,9002,6',
+          ],
+          knownWithoutBairro: {for (final city in RegionCity.values) city: {}},
+        );
 
         expect(build.unmatchedBairros, {
           RegionCity.fortaleza: {

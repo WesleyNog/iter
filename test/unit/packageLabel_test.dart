@@ -1504,6 +1504,76 @@ void main() {
     });
   });
 
+  // A 21: os nomes que o D5 trouxe para a lista, lidos na etiqueta.
+  group('a lista do D5 na etiqueta', () {
+    test('o apelido da cidade do CEP vem antes do exato de outra cidade', () {
+      // "Parque Santa Maria" é exato em Maracanaú, mas em Fortaleza é o nome
+      // que o CEP Aberto dá a CEPs de Santa Maria: o apelido daqui decide
+      // antes de a regra de outra cidade parar o casamento.
+      final fortaleza = matchBairroOrOtherCity(
+        'Parque Santa Maria',
+        city: RegionCity.fortaleza,
+      );
+      expect(fortaleza.name, 'Santa Maria');
+      expect(fortaleza.otherCity, isNull);
+
+      expect(
+        matchBairro('Parque Santa Maria', city: RegionCity.maracanau),
+        'Parque Santa Maria',
+      );
+    });
+
+    test('"Parque Santa Maria" com CEP de Fortaleza é Santa Maria; com CEP '
+        'de Maracanaú, o Parque Santa Maria de lá', () {
+      final fortaleza = _readIn(_foto1Em('Parque Santa Maria', _cep));
+      expect(fortaleza.bairro, 'Santa Maria');
+      expect(fortaleza.rawBairro, 'Parque Santa Maria');
+      expect(fortaleza.otherCityBairro, isNull);
+
+      final maracanau = _readIn(_foto1Em('Parque Santa Maria', _cepMaracanau));
+      expect(maracanau.bairro, 'Parque Santa Maria');
+      expect(maracanau.otherCityBairro, isNull);
+    });
+
+    test('"Parque Santa Maria" na etiqueta e na tabela, em Fortaleza: os '
+        'dois lados dizem Santa Maria', () {
+      // Sem o apelido, a etiqueta parava em "cidade não bate" e a tabela
+      // ficava sem bairro.
+      final read = _readWith(
+        _foto1Em('Parque Santa Maria', _cep),
+        CepTable.parse('$_cep\tFortaleza\tParque Santa Maria\tRua Exemplo'),
+      );
+
+      expect(read.bairro, 'Santa Maria');
+      expect(read.cepBairro, 'Santa Maria');
+      expect(read.bairroSource, BairroSource.both);
+    });
+
+    test('os nomes que a etiqueta imprime casam na cidade deles', () {
+      for (final (lido, cep, cidade) in [
+        ('Carrapicho', _cepCaucaia, RegionCity.caucaia),
+        ('Santa Edwiges', _cepCaucaia, RegionCity.caucaia),
+        ('Santo Sátiro', _cepMaracanau, RegionCity.maracanau),
+        ('Pajuçara Park', _cepMaracanau, RegionCity.maracanau),
+        ('Parque Tropical', _cepMaracanau, RegionCity.maracanau),
+        ('Senador José Afonso Sancho', _cepMaracanau, RegionCity.maracanau),
+      ]) {
+        expect(matchBairro(lido, city: cidade), lido, reason: lido);
+        // Sem o CEP, o casamento de sempre, sobre a lista inteira.
+        expect(matchBairro(lido), lido, reason: lido);
+
+        final read = _readIn(_foto1Em(lido, cep));
+        expect(read.bairro, lido, reason: lido);
+        expect(read.otherCityBairro, isNull, reason: lido);
+
+        // Com CEP de Fortaleza, o nome é de outra cidade: nenhum bairro.
+        final fortaleza = _readIn(_foto1Em(lido, _cep));
+        expect(fortaleza.bairro, isNull, reason: lido);
+        expect(fortaleza.otherCityBairro, lido, reason: lido);
+      }
+    });
+  });
+
   test('cada tipo tem a sua letra', () {
     expect(PackageType.values.map(packageTypeLetter).toSet(), {'R', 'C', 'A'});
   });
