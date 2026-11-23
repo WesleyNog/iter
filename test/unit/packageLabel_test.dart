@@ -562,6 +562,12 @@ const _cepMaracanau = '61909001';
 /// 000.
 const _cepDistrito = '61680000';
 
+/// Um CEP fictício de Itaitinga (61880000–61889999), fora do CEP geral.
+const _cepItaitinga = '61889001';
+
+/// O CEP geral de Itaitinga, que cobre a cidade inteira.
+const _cepGeralItaitinga = '61880000';
+
 /// A foto 1 com [bairro] na linha de baixo do endereço, no lugar de "Papicu",
 /// e [cep] no lugar do CEP dela.
 List<OcrLine> _foto1Em(String bairro, String cep) =>
@@ -1574,6 +1580,88 @@ void main() {
     });
   });
 
+  // A 21b: Itaitinga, a quarta cidade.
+  group('Itaitinga na etiqueta', () {
+    test('"Ancuri": o de Fortaleza com CEP de Fortaleza, o de Itaitinga com '
+        'CEP de lá', () {
+      final fortaleza = _readIn(_foto1Em('Ancuri', _cep));
+      expect(fortaleza.bairro, 'Ancuri');
+      expect(fortaleza.otherCityBairro, isNull);
+
+      final itaitinga = _readIn(_foto1Em('Ancuri', _cepItaitinga));
+      expect(itaitinga.bairro, 'Ancuri - Itaitinga');
+      expect(itaitinga.rawBairro, 'Ancuri');
+      expect(itaitinga.otherCityBairro, isNull);
+      expect(itaitinga.stopKey, '$_cepItaitinga 575');
+    });
+
+    test('"Centro" com CEP de Itaitinga → "Centro - Itaitinga"', () {
+      expect(
+        _readIn(_foto1Em('Centro', _cepItaitinga)).bairro,
+        'Centro - Itaitinga',
+      );
+    });
+
+    test('com CEP de Itaitinga, só a lista de Itaitinga', () {
+      // Antes, um CEP de Itaitinga não tinha cidade e casava com a lista
+      // inteira: o "Papicu" lido era o de Fortaleza, sem marca.
+      final read = _readIn(_foto1Em('Papicu', _cepItaitinga));
+
+      expect(read.bairro, isNull);
+      expect(read.otherCityBairro, 'Papicu');
+    });
+
+    test('o CEP geral 61880-000 cobre a cidade: parada própria', () {
+      final read = _readIn(_foto1Em('Gereraú', _cepGeralItaitinga));
+
+      expect(read.bairro, 'Gereraú');
+      expect(read.cep, _cepGeralItaitinga);
+      expect(read.houseNumber, '575');
+      // Quase toda Itaitinga é esse CEP: o mesmo número em ruas diferentes
+      // contaria menos paradas.
+      expect(read.stopKey, isNull);
+    });
+
+    test('o CEP geral com a tabela: a linha sem logradouro, parada própria', () {
+      final read = _readWith(
+        _foto1Em('Gereraú', _cepGeralItaitinga),
+        CepTable.parse('$_cepGeralItaitinga\tItaitinga\t\t'),
+      );
+
+      expect(read.bairro, 'Gereraú');
+      expect(read.houseNumber, '575');
+      expect(read.stopKey, isNull);
+    });
+
+    test('sem CEP, e com o CEP das três de antes, nada muda', () {
+      // Itaitinga é a última de RegionCity. Sem CEP, o nome que ela divide
+      // com outra cidade casa com o que já casava — o dela leva o sufixo —, e
+      // o "de outra cidade" das três de antes aponta o mesmo nome de antes.
+      final semCep = _readIn([
+        for (final line in _foto1Em('Boa Esperança', _cep))
+          if (!_isCepLine(line)) line,
+      ]);
+      expect(semCep.bairro, 'Boa Esperança');
+      expect(semCep.otherCityBairro, isNull);
+      expect(matchBairro('Ancuri'), 'Ancuri');
+      expect(matchBairro('Pedras'), 'Pedras');
+
+      for (final (lido, cidade) in [
+        ('Boa Esperança', RegionCity.fortaleza),
+        ('Boa Esperança', RegionCity.caucaia),
+        ('Ancuri', RegionCity.caucaia),
+        ('Ancuri', RegionCity.maracanau),
+        ('Pedras', RegionCity.maracanau),
+      ]) {
+        expect(
+          matchBairroOrOtherCity(lido, city: cidade),
+          (name: null, otherCity: lido),
+          reason: '$lido, ${cidade.label}',
+        );
+      }
+    });
+  });
+
   test('cada tipo tem a sua letra', () {
     expect(PackageType.values.map(packageTypeLetter).toSet(), {'R', 'C', 'A'});
   });
@@ -2218,6 +2306,24 @@ void main() {
       expect(origem('Rua Ceará'), BairroSource.cepOnly);
       expect(origem('Avenida Fortaleza Ceará'), BairroSource.cepOnly);
       expect(origem('Rua Doutor Senador'), BairroSource.cepOnly);
+    });
+
+    test('o nome de Itaitinga é do molde, como o das outras três cidades', () {
+      // A 21b: a etiqueta de Itaitinga imprime a cidade perto do endereço,
+      // e "Itaitinga" mais uma palavra da rua não pode virar duas.
+      final l = _on(_foto1Size);
+      final quadro = [
+        l('Rua Alfa Itaitinga Caucaia 100', .70, .09, .80, .02),
+        l('CEP: $_cep', .73, .09, .21, .02),
+      ];
+      BairroSource? origem(String rua) => _readWith(
+        quadro,
+        CepTable.parse('$_cep\tFortaleza\tBenfica\t$rua'),
+        window: Offset.zero & _foto1Size,
+      ).bairroSource;
+
+      expect(origem('Rua Alfa Itaitinga'), BairroSource.cepOnly);
+      expect(origem('Rua Alfa Caucaia'), BairroSource.cepOnly);
     });
 
     test('sem a âncora, o bloco é o das linhas logo acima do CEP: '

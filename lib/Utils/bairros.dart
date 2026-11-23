@@ -6,9 +6,11 @@ import 'package:iter/Utils/text.dart';
 /// O que a rota grava é o **texto**, e os gráficos agrupam por ele. Por isso
 /// um nome que existe em mais de uma cidade leva a cidade depois do hífen
 /// ("Centro - Caucaia"), e o de Fortaleza fica sem sufixo: com o mesmo texto,
-/// o Centro de três cidades virava uma barra só. O leitor lê o bairro da
-/// etiqueta e nunca a cidade, então de um "Centro" ele sempre tira o de
-/// Fortaleza.
+/// o Centro de cada cidade virava uma barra só. Quem chega depois leva o
+/// sufixo, e nada que já estava é renomeado — a rota gravada mudaria de
+/// barra: o "Boa Esperança" de Maracanaú continua sem, e o de Itaitinga é
+/// "Boa Esperança - Itaitinga". O leitor lê o bairro da etiqueta e nunca a
+/// cidade, então de um "Centro" ele sempre tira o de Fortaleza.
 ///
 /// Ordenada por [normalizeKey], e não pelo `compareTo` puro, que põe toda
 /// letra acentuada depois do "z" — "Cágado" iria para depois de "Curió".
@@ -16,9 +18,10 @@ final List<String> bairrosDaRegiao = {
   ...fortaleza_bairros,
   ...caucaia_bairros,
   ...maracanau_bairros,
+  ...itaitinga_bairros,
 }.toList()..sort((a, b) => normalizeKey(a).compareTo(normalizeKey(b)));
 
-/// As três cidades da lista, com o nome e os bairros de cada uma.
+/// As cidades da lista, com o nome e os bairros de cada uma.
 ///
 /// Existe porque a cidade passou a vir da faixa do CEP (`cityOfCep`, em
 /// `cepTable.dart`): com ela, um "Centro" casa com o Centro **daquela**
@@ -26,7 +29,12 @@ final List<String> bairrosDaRegiao = {
 enum RegionCity {
   fortaleza('Fortaleza'),
   caucaia('Caucaia'),
-  maracanau('Maracanaú');
+  maracanau('Maracanaú'),
+
+  /// A última a chegar, e por isso depois das outras: a ordem desta enum
+  /// decide qual nome de outra cidade `matchBairroOrOtherCity` guarda, e a
+  /// das três de antes não muda.
+  itaitinga('Itaitinga');
 
   const RegionCity(this.label);
 
@@ -39,6 +47,7 @@ enum RegionCity {
     RegionCity.fortaleza => fortaleza_bairros,
     RegionCity.caucaia => caucaia_bairros,
     RegionCity.maracanau => maracanau_bairros,
+    RegionCity.itaitinga => itaitinga_bairros,
   };
 }
 
@@ -94,6 +103,10 @@ const Map<RegionCity, Map<String, String>> correiosAliases = {
     'Parque São Gerardo': 'São Gerardo - Caucaia',
   },
   RegionCity.maracanau: {},
+  RegionCity.itaitinga: {
+    'Jubuti': 'Jabuti',
+    'Parque Dom Pedro II': 'Parque Dom Pedro',
+  },
 };
 
 /// Nome da tabela de CEPs → nome da lista, por cidade, **antes** do exato.
@@ -112,6 +125,7 @@ const Map<RegionCity, Map<String, String>> correiosOverrides = {
   RegionCity.fortaleza: {'São João do Tauape': 'Tauape'},
   RegionCity.caucaia: {},
   RegionCity.maracanau: {},
+  RegionCity.itaitinga: {},
 };
 
 /// Nomes que a tabela de CEPs dá e que, de propósito, não são bairro da
@@ -134,6 +148,7 @@ const Map<RegionCity, Set<String>> correiosNamesWithoutBairro = {
     'Área Rural de Caucaia',
   },
   RegionCity.maracanau: <String>{'Área Rural de Maracanaú'},
+  RegionCity.itaitinga: <String>{'Área Rural de Itaitinga'},
 };
 
 List<String> fortaleza_bairros = [
@@ -388,4 +403,27 @@ List<String> maracanau_bairros = [
   "Senador José Afonso Sancho",
   "Siqueira - Maracanaú",
   "Timbó",
+];
+
+// Dos nomes do CEP Aberto e da lista de cepsbrasil.com.br (2026-11-19).
+List<String> itaitinga_bairros = [
+  "Ancuri - Itaitinga",
+  "Angorá",
+  "Antônio Miguel",
+  "Barrocão",
+  "Boa Esperança - Itaitinga",
+  "Caracanga",
+  "Carapió",
+  "Centro - Itaitinga",
+  "Gereraú",
+  "Jabuti",
+  "Jibóia",
+  "Lagoa de Dentro",
+  "Parque Dom Pedro",
+  "Parque Genezaré",
+  "Parque Santo Antônio",
+  "Pedras - Itaitinga",
+  "Ponta da Serra",
+  "Riachão",
+  "Vila Machado",
 ];

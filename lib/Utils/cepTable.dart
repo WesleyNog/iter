@@ -23,10 +23,11 @@ int? _cepNumber(String? cep) =>
 
 /// A cidade pela faixa do CEP, sem consulta nenhuma.
 ///
-/// Fortaleza 60000000–61599999, Caucaia 61600000–61699999 e Maracanaú
-/// 61900000–61939999. É a cidade que diz de qual "Centro" a etiqueta fala:
-/// sem ela, um Centro de Caucaia virava o de Fortaleza. Fora das três faixas,
-/// ou sem um CEP de 8 dígitos, `null`.
+/// Fortaleza 60000000–61599999, Caucaia 61600000–61699999, Maracanaú
+/// 61900000–61939999 e Itaitinga 61880000–61889999 (a faixa dos Correios).
+/// É a cidade que diz de qual "Centro" a etiqueta fala: sem ela, um Centro
+/// de Caucaia virava o de Fortaleza. Fora das faixas, ou sem um CEP de 8
+/// dígitos, `null`.
 RegionCity? cityOfCep(String? cep) {
   final number = _cepNumber(cep);
   if (number == null) return null;
@@ -34,20 +35,28 @@ RegionCity? cityOfCep(String? cep) {
   if (number >= 60000000 && number <= 61599999) return RegionCity.fortaleza;
   if (number >= 61600000 && number <= 61699999) return RegionCity.caucaia;
   if (number >= 61900000 && number <= 61939999) return RegionCity.maracanau;
+  if (number >= 61880000 && number <= 61889999) return RegionCity.itaitinga;
   return null;
 }
 
-/// O CEP que cobre um distrito de Caucaia inteiro: 61677000–61699999,
-/// terminado em 000.
+/// O CEP geral de Itaitinga, que quase toda a cidade usa.
+const _itaitingaGeneralCep = 61880000;
+
+/// O CEP que cobre uma localidade inteira: um distrito de Caucaia
+/// (61677000–61699999, terminado em 000) ou o CEP geral de Itaitinga
+/// (61880000).
 ///
 /// Ali o logradouro vem vazio e ruas diferentes dividem o mesmo CEP. Juntar
 /// por CEP + número contaria **menos** paradas — o lado contrário ao que a
-/// contagem escolhe —, então o pacote vira parada própria.
+/// contagem escolhe —, então o pacote vira parada própria. É o que vale sem
+/// a tabela de CEPs; com ela, quem diz é o logradouro vazio
+/// ([CepEntry.coversLocality]).
 bool isDistrictCep(String cep) {
   final number = _cepNumber(cep);
   if (number == null) return false;
 
-  return number >= 61677000 && number <= 61699999 && number % 1000 == 0;
+  return number == _itaitingaGeneralCep ||
+      (number >= 61677000 && number <= 61699999 && number % 1000 == 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -96,8 +105,8 @@ class CepEntry {
   }
 
   /// O CEP cobre a localidade inteira, sem logradouro — os distritos de
-  /// Caucaia. Ruas diferentes dividem o CEP, então CEP + número não é uma
-  /// parada: juntar contaria **menos** paradas.
+  /// Caucaia, o CEP geral de Itaitinga. Ruas diferentes dividem o CEP, então
+  /// CEP + número não é uma parada: juntar contaria **menos** paradas.
   bool get coversLocality => street == null;
 }
 
@@ -113,10 +122,11 @@ class CepTable {
   ///
   /// Não serve a linha que não tem exatamente 4 campos (um tab a mais
   /// cortaria o logradouro), cujo CEP não tem 8 dígitos, cuja cidade não é
-  /// uma das três ou não é a da faixa do CEP ([cityOfCep]) — a cidade vem do
-  /// CEP, e uma linha que diz outra se contradiz — e a de um CEP repetido:
-  /// fica o primeiro, porque escolher entre dois bairros do mesmo CEP seria
-  /// chute. O asset sai da ferramenta sem nenhuma; o teste dele exige zero.
+  /// uma de [RegionCity] ou não é a da faixa do CEP ([cityOfCep]) — a cidade
+  /// vem do CEP, e uma linha que diz outra se contradiz — e a de um CEP
+  /// repetido: fica o primeiro, porque escolher entre dois bairros do mesmo
+  /// CEP seria chute. O asset sai da ferramenta sem nenhuma; o teste dele
+  /// exige zero.
   factory CepTable.parse(String tsv) {
     final byCep = <int, CepEntry>{};
     final header = <String>[];

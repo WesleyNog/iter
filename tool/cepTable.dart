@@ -20,7 +20,7 @@
 /// tabela derivada, que fica sob a mesma ODbL, com o crédito no cabeçalho.
 ///
 /// Saída: 0 quando gerou; 64 no uso errado; 65 no dado suspeito — mais de
-/// 0,5% de linhas malformadas, uma das três cidades sem nenhuma linha, ou
+/// 0,5% de linhas malformadas, uma das cidades sem nenhuma linha, ou
 /// acento combinante. No 65 nada é escrito: o relatório no stderr diz o
 /// quê, e quem gera o asset olha antes de embarcar.
 library;
@@ -41,6 +41,7 @@ const cepRanges = <(RegionCity, int, int)>[
   (RegionCity.fortaleza, 60000000, 61599999),
   (RegionCity.caucaia, 61600000, 61699999),
   (RegionCity.maracanau, 61900000, 61939999),
+  (RegionCity.itaitinga, 61880000, 61889999),
 ];
 
 /// Acima disto de linhas malformadas, o download é suspeito: o formato
@@ -160,8 +161,8 @@ String tidy(String field) => field.replaceAll(_whitespace, ' ').trim();
 
 /// Por que uma linha do download ficou de fora.
 enum Discard {
-  /// O CEP não é de nenhuma das três cidades. É o normal: a maior parte do
-  /// Ceará. Não conta como malformado.
+  /// O CEP não é de nenhuma das cidades da região. É o normal: a maior
+  /// parte do Ceará. Não conta como malformado.
   outOfRange('fora das faixas', malformed: false),
   badCsv('CSV inválido (aspas)'),
   fewFields('campos a menos'),
@@ -200,7 +201,7 @@ class CepTableBuild {
   /// Linhas não vazias lidas, de todas as partes.
   final int linesRead;
 
-  /// Linhas que entraram na tabela, por cidade — as três sempre presentes.
+  /// Linhas que entraram na tabela, por cidade — todas sempre presentes.
   final Map<RegionCity, int> rowsPerCity;
 
   /// Linhas que ficaram de fora, por motivo. Só os motivos que aconteceram.
@@ -296,8 +297,8 @@ String _percent(num part, num whole) {
 }
 
 /// O nome da cidade em `cities.csv` é a cidade, ou um distrito dela
-/// ("Catuana (Caucaia)"). "Fortaleza (Santana)" é o distrito de outra
-/// cidade, de outro estado, e não é Fortaleza.
+/// ("Catuana (Caucaia)", "Gereraú (Itaitinga)"). "Fortaleza (Santana)" é o
+/// distrito de outra cidade, de outro estado, e não é Fortaleza.
 bool _isCity(String name, RegionCity city) =>
     name == city.label || name.endsWith(' (${city.label})');
 
@@ -310,14 +311,20 @@ List<String> _header(String downloadedOn) {
   ];
   return [
     '# $cepAbertoNotice Texto da licença: $odblUri',
-    '# Banco derivado, também sob a ODbL: os CEPs de Fortaleza, Caucaia e '
-        'Maracanaú do download do Ceará no CEP Aberto, baixado em '
-        '$downloadedOn.',
+    '# Banco derivado, também sob a ODbL: os CEPs de ${_cityNames()} do '
+        'download do Ceará no CEP Aberto, baixado em $downloadedOn.',
     '# Faixas: ${ranges.join(', ')}.',
     '# Colunas, separadas por tab: CEP, cidade, bairro dos Correios (vazio '
         'quando o CEP não tem) e logradouro (vazio quando o CEP cobre a '
         'localidade inteira).',
   ];
+}
+
+/// "Fortaleza, Caucaia, Maracanaú e Itaitinga": as cidades de [cepRanges],
+/// na ordem dele, para o cabeçalho nunca esquecer uma.
+String _cityNames() {
+  final names = [for (final (city, _, _) in cepRanges) city.label];
+  return '${names.take(names.length - 1).join(', ')} e ${names.last}';
 }
 
 final _cepDigits = RegExp(r'^\d{8}$');

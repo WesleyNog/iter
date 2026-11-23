@@ -16,6 +16,8 @@ const _cities = '''
 9004,Maracanaú,6
 9005,Fortaleza (Santana),4
 9006,Eusébio,6
+9007,Itaitinga,6
+9008,Gereraú (Itaitinga),6
 ''';
 
 /// Uma parte do download, com as seis colunas na ordem do CEP Aberto:
@@ -44,6 +46,7 @@ const _oneOfEach = [
   '60999101,Rua Exemplo,,Rodolfo Teófilo,9001,6',
   '61699101,Rua Exemplo,,Toco,9002,6',
   '61939101,Rua Exemplo,,Centro,9004,6',
+  '61889101,Rua Exemplo,,Gereraú,9007,6',
 ];
 
 void main() {
@@ -101,7 +104,7 @@ void main() {
   });
 
   group('buildTsv', () {
-    test('a tabela de um CSV de seis linhas: ordenada, só a região, sem o '
+    test('a tabela de um CSV de sete linhas: ordenada, só a região, sem o '
         'complemento', () {
       final build = _build([
         '61939102,Avenida Exemplo,,Centro,9004,6',
@@ -115,6 +118,8 @@ void main() {
         // O complemento é descartado.
         '60999101,Rua Inventada,- até 99/100,Rodolfo Teófilo,9001,6',
         '60999103,Travessa Exemplo,,Bairro Inventado,9001,6',
+        // O CEP geral de Itaitinga: sem bairro e sem logradouro.
+        '61880000,,,,9007,6',
       ]);
 
       expect(build.exitCode, 0);
@@ -123,14 +128,16 @@ void main() {
         '60999102\tFortaleza\t\tRua Exemplo, s/n',
         '60999103\tFortaleza\tBairro Inventado\tTravessa Exemplo',
         '61699100\tCaucaia\tToco (Jurema)\t',
+        '61880000\tItaitinga\t\t',
         '61939102\tMaracanaú\tCentro\tAvenida Exemplo',
       ]);
       expect(build.tsv, isNot(contains('até')));
-      expect(build.linesRead, 6);
+      expect(build.linesRead, 7);
       expect(build.rowsPerCity, {
         RegionCity.fortaleza: 3,
         RegionCity.caucaia: 1,
         RegionCity.maracanau: 1,
+        RegionCity.itaitinga: 1,
       });
       expect(build.discarded, {tool.Discard.outOfRange: 1});
       expect(build.malformed, 0);
@@ -138,7 +145,7 @@ void main() {
       // O app lê o que a ferramenta escreve, sem perder linha.
       final table = CepTable.parse(build.tsv);
       expect(table.malformedLines, 0);
-      expect(table.length, 5);
+      expect(table.length, 6);
       expect(table.header, contains('baixado em 2000-01-01'));
       expect(table['60999102']?.correiosBairro, isNull);
       expect(table['60999102']?.street, 'Rua Exemplo, s/n');
@@ -201,14 +208,14 @@ void main() {
         _rows(build.tsv),
         contains(startsWith('60999101\tFortaleza\tRodolfo')),
       );
-      expect(_rows(build.tsv), hasLength(3));
+      expect(_rows(build.tsv), hasLength(_oneOfEach.length));
     });
 
     test('mais de 0,5% malformado → 65', () {
       // 1 em 200 é exatamente 0,5%, e passa; 2 em 201 não.
       final good = [
         ..._oneOfEach,
-        for (var i = 0; i < 196; i++)
+        for (var i = 0; i < 199 - _oneOfEach.length; i++)
           '60${(990000 + i).toString()},Rua Exemplo,,Pici,9001,6',
       ];
 
@@ -228,7 +235,10 @@ void main() {
     });
 
     test('cidade sem linha → 65', () {
-      final build = _build(_oneOfEach.take(2).toList());
+      final build = _build([
+        for (final line in _oneOfEach)
+          if (!line.endsWith(',9004,6')) line,
+      ]);
 
       expect(build.rowsPerCity[RegionCity.maracanau], 0);
       expect(build.exitCode, 65);
@@ -327,6 +337,36 @@ void main() {
       });
     });
 
+    test('Itaitinga, pelo nome e pelo distrito "… (Itaitinga)"', () {
+      final build = _build([
+        ..._oneOfEach,
+        // O CEP geral: sem bairro e sem logradouro, cobre a cidade.
+        '61880000,,,,9007,6',
+        '61889102,Rua Exemplo,,Jubuti,9007,6',
+        '61889103,,,Gereraú,9008,6',
+      ]);
+
+      expect(build.exitCode, 0);
+      expect(build.discarded, isEmpty);
+      // A de _oneOfEach e as três daqui.
+      expect(build.rowsPerCity[RegionCity.itaitinga], 4);
+      // Jubuti é apelido, Gereraú é exato: nada para o bloco do D5.
+      expect(build.unmatchedBairros, isEmpty);
+      expect(
+        _rows(build.tsv),
+        containsAll([
+          '61880000\tItaitinga\t\t',
+          '61889102\tItaitinga\tJubuti\tRua Exemplo',
+          '61889103\tItaitinga\tGereraú\t',
+        ]),
+      );
+
+      final table = CepTable.parse(build.tsv);
+      expect(table.malformedLines, 0);
+      expect(table['61880000']?.coversLocality, isTrue);
+      expect(table['61889102']?.bairro, 'Jabuti');
+    });
+
     test('outra ordem de colunas, por CsvColumns', () {
       final build = tool.buildTsv(
         citiesCsv: _cities,
@@ -335,6 +375,7 @@ void main() {
             '9001,Rodolfo Teófilo,60999101,Rua Exemplo',
             '9002,Toco,61699101,Rua Exemplo',
             '9004,Centro,61939101,',
+            '9007,Gereraú,61889101,',
           ]),
         ],
         downloadedOn: '2000-01-01',
@@ -345,6 +386,7 @@ void main() {
       expect(_rows(build.tsv), [
         '60999101\tFortaleza\tRodolfo Teófilo\tRua Exemplo',
         '61699101\tCaucaia\tToco\tRua Exemplo',
+        '61889101\tItaitinga\tGereraú\t',
         '61939101\tMaracanaú\tCentro\t',
       ]);
     });
@@ -399,6 +441,13 @@ void main() {
         expect(header.elementAt(2), contains('${city.label} $first–$last'));
       }
       expect(tool.cepRanges.map((r) => r.$1), RegionCity.values);
+    });
+
+    test('o derivado nomeia as quatro cidades', () {
+      expect(
+        header.elementAt(1),
+        contains('os CEPs de Fortaleza, Caucaia, Maracanaú e Itaitinga do '),
+      );
     });
   });
 

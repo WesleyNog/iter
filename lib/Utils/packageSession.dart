@@ -195,7 +195,7 @@ class PackageEntry {
   final String? stopKey;
 
   /// As cidades dos CEPs lidos, de todas as leituras ([cityOfCep]). Um CEP
-  /// fora das três faixas não entra: não tem cidade, como um CEP que não foi
+  /// fora das faixas não entra: não tem cidade, como um CEP que não foi
   /// lido.
   ///
   /// É daqui que sai a cidade do pacote, e não do [cep], que é só o da
@@ -632,7 +632,7 @@ _LabelSide _inCity(_LabelSide side, Set<RegionCity> cities) {
 }
 
 /// CEPs de duas cidades no mesmo pacote: ele fica sem cidade. Um CEP fora
-/// das três faixas não conta como cidade ([PackageEntry._cepCities]).
+/// das faixas não conta como cidade ([PackageEntry._cepCities]).
 bool _twoCities(Set<RegionCity> cities) => cities.length > 1;
 
 /// [decision] num pacote com CEPs de [cities]: com duas cidades, nenhum

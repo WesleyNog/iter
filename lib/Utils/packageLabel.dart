@@ -124,8 +124,8 @@ class LabelRead {
   ///
   /// `null` quando o CEP cobre a localidade inteira, mesmo com [cep] e
   /// [houseNumber]: o pacote vira parada própria. Quem diz é a tabela de
-  /// CEPs (logradouro vazio); sem a linha dela, a faixa dos distritos de
-  /// Caucaia ([isDistrictCep]).
+  /// CEPs (logradouro vazio); sem a linha dela, os distritos de Caucaia e o
+  /// CEP geral de Itaitinga ([isDistrictCep]).
   final String? stopKey;
 
   /// O lado do CEP: o bairro que a tabela de CEPs dá para [cep] — sempre um
@@ -366,7 +366,7 @@ Rect? windowForRead(LabelIdentity label, Rect? window) {
 /// [windowForRead]: ela só serve à etiqueta que está nela.
 ///
 /// A cidade sai da faixa do CEP ([cityOfCep]) e restringe o casamento do
-/// bairro à lista dela ([matchBairro]). Sem CEP, ou com um fora das três
+/// bairro à lista dela ([matchBairro]). Sem CEP, ou com um fora das
 /// faixas, o casamento é o de sempre.
 ///
 /// [ceps] é a tabela de CEPs, consultada sem rede. A linha do CEP lido dá
@@ -704,8 +704,8 @@ String? _bairroText(String address) {
 /// Pelo mesmo motivo, um CEP que cobre a localidade inteira não faz parada:
 /// o mesmo número em ruas diferentes viraria uma parada só — **menos**
 /// paradas, o lado que esconde. Quem diz é a linha da tabela de CEPs
-/// ([CepEntry.coversLocality], o logradouro vazio); sem ela, a faixa dos
-/// distritos de Caucaia ([isDistrictCep]).
+/// ([CepEntry.coversLocality], o logradouro vazio); sem ela, os distritos de
+/// Caucaia e o CEP geral de Itaitinga ([isDistrictCep]).
 String? _stopKeyOf(String? cep, String? number, CepEntry? entry) =>
     cep == null ||
         number == null ||
@@ -902,7 +902,7 @@ Iterable<OcrLine> _inWindow(List<OcrLine> block, Rect? window) => window == null
 ///
 /// Com dois textos que dizem nomes diferentes, vale o que discorda de
 /// [cepBairro]: a marca nunca se perde pela ordem das linhas. Sem cidade
-/// pelo CEP, nenhum: a tabela só tem CEPs das três faixas.
+/// pelo CEP, nenhum: a tabela só tem CEPs das faixas de [cityOfCep].
 String? _printedBairroOf(
   List<OcrLine> lines,
   Rect? window, {
@@ -1006,8 +1006,8 @@ final _wordBreak = RegExp(r'[^0-9A-Za-zÀ-ÖØ-öø-ÿ]+');
 ///   ruas, e o CEP errado acharia outro Doutor.
 final Set<String> _neverConfirms = {
   // O molde da etiqueta.
-  ...'endereco complemento cidade destino fortaleza caucaia maracanau ceara '
-          'despachar venda retira referencia'
+  ...'endereco complemento cidade destino fortaleza caucaia maracanau '
+          'itaitinga ceara despachar venda retira referencia'
       .split(' '),
   // O tipo do logradouro.
   ...'rua avenida travessa alameda rodovia estrada praca largo ladeira beco '

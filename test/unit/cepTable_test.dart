@@ -496,6 +496,67 @@ void main() {
     });
   });
 
+  // A 21b: Itaitinga, a quarta cidade. CEPs inventados, fora o CEP geral da
+  // cidade, que é público.
+  group('Itaitinga', () {
+    test('cityOfCep: 61880000 a 61889999', () {
+      expect(cityOfCep('61879999'), isNull);
+      expect(cityOfCep('61880000'), RegionCity.itaitinga);
+      expect(cityOfCep('61889999'), RegionCity.itaitinga);
+      expect(cityOfCep('61890000'), isNull);
+    });
+
+    test('isDistrictCep: o CEP geral 61880000 cobre a cidade inteira', () {
+      // Quase toda Itaitinga usa esse CEP: CEP + número juntaria a "Rua A,
+      // 100" com a "Rua B, 100".
+      expect(isDistrictCep('61880000'), isTrue);
+      expect(isDistrictCep('61880001'), isFalse);
+    });
+
+    test('bairroFromCorreios: as grafias do CEP Aberto e o exato', () {
+      expect(bairroFromCorreios(RegionCity.itaitinga, 'Jubuti'), 'Jabuti');
+      expect(bairroFromCorreios(RegionCity.itaitinga, 'Gereraú'), 'Gereraú');
+      expect(
+        bairroFromCorreios(RegionCity.itaitinga, 'Parque Dom Pedro II'),
+        'Parque Dom Pedro',
+      );
+      expect(bairroFromCorreios(RegionCity.itaitinga, 'Carapió'), 'Carapió');
+      expect(
+        bairroFromCorreios(RegionCity.itaitinga, 'Área Rural de Itaitinga'),
+        isNull,
+      );
+      // O apelido não sai da cidade dele.
+      expect(bairroFromCorreios(RegionCity.fortaleza, 'Jubuti'), isNull);
+    });
+
+    test('"Ancuri" e "Centro": o da cidade do CEP', () {
+      expect(bairroFromCorreios(RegionCity.fortaleza, 'Ancuri'), 'Ancuri');
+      expect(
+        bairroFromCorreios(RegionCity.itaitinga, 'Ancuri'),
+        'Ancuri - Itaitinga',
+      );
+      expect(
+        bairroFromCorreios(RegionCity.itaitinga, 'Centro'),
+        'Centro - Itaitinga',
+      );
+    });
+
+    test('a linha do CEP geral: Itaitinga, sem bairro e sem logradouro', () {
+      final table = CepTable.parse(
+        [
+          _line('61880000', 'Itaitinga', '', ''),
+          _line('61889101', 'Itaitinga', 'Jubuti', 'Rua Exemplo'),
+        ].join('\n'),
+      );
+
+      expect(table.malformedLines, 0);
+      expect(table['61880000']?.city, RegionCity.itaitinga);
+      expect(table['61880000']?.coversLocality, isTrue);
+      expect(table['61880000']?.bairro, isNull);
+      expect(table['61889101']?.bairro, 'Jabuti');
+    });
+  });
+
   test('cepAbertoNotice dá o crédito da ODbL', () {
     expect(cepAbertoNotice, contains('CEP Aberto'));
     expect(cepAbertoNotice, contains('cepaberto.com'));
