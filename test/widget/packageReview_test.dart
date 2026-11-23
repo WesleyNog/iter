@@ -489,11 +489,17 @@ void main() {
     expect(
       text.data,
       'Bairros pelo CEP: contém informações do CEP Aberto (cepaberto.com), '
-      'sob a licença ODbL.',
+      'sob a licença ODbL. A tabela está em iter-mn.web.app.',
     );
     // A mesma frase do cabeçalho do asset (cepAbertoNotice): os dois nunca
     // dizem coisas diferentes.
-    expect(text.data!.toLowerCase(), endsWith(cepAbertoNotice.toLowerCase()));
+    expect(
+      text.data!.toLowerCase(),
+      contains(cepAbertoNotice.substring(1).toLowerCase()),
+    );
+    // E onde está a cópia da tabela derivada, a oferta que a ODbL pede: a
+    // página inicial do site leva a ela.
+    expect(text.data, endsWith('A tabela está em $iterSite.'));
     final theme = Theme.of(tester.element(credit));
     expect(text.style, theme.textTheme.bodySmall);
     // Na própria folha, abaixo dos bairros e antes de salvar: o entregador

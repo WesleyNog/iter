@@ -319,14 +319,16 @@ class _PackageReviewState extends State<PackageReview> {
           // nem numa página de licenças que o app não mostra. Só quando a
           // tabela deu bairro a algum pacote desta carga. A frase é a do
           // cabeçalho do asset ([cepAbertoNotice]), para os dois nunca
-          // dizerem coisas diferentes.
+          // dizerem coisas diferentes. O site é onde está a cópia da tabela,
+          // a oferta que a ODbL pede.
           if (session.usedCepTable)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 'Bairros pelo CEP: '
                 '${cepAbertoNotice[0].toLowerCase()}'
-                '${cepAbertoNotice.substring(1)}',
+                '${cepAbertoNotice.substring(1)} '
+                'A tabela está em $iterSite.',
                 key: const ValueKey('atribuicao-cep'),
                 style: theme.textTheme.bodySmall,
               ),

@@ -68,6 +68,12 @@ bool isDistrictCep(String cep) {
 const cepAbertoNotice =
     'Contém informações do CEP Aberto (cepaberto.com), sob a licença ODbL.';
 
+/// O site onde fica a cópia da tabela derivada (`site/dados/ceps_rmf.tsv`,
+/// servida pelo Hosting), a oferta que a ODbL pede. A página inicial leva a
+/// ela; o crédito do app diz o endereço. Fora do cabeçalho do asset de
+/// propósito: o asset tem de sair igual da ferramenta, byte a byte.
+const iterSite = 'iter-mn.web.app';
+
 /// Uma linha da tabela de CEPs: o que o CEP Aberto diz de um CEP. Só existe
 /// na memória do aparelho; nada daqui vai para o banco.
 class CepEntry {
