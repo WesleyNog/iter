@@ -2135,12 +2135,14 @@ void main() {
       expect(read.streetConfirmed, isFalse);
       expect(read.bairroSource, BairroSource.cepOnly);
 
-      // Com a mira no quadro todo, a mesma linha confirmaria: é a mira que a
-      // barra.
-      expect(
-        _readWith(lines, tabela, window: Offset.zero & _foto1Size).bairroSource,
-        BairroSource.cepStreet,
+      // Quadro inteiro: a rua confirma, e o "Centro" depois da vírgula marca.
+      final inteiro = _readWith(
+        lines,
+        tabela,
+        window: Offset.zero & _foto1Size,
       );
+      expect(inteiro.streetConfirmed, isTrue);
+      expect(inteiro.bairroSource, BairroSource.cepOnly);
     });
 
     test('com a âncora, só as linhas do endereço contam, e só dentro da '
@@ -2445,15 +2447,15 @@ void main() {
       expect(read.bairroSource, BairroSource.cepOnly);
     });
 
-    test('só o nome exato marca: um parecido, não', () {
+    test('um nome parecido, o único da cidade na tolerância, também marca', () {
       final read = _readWith(
         semAncora('Papicv'),
         tabela('Aldeota'),
         window: mira,
       );
 
-      expect(read.printedBairro, isNull);
-      expect(read.bairroSource, BairroSource.cepStreet);
+      expect(read.printedBairro, 'Papicu');
+      expect(read.bairroSource, BairroSource.cepOnly);
     });
 
     test('o apelido dos Correios conta como o nome', () {
@@ -2545,6 +2547,220 @@ void main() {
       expect(read.rawBairro, isNull);
       expect(read.bairroSource, isNull);
       expect(PackageEntry.fromRead(read).bairro, isNull);
+    });
+  });
+
+  // No leiaute real, o bairro vem depois da vírgula, na linha da rua, e
+  // quebra para a linha de baixo ("…, Rodolfo" / "Teófilo"): nenhuma linha
+  // inteira é o nome. As linhas acima do CEP são juntadas como as da âncora,
+  // e o texto depois da última vírgula casa na cidade do CEP — exato, pelo
+  // apelido ou, só para a marca, pelo parecido único: na etiqueta 2 o OCR
+  // leu "Hentque Jorge".
+  group('o bairro impresso sem a âncora, depois da vírgula', () {
+    final etiquetas = [
+      (
+        'etiqueta 1',
+        _etiqueta1,
+        _etiqueta1Size,
+        _etiqueta1Qr,
+        _etiqueta1Cep,
+        'Rodolfo Teófilo',
+        'Rua Dom Exemplo da Mata',
+      ),
+      (
+        'etiqueta 2',
+        _etiqueta2,
+        _etiqueta2Size,
+        _etiqueta2Qr,
+        _etiqueta2Cep,
+        'Henrique Jorge',
+        'Rua Modelo Ensaio',
+      ),
+    ];
+
+    for (final (name, foto, size, qr, cep, bairro, rua) in etiquetas) {
+      LabelRead read(String tabela) => _readWith(
+        _withoutAnchorLabel(foto()),
+        CepTable.parse('$cep\tFortaleza\t$tabela\t$rua'),
+        qr: qr,
+        window: Offset.zero & size,
+      );
+
+      test('$name sem o rótulo "Endereço:" e a tabela dizendo Aldeota, com '
+          'a rua confirmada: o $bairro impresso marca', () {
+        final aldeota = read('Aldeota');
+
+        // Sem a âncora, o texto continua sem dar bairro: o impresso só marca,
+        // nunca vira o bairro lido nem um conflito.
+        expect(aldeota.bairro, isNull);
+        expect(aldeota.rawBairro, isNull);
+        expect(aldeota.cepBairro, 'Aldeota');
+        expect(aldeota.streetConfirmed, isTrue);
+        expect(aldeota.printedBairro, bairro);
+        expect(aldeota.bairroSource, BairroSource.cepOnly);
+
+        final entry = PackageEntry.fromRead(aldeota);
+        expect(entry.bairro, 'Aldeota');
+        expect(entry.bairroSource, BairroSource.cepOnly);
+        expect(entry.candidates, isEmpty);
+      });
+
+      test('$name sem o rótulo "Endereço:" e a tabela dizendo o $bairro '
+          'impresso: confirmado pela rua', () {
+        final mesmo = read(bairro);
+
+        expect(mesmo.printedBairro, bairro);
+        expect(mesmo.bairroSource, BairroSource.cepStreet);
+        expect(
+          PackageEntry.fromRead(mesmo).bairroSource,
+          BairroSource.cepStreet,
+        );
+      });
+    }
+
+    // As fotos antigas também, só pelo impresso: a rua delas é real e não
+    // entra numa tabela de teste. Na foto 1 o bairro está sozinho na linha
+    // de baixo; na foto 2, na linha da rua, depois da vírgula.
+    for (final (name, foto, size, bairro) in [
+      ('foto 1', _foto1, _foto1Size, 'Papicu'),
+      ('foto 2', _foto2, _foto2Size, 'Meireles'),
+    ]) {
+      test('$name sem o rótulo "Endereço:": o $bairro impresso', () {
+        final read = _readWith(
+          _withoutAnchorLabel(_withCep(foto(), _cep)),
+          CepTable.parse('$_cep\tFortaleza\tAldeota\tRua Alfa Beta'),
+          window: Offset.zero & size,
+        );
+
+        expect(read.bairro, isNull);
+        expect(read.printedBairro, bairro);
+      });
+    }
+
+    final l = _on(_foto1Size);
+    final mira = Offset.zero & _foto1Size;
+    CepTable tabela(String bairro) =>
+        CepTable.parse('$_cep\tFortaleza\t$bairro\tRua Alfa Beta');
+
+    test('o bairro quebrado em duas linhas depois da vírgula casa', () {
+      final lines = [
+        l('Rua Alfa Beta 100, Rodolfo', .67, .10, .48, .03),
+        l('Teófilo', .69, .10, .08, .02),
+        l('CEP: $_cep', .73, .09, .21, .02),
+      ];
+
+      final outro = _readWith(lines, tabela('Aldeota'), window: mira);
+      expect(outro.streetConfirmed, isTrue);
+      expect(outro.printedBairro, 'Rodolfo Teófilo');
+      expect(outro.bairroSource, BairroSource.cepOnly);
+
+      final mesmo = _readWith(lines, tabela('Rodolfo Teófilo'), window: mira);
+      expect(mesmo.printedBairro, 'Rodolfo Teófilo');
+      expect(mesmo.bairroSource, BairroSource.cepStreet);
+    });
+
+    test('o apelido dos Correios depois da vírgula conta como o nome', () {
+      final lines = [
+        l('Rua Alfa Beta 100, Ellery', .70, .10, .48, .02),
+        l('CEP: $_cep', .73, .09, .21, .02),
+      ];
+
+      final read = _readWith(lines, tabela('Aldeota'), window: mira);
+      expect(read.printedBairro, 'Vila Ellery');
+      expect(read.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('depois da vírgula, um parecido marca, mas nunca vira o bairro do '
+        'pacote nem um conflito', () {
+      final read = _readWith(
+        [
+          l('Rua Alfa Beta 100, Rodolfo', .67, .10, .48, .03),
+          l('Teofilv', .69, .10, .08, .02),
+          l('CEP: $_cep', .73, .09, .21, .02),
+        ],
+        tabela('Aldeota'),
+        window: mira,
+      );
+
+      expect(read.bairro, isNull);
+      expect(read.rawBairro, isNull);
+      expect(read.printedBairro, 'Rodolfo Teófilo');
+      expect(read.bairroSource, BairroSource.cepOnly);
+
+      final entry = PackageEntry.fromRead(read);
+      expect(entry.bairro, 'Aldeota');
+      expect(entry.candidates, isEmpty);
+    });
+
+    test('o parecido só vale sendo o único da cidade: "Praia do Futuro" sem '
+        'o numeral não marca', () {
+      // A 1 e a 2 letras ficam o I e o II: dois candidatos, nenhum.
+      final read = _readWith(
+        [
+          l('Rua Alfa Beta 100, Praia do Futuro', .70, .10, .48, .02),
+          l('CEP: $_cep', .73, .09, .21, .02),
+        ],
+        tabela('Aldeota'),
+        window: mira,
+      );
+
+      expect(read.streetConfirmed, isTrue);
+      expect(read.printedBairro, isNull);
+      expect(read.bairroSource, BairroSource.cepStreet);
+    });
+
+    test('dois textos que dão nomes diferentes: vale o que discorda da '
+        'tabela, nas duas ordens', () {
+      // O depois da vírgula diz Aldeota; a linha de cima, inteira, Papicu.
+      final lines = [
+        l('Papicu', .67, .10, .08, .02),
+        l('Rua Alfa Beta 100, Aldeota', .70, .10, .48, .02),
+        l('CEP: $_cep', .73, .09, .21, .02),
+      ];
+
+      final aldeota = _readWith(lines, tabela('Aldeota'), window: mira);
+      expect(aldeota.streetConfirmed, isTrue);
+      expect(aldeota.printedBairro, 'Papicu');
+      expect(aldeota.bairroSource, BairroSource.cepOnly);
+
+      final papicu = _readWith(lines, tabela('Papicu'), window: mira);
+      expect(papicu.printedBairro, 'Aldeota');
+      expect(papicu.bairroSource, BairroSource.cepOnly);
+    });
+
+    test('texto depois da vírgula que não chega perto de nome nenhum: '
+        'nenhuma marca nova', () {
+      for (final resto in ['casa 2', 'apto 101']) {
+        final read = _readWith(
+          [
+            l('Rua Alfa Beta 100, $resto', .70, .10, .48, .02),
+            l('CEP: $_cep', .73, .09, .21, .02),
+          ],
+          tabela('Aldeota'),
+          window: mira,
+        );
+
+        expect(read.printedBairro, isNull, reason: resto);
+        expect(read.rawBairro, isNull, reason: resto);
+        expect(read.bairroSource, BairroSource.cepStreet, reason: resto);
+      }
+    });
+
+    test('a vírgula numa linha fora da mira não conta', () {
+      // O bairro depois da vírgula está numa linha com o centro fora da mira;
+      // a rua e o CEP ficam dentro.
+      final read = _readWith(
+        [
+          l('Rua Alfa Beta 100, Papicu', .67, .10, .48, .03),
+          l('Alfa Beta', .70, .10, .20, .02),
+          l('CEP: $_cep', .73, .09, .21, .02),
+        ],
+        tabela('Aldeota'),
+        window: const Rect.fromLTRB(0, 880, 720, 1280),
+      );
+
+      expect(read.cep, _cep);
+      expect(read.printedBairro, isNull);
     });
   });
 }

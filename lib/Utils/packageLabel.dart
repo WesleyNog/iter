@@ -143,9 +143,10 @@ class LabelRead {
   /// errado aponta para outra rua, e a palavra não bate.
   final bool streetConfirmed;
 
-  /// Sem a âncora "Endereço:": o nome da lista que uma linha do bloco acima
-  /// do CEP diz **exato**, na cidade do CEP ([readLabel]). Só na memória da
-  /// sessão.
+  /// Sem a âncora "Endereço:": o nome da lista que o bloco acima do CEP
+  /// imprime, na cidade do CEP ([readLabel]) — depois da última vírgula ou
+  /// numa linha inteira, exato, pelo apelido ou pelo único parecido. Só na
+  /// memória da sessão.
   ///
   /// Não é o bairro da etiqueta — sem a âncora, o texto não dá bairro, e
   /// [bairro] fica `null`. É só marca: diferente do bairro pela tabela
@@ -374,9 +375,9 @@ Rect? windowForRead(LabelIdentity label, Rect? window) {
 /// origem desta leitura. Sem a tabela, ou com um CEP fora dela, a leitura
 /// é a de antes da tabela.
 ///
-/// Sem a âncora, o nome da lista que uma linha do bloco acima do CEP diz
-/// exato vai para [LabelRead.printedBairro] ([_printedBairroOf]): diferente
-/// do bairro pela tabela, ele marca.
+/// Sem a âncora, o nome da lista que o bloco acima do CEP imprime vai para
+/// [LabelRead.printedBairro] ([_printedBairroOf]): diferente do bairro pela
+/// tabela, ele marca.
 LabelRead readLabel({
   required String shipmentId,
   required List<Offset> qrCorners,
@@ -579,8 +580,8 @@ class _Address {
   /// As linhas do bloco, a primeira já sem o rótulo "Endereço:".
   final List<String> lines;
 
-  /// O endereço com as linhas quebradas já juntadas.
-  String get text => lines.join(' ');
+  /// O endereço com as linhas quebradas já juntadas ([_joined]).
+  String get text => _joined(lines);
 
   /// A linha do rótulo — o CEP do destinatário é o primeiro **abaixo** dela.
   final OcrLine anchor;
@@ -648,9 +649,10 @@ _Address? _addressOf(List<OcrLine> lines) {
   _Address address,
   RegionCity? city,
 ) {
-  final afterComma = _bairroText(address.text);
-
-  for (final text in [?afterComma, ...address.lines.skip(1)]) {
+  for (final text in _bairroTexts(
+    address.lines,
+    whole: address.lines.skip(1),
+  )) {
     final match = matchBairroOrOtherCity(text, city: city);
     if (match.name != null || match.otherCity != null) {
       return (name: match.name, raw: text, otherCity: match.otherCity);
@@ -658,8 +660,26 @@ _Address? _addressOf(List<OcrLine> lines) {
   }
 
   final below = address.lines.length > 1 ? address.lines[1] : null;
-  return (name: null, raw: afterComma ?? below, otherCity: null);
+  return (name: null, raw: _bairroText(address.text) ?? below, otherCity: null);
 }
+
+/// Os textos de um bloco de endereço em que o bairro pode estar, na ordem
+/// em que são tentados: o que vem depois da última vírgula de [lines]
+/// juntadas ([_joined], [_bairroText]), e depois cada linha de [whole]
+/// inteira.
+///
+/// É a mesma ordem com e sem a âncora — [_bairroOf] e [_printedBairroOf]: o
+/// bairro da etiqueta real vem depois da vírgula, na linha da rua, e quebra
+/// para a de baixo ("…, Rodolfo" / "Teófilo"), e só juntando as linhas ele
+/// sai inteiro.
+List<String> _bairroTexts(
+  List<String> lines, {
+  required Iterable<String> whole,
+}) => [?_bairroText(_joined(lines)), ...whole];
+
+/// As linhas de um bloco, de cima para baixo, numa linha só: é assim que o
+/// bairro quebrado volta a ser um nome.
+String _joined(Iterable<String> lines) => lines.join(' ');
 
 /// O que vem depois da **última** vírgula: "Rua Pereira de Miranda 575,
 /// Papicu" → "Papicu".
@@ -858,20 +878,29 @@ Iterable<OcrLine> _inWindow(List<OcrLine> block, Rect? window) => window == null
     ? block
     : block.where((line) => window.contains(line.box.center));
 
-/// Sem a âncora, o nome da lista que o bloco acima do CEP imprime: uma
-/// linha **inteira** que, depois de [normalizeKey], é o nome exato — ou o
-/// apelido dos Correios — de um bairro da cidade do [cep] ([_exactIn]).
-/// Nunca o parecido: o nome que ele daria pode ser outro bairro (Bela Vista
-/// e Boa Vista), e o aproximado é para o bairro que se grava, não para a
-/// marca.
+/// Sem a âncora, o nome da lista que o bloco acima do CEP imprime. As
+/// linhas são juntadas como as da âncora, e os textos tentados são os de
+/// [_bairroOf] ([_bairroTexts]): o depois da última vírgula — "…, Rodolfo"
+/// / "Teófilo" é "Rodolfo Teófilo" —, e cada linha inteira, como "Papicu"
+/// sozinho logo acima do CEP. Sem a linha do rótulo, todas as linhas são
+/// tentadas inteiras.
+///
+/// Cada texto é casado na cidade do [cep] ([_printedIn]): o nome exato, o
+/// apelido dos Correios e, por último, o parecido que é o **único** da
+/// cidade na tolerância ([_onlyNear]) — a mesma do caminho com a âncora. O
+/// OCR que lê "Hentque Jorge" ainda leu o Henrique Jorge impresso. Um "casa
+/// 2" ou "apto 101" depois da vírgula não chega perto de nome nenhum, e não
+/// marca nada.
+///
+/// O parecido cabe aqui porque o impresso **só marca**: nunca vira o bairro
+/// do pacote nem um conflito ([LabelRead.printedBairro]). O pior que ele faz
+/// é segurar em "sem confirmação" um pacote certo — o lado de mais marca.
 ///
 /// As linhas são as mesmas que [streetSeen] lê sem a âncora
-/// ([_linesAboveCep], só as com o centro na mira). É ali que o bairro fica
-/// quando quebra para a linha de baixo — "Papicu" sozinho, logo acima do
-/// CEP — e onde a rua que leva o nome de um bairro confirmaria um CEP lido
-/// errado.
+/// ([_linesAboveCep], só as com o centro na mira). É ali que o bairro fica,
+/// e onde a rua que leva o nome de um bairro confirmaria um CEP lido errado.
 ///
-/// Com duas linhas que dizem nomes diferentes, vale a que discorda de
+/// Com dois textos que dizem nomes diferentes, vale o que discorda de
 /// [cepBairro]: a marca nunca se perde pela ordem das linhas. Sem cidade
 /// pelo CEP, nenhum: a tabela só tem CEPs das três faixas.
 String? _printedBairroOf(
@@ -883,13 +912,29 @@ String? _printedBairroOf(
   final city = cityOfCep(cep);
   if (city == null) return null;
 
-  final names = [
+  // [_linesAboveCep] vem de baixo para cima; o endereço se lê de cima.
+  final block = [
     for (final line in _inWindow(_linesAboveCep(lines, window), window))
-      ?_exactIn(city, normalizeKey(line.text)),
+      line.text.trim(),
+  ].reversed.toList();
+
+  final names = [
+    for (final text in _bairroTexts(block, whole: block))
+      ?_printedIn(city, normalizeKey(text)),
   ];
   return names.where((name) => name != cepBairro).firstOrNull ??
       names.firstOrNull;
 }
+
+/// O nome de [city] que o texto impresso [key] diz, para a marca de
+/// [_printedBairroOf]: o exato, o apelido ([_exactIn]) e, sem eles, o único
+/// parecido entre os nomes da cidade ([_onlyNear]).
+///
+/// Não passa pelo passo de outra cidade de [matchBairroOrOtherCity]: aqui o
+/// nome não grava nada, e parar num nome de outra cidade só tiraria marca.
+String? _printedIn(RegionCity city, String key) => key.isEmpty
+    ? null
+    : _exactIn(city, key) ?? _onlyNear(key, bairroKeysOf(city));
 
 /// Sem a âncora, o bloco do endereço é o que fica logo acima da linha do CEP
 /// do destinatário — o CEP rotulado que [_recipientCep] leu na mira: até
