@@ -1,6 +1,7 @@
 # Spec: Histórico de preços do posto
 
-Status: **aprovada em 2026-12-14, em implementação** · Evolui
+Status: **aprovada em 2026-12-14, implementada; falta o ponto de verificação no
+aparelho** · Evolui
 `docs/specs/postos-da-regiao.md`, `docs/specs/mapa-de-postos.md` e
 `docs/specs/postos-favoritos.md`
 
@@ -490,7 +491,8 @@ regras puras ──→ leituras ──→ gráfico ──→ tela ──→ bot�
     `favoriteStationsScreen.dart`, `stationsScreen.dart`, `addSupply.dart`
     (mais os testes).
 
-- [ ] **6. Documentação e aparelho**
+- [ ] **6. Documentação e aparelho** *(2026-12-14: seção no `CLAUDE.md` e status
+  feitos; falta o aparelho)*
   - Aceite: seção no `CLAUDE.md` com o que não é óbvio (a fonte do "você", a
     escala comum, o estado "só cache"); status desta spec; o ponto de
     verificação no aparelho feito.

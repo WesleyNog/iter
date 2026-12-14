@@ -410,6 +410,44 @@ card of "Postos da região" (which gained a third source, **Favoritos**), and
   the favorites (which have no distance without GPS, so they are a
   `FavoriteEntry`, not a `NearbyStation`).
 
+## Histórico de preços: two sources, one scale
+
+"Ver histórico de preços" on the station card opens `PriceHistoryScreen`: two
+line charts of the same station and fuel over the last 12 months. See
+`docs/specs/historico-de-precos.md`. The row exists only where the card has a
+price strip (map panel, "Postos favoritos", both lists of "Postos da região"),
+never in the form's `StationField`, and it consumes its own tap — in the
+fuel-up list, tapping the card *picks* the station, and consulting is not
+picking. `openPriceHistory` is the one entry point for all three places.
+
+- **"Todos" is `gastop/{id}/precos`; "você" is `iter/{uid}/supply`**, never
+  the driver's own reports in `precos`. The fuel-up is the record: editing one
+  never reports again, so only `supply` carries the correction, and a
+  past-day report made offline is lost while the fuel-up stays. The price is
+  `value / liters`, derived; a fuel-up without litres has no price and is
+  **counted on the screen**, never dropped in silence.
+- **Read-only, and no `uid` leaves the query.** `PriceReport` has no `uid`
+  field on purpose: the screen cannot show, log or keep who reported.
+- **One scale for both charts** (`sharedScale`, integer cents, R$ 0,10 steps).
+  With separate scales, ten cents looks like a jump in one chart and a flat
+  line in the other, and comparing them is the whole point. The test that
+  proves it needs a fuel-up *outside* the reports' range — inside it, separate
+  scales give the same limits and the test stays green.
+- **A 30% cut, then the median per day.** Each price is compared with the
+  median of the whole window, both sources together (one reference, so the
+  same price never stays in one chart and leaves the other), and only with 3
+  or more prices. A "4" typed for "40" litres is a 10× spike that a day with
+  one price cannot dilute, and with a shared scale it flattens both lines.
+  What was cut is counted on screen too.
+- **Offline, an empty cache is "could not find out"**, not "nobody
+  reported": `get()` answers from cache without error. A cache with data
+  draws with "Sem conexão: pode faltar registro recente." A cache with only
+  *other* fuels is still a failure for this one. "Nenhum preço registrado"
+  needs **both** reads answered.
+- The window is `DateTime(now.year - 1, now.month, now.day)`, never a
+  `Duration`, and `at` stays an ISO string: the range query uses the
+  automatic index, which the `uid` override on `precos` leaves alone.
+
 ## Sem Rota: money and kilometres, but not a route
 
 Sometimes Mercado Livre or Amazon offer a route, the driver accepts, drives to
