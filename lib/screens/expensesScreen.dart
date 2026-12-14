@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
-import 'package:iter/Utils/currencyFormat.dart';
 import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/expenseSummary.dart';
 import 'package:iter/controller/maintenanceController.dart';
@@ -206,7 +205,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       builder: (dialogContext) => AlertDialog(
         title: Text(isFuel ? 'Excluir abastecimento?' : 'Excluir manutenção?'),
         content: Text(
-          '${row.title} — ${CurrencyFormatterHelper.formatMoney(row.value)}. '
+          '${row.title} — ${expenseValueLabel(row)}. '
           'Não dá para desfazer.',
         ),
         actions: [
@@ -322,7 +321,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      CurrencyFormatterHelper.formatMoney(row.value),
+                      expenseValueLabel(row),
                       key: Key('expense-value-$index'),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,

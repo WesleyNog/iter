@@ -146,6 +146,16 @@ typedef ExpenseRow = ({
   ExpenseKind kind,
 });
 
+/// O valor de uma linha do extrato: `Grátis` na recarga grátis, e não
+/// `R$ 0,00`.
+///
+/// Abastecimento de R$ 0 só existe como recarga grátis: fora dela o
+/// formulário exige valor. Ver `docs/specs/recarga-eletrica.md`.
+String expenseValueLabel(ExpenseRow row) =>
+    row.kind == ExpenseKind.abastecimento && row.value <= 0
+    ? 'Grátis'
+    : CurrencyFormatterHelper.formatMoney(row.value);
+
 /// Abastecimentos e manutenções na **mesma lista**, do mais recente para o mais
 /// antigo.
 ///

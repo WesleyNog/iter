@@ -16,6 +16,7 @@ Vehicle _vehicle({
   int? year = 2020,
   double? fuelPrice = 7.0,
   double? consumption = 10.0,
+  FuelType fuel = FuelType.flex,
   String? imageUrl,
   String? photoBase64,
   List<MaintenancePart>? parts,
@@ -29,7 +30,7 @@ Vehicle _vehicle({
     modelName: modelName,
     year: year,
     nickname: nickname,
-    fuel: FuelType.flex,
+    fuel: fuel,
     fuelPrice: fuelPrice,
     consumption: consumption,
     imageUrl: imageUrl,
@@ -310,6 +311,38 @@ void main() {
       expect(
         consumptionLine(_vehicle(consumption: 10), null),
         '10,00 km/l no cadastro',
+      );
+    });
+
+    test('no elétrico, a unidade é km/kWh', () {
+      final eletrico = _vehicle(consumption: 6.5, fuel: FuelType.eletrico);
+
+      expect(
+        consumptionLine(eletrico, {
+          SupplyFuel.eletrico: (
+            economy: (
+              fuel: SupplyFuel.eletrico,
+              kmPerLiter: 6.8,
+              km: 204,
+              liters: 30,
+              fills: 3,
+            ),
+            gap: null,
+            missing: 0,
+          ),
+        }),
+        '6,50 km/kWh no cadastro · 6,80 medido',
+      );
+    });
+
+    test('no elétrico, a dica fala em recarregar', () {
+      final eletrico = _vehicle(consumption: null, fuel: FuelType.eletrico);
+
+      expect(
+        consumptionLine(eletrico, {
+          SupplyFuel.eletrico: gap(EconomyGap.semKm, 2),
+        }),
+        'Informe o KM ao recarregar para medir o consumo',
       );
     });
 

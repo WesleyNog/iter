@@ -197,4 +197,26 @@ void main() {
       expect(row.title, 'Em casa');
     });
   });
+
+  group('expenseValueLabel', () {
+    test('a recarga grátis diz Grátis, e não R\$ 0,00', () {
+      final row = expenseRows([
+        _supply(value: 0, liters: 15, fuel: SupplyFuel.eletrico),
+      ], const []).single;
+
+      expect(expenseValueLabel(row), 'Grátis');
+    });
+
+    test('o resto é dinheiro', () {
+      final rows = expenseRows(
+        [_supply(value: 38.40, liters: 32, fuel: SupplyFuel.eletrico)],
+        [_maintenance(value: 0)],
+      );
+
+      expect(
+        rows.map(expenseValueLabel),
+        containsAll(['R\$ 38,40', 'R\$ 0,00']),
+      );
+    });
+  });
 }

@@ -39,6 +39,7 @@ class _Calls {
 
 Future<_Calls> _pump(
   WidgetTester tester, {
+  List<Supply>? supplies,
   Supply? Function(Supply)? editSupply,
   Maintenance? Function(Maintenance)? editMaintenance,
 }) async {
@@ -47,7 +48,7 @@ Future<_Calls> _pump(
     MaterialApp(
       home: ExpensesScreen(
         uid: 'u1',
-        supplies: [_supply()],
+        supplies: supplies ?? [_supply()],
         maintenances: const [_maintenance],
         start: DateTime(2026, 10, 1),
         end: DateTime(2026, 10, 31),
@@ -181,5 +182,30 @@ void main() {
 
     expect(calls.deletedMaintenances, ['m1']);
     expect(find.text('R\$ 95,00'), findsNothing);
+  });
+
+  testWidgets('a recarga grátis aparece como Grátis no extrato', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      supplies: [
+        const Supply(
+          id: 'r1',
+          vehicleId: 'v1',
+          value: 0,
+          liters: 15,
+          fuel: SupplyFuel.eletrico,
+          date: '2026-10-05T21:00:00.000',
+          createdAt: '2026-10-05T21:00:00.000',
+        ),
+      ],
+    );
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('expense-value-0'))).data,
+      'Grátis',
+    );
+    expect(find.text('Local não informado'), findsOneWidget);
   });
 }

@@ -360,7 +360,13 @@ recomendação:
     oferecido diz em quantas recargas se baseia.
   - Verificar: `addSupply_test.dart`, `expenseRules_test.dart`.
   - Arquivos: `addSupply.dart`, `expenseRules.dart`.
-- [ ] **4. Gastos e veículo**
+- [x] **4. Gastos e veículo** *(2026-12-14: 8 testes. A linha de baixo
+  ganhou "N recargas", os kWh e o R$/kWh ao lado dos litros, sem somar um
+  com o outro; o preço do kWh some quando só houve recarga grátis, porque
+  "R$ 0,0000/kWh" repetiria o "Grátis" do extrato. `expenseValueLabel` é a
+  regra do "Grátis" para a linha e para o diálogo de excluir. O kWh no
+  subtítulo do extrato já vinha da tarefa 1. No card do veículo, a unidade
+  vem do combustível do cadastro, e o flex continua em km/l)*
   - Aceite: a linha de baixo do card de gastos, "Grátis" e kWh no extrato,
     km/kWh no card do veículo.
   - Verificar: testes de widget do card, do extrato e do veículo.

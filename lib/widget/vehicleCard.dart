@@ -151,30 +151,38 @@ class _ActiveBadge extends StatelessWidget {
 ///
 /// `10,0 km/l no cadastro · 10,96 medido` — os dois lado a lado, porque o
 /// ponto é justamente ver a diferença. O cadastro é o número que alimenta a
-/// provisão de toda rota; o medido é o que o carro faz de verdade.
+/// provisão de toda rota; o medido é o que o carro faz de verdade. No elétrico,
+/// `6,50 km/kWh no cadastro · 6,80 medido`.
 ///
 /// Devolve `null` quando não há o que dizer: sem consumo cadastrado e sem
 /// abastecimento nenhum, a linha seria ruído.
 String? consumptionLine(Vehicle vehicle, Map<SupplyFuel, EconomyResult>? economy) {
   final registered = vehicle.consumption;
+  // A unidade do cadastro vem do combustível do veículo; flex é litro.
+  final fuel = SupplyFuel.fromVehicle(vehicle.fuel) ?? SupplyFuel.gasolina;
+  // O número sem a unidade, que aparece uma vez só, no cadastro.
+  String bare(double kmPerLiter) => formatEconomy(kmPerLiter).split(' ').first;
   final measured = <String>[
     for (final entry in (economy ?? const {}).entries)
       if (entry.value.economy case final e?)
         // Com um combustível só, o nome dele seria repetição do óbvio.
         (economy!.length == 1)
-            ? formatEconomy(e.kmPerLiter).replaceAll(' km/l', '')
-            : '${entry.key.label.toLowerCase()} '
-                  '${formatEconomy(e.kmPerLiter).replaceAll(' km/l', '')}',
+            ? bare(e.kmPerLiter)
+            : '${entry.key.label.toLowerCase()} ${bare(e.kmPerLiter)}',
   ];
 
   if (registered == null && measured.isEmpty) {
     // Há abastecimento, mas ainda não dá para medir: vale dizer o que destrava.
     final temAbastecimento = (economy ?? const {}).isNotEmpty;
-    return temAbastecimento ? 'Informe o KM ao abastecer para medir o consumo' : null;
+    if (!temAbastecimento) return null;
+    return fuel.isEnergy
+        ? 'Informe o KM ao recarregar para medir o consumo'
+        : 'Informe o KM ao abastecer para medir o consumo';
   }
 
   return [
-    if (registered != null) '${formatEconomy(registered)} no cadastro',
+    if (registered != null)
+      '${formatEconomy(registered, fuel: fuel)} no cadastro',
     if (measured.isNotEmpty) '${measured.join(' · ')} medido',
   ].join(' · ');
 }

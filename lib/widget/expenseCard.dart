@@ -128,35 +128,47 @@ class ExpenseCard extends StatelessWidget {
     );
   }
 
-  /// `2 abastecimentos · 1 manutenção · 72,5 L · R$ 5,94/L`.
+  /// `2 abastecimentos · 1 manutenção · 72,5 L · R$ 5,94/L`, e com recarga
+  /// `… · 3 recargas · … · 96,0 kWh · R$ 1,10/kWh`.
   ///
   /// Contagem zerada não entra: "0 manutenções" seria ruído, e a linha do valor
   /// logo acima já diz que foi zero.
+  ///
+  /// **Litro não soma com kWh**: cada um tem o seu total e o seu preço médio.
+  /// O dinheiro, sim, soma, e por isso a linha "Abastecimento" acima continua
+  /// uma só. Ver `docs/specs/recarga-eletrica.md`.
   String _meta() {
+    final kwhPrice = summary.averagePricePerKwh;
     final parts = <String>[
       if (summary.supplies > 0)
         _plural(summary.supplies, 'abastecimento', 'abastecimentos'),
+      if (summary.recharges > 0)
+        _plural(summary.recharges, 'recarga', 'recargas'),
       if (summary.maintenances > 0)
         _plural(summary.maintenances, 'manutenção', 'manutenções'),
       if (summary.liters != null)
         '${formatNumber(summary.liters!, decimals: 1)} L',
       if (summary.averagePricePerLiter != null)
         '${formatRate(summary.averagePricePerLiter!)}/L',
+      if (summary.kwh != null) '${formatNumber(summary.kwh!, decimals: 1)} kWh',
+      // Só recargas grátis dariam "R$ 0,0000/kWh": o extrato já diz Grátis.
+      if (kwhPrice != null && kwhPrice > 0) '${formatRate(kwhPrice)}/kWh',
       ..._measured(),
     ];
 
     return parts.join(' · ');
   }
 
-  /// `10,96 km/l`, ou `gasolina 10,96 · etanol 8,00 km/l` com os dois.
+  /// `10,96 km/l`, `6,80 km/kWh`, ou `gasolina 10,96 km/l · etanol 8,00 km/l`
+  /// com os dois.
   List<String> _measured() {
     final medidos = <String>[
       for (final entry in (economy ?? const {}).entries)
         if (entry.value.economy case final e?)
           economy!.length == 1
-              ? formatEconomy(e.kmPerLiter)
+              ? formatEconomy(e.kmPerLiter, fuel: entry.key)
               : '${entry.key.label.toLowerCase()} '
-                    '${formatEconomy(e.kmPerLiter)}',
+                    '${formatEconomy(e.kmPerLiter, fuel: entry.key)}',
     ];
 
     // Sem medição não entra nada: a dica de "informe o KM" mora no card do

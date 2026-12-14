@@ -261,4 +261,78 @@ void main() {
       expect(_text(tester, 'expense-meta'), isNot(contains('km/l')));
     });
   });
+
+  // Litro não soma com kWh; dinheiro soma com dinheiro. Ver
+  // docs/specs/recarga-eletrica.md.
+  group('com recarga', () {
+    testWidgets('kWh e preço do kWh ao lado dos litros', (tester) async {
+      await _pump(
+        tester,
+        const ExpenseSummary(
+          fuel: 536.10,
+          maintenance: 0,
+          supplies: 2,
+          recharges: 3,
+          maintenances: 0,
+          liters: 72.5,
+          averagePricePerLiter: 5.9379,
+          kwh: 96,
+          averagePricePerKwh: 1.10,
+        ),
+      );
+
+      expect(
+        _text(tester, 'expense-meta'),
+        '2 abastecimentos · 3 recargas · 72,5 L · R\$ 5,9379/L · '
+        '96,0 kWh · R\$ 1,1000/kWh',
+      );
+    });
+
+    testWidgets('só recargas grátis: os kWh, sem preço zero', (tester) async {
+      await _pump(
+        tester,
+        const ExpenseSummary(
+          fuel: 0,
+          maintenance: 0,
+          supplies: 0,
+          recharges: 1,
+          maintenances: 0,
+          kwh: 15,
+          averagePricePerKwh: 0,
+        ),
+      );
+
+      expect(_text(tester, 'expense-meta'), '1 recarga · 15,0 kWh');
+    });
+
+    testWidgets('o consumo do período sai em km/kWh', (tester) async {
+      await _pump(
+        tester,
+        const ExpenseSummary(
+          fuel: 105,
+          maintenance: 0,
+          supplies: 0,
+          recharges: 2,
+          maintenances: 0,
+          kwh: 60,
+          averagePricePerKwh: 1.75,
+        ),
+        economy: {
+          SupplyFuel.eletrico: (
+            economy: (
+              fuel: SupplyFuel.eletrico,
+              kmPerLiter: 6.8,
+              km: 204,
+              liters: 30,
+              fills: 2,
+            ),
+            gap: null,
+            missing: 0,
+          ),
+        },
+      );
+
+      expect(_text(tester, 'expense-meta'), endsWith('· 6,80 km/kWh'));
+    });
+  });
 }
