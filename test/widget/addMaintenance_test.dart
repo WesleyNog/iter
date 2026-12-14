@@ -5,6 +5,7 @@ import 'package:iter/Utils/expenseRules.dart';
 import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/addMaintenance.dart';
+import 'package:iter/widget/formParts.dart';
 
 Vehicle _fit({List<MaintenancePart>? parts}) {
   return Vehicle(
@@ -21,6 +22,53 @@ Vehicle _fit({List<MaintenancePart>? parts}) {
     parts: parts ?? Vehicle.defaultParts(VehicleType.carro),
     createdAt: '2026-01-01T00:00:00.000',
   );
+}
+
+/// Um elétrico novo: sem o Óleo (`Vehicle.defaultParts`).
+Vehicle _dolphin() {
+  return Vehicle(
+    id: 'v2',
+    type: VehicleType.carro,
+    brandCode: '238',
+    brandName: 'BYD',
+    modelCode: '2',
+    modelName: 'Dolphin Mini GL',
+    nickname: 'Dolphin',
+    fuel: FuelType.eletrico,
+    fuelPrice: 1,
+    consumption: 7,
+    parts: Vehicle.defaultParts(VehicleType.carro, fuel: FuelType.eletrico),
+    createdAt: '2026-01-01T00:00:00.000',
+  );
+}
+
+Finder _inHead(Finder finder) =>
+    find.descendant(of: find.byKey(const Key('form-head')), matching: finder);
+
+String? _note(WidgetTester tester) {
+  final finder = find.byKey(const Key('maintenance-offer-note'));
+  if (finder.evaluate().isEmpty) return null;
+  return tester.widget<Text>(finder).data;
+}
+
+/// Salva, e recusa a oferta de preço quando ela aparece: a oferta tem os
+/// testes dela, e aqui o que interessa é o que foi gravado.
+Future<void> _save(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('maintenance-save')));
+  await tester.tap(find.byKey(const Key('maintenance-save')));
+  await tester.pumpAndSettle();
+  if (find.text('Agora não').evaluate().isNotEmpty) {
+    await tester.tap(find.text('Agora não'));
+    await tester.pumpAndSettle();
+  }
+  await tester.pump(const Duration(seconds: 10));
+}
+
+Future<void> _chooseItem(WidgetTester tester, MaintenanceItem item) async {
+  await tester.tap(find.byKey(const Key('maintenance-item')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(Key('maintenance-item-${item.name}')));
+  await tester.pumpAndSettle();
 }
 
 /// [width] em pontos lógicos. 360 é a largura de Android barato — foi numa
@@ -69,20 +117,52 @@ void main() {
       expect(find.byKey(const Key('maintenance-odometer')), findsOneWidget);
     });
 
-    // Dois testes e não um: `pumpWidget` duas vezes no mesmo teste reaproveita
-    // o `State` — o `initState` não roda de novo, e o segundo carregador seria
+    // Testes separados: `pumpWidget` duas vezes no mesmo teste reaproveita o
+    // `State` — o `initState` não roda de novo, e o segundo carregador seria
     // ignorado em silêncio.
-    testWidgets('sem veículo cadastrado, não mostra o seletor', (tester) async {
+    testWidgets('sem veículo cadastrado, não mostra a linha do veículo', (
+      tester,
+    ) async {
       await _pump(tester);
 
-      expect(find.byKey(const Key('maintenance-vehicle')), findsNothing);
+      expect(find.byType(FormVehicleRow), findsNothing);
     });
 
-    testWidgets('com veículo cadastrado, mostra o seletor', (tester) async {
+    testWidgets('com um veículo, mostra qual, sem nada para trocar', (
+      tester,
+    ) async {
       final fit = _fit();
       await _pump(tester, vehicles: [fit], active: fit);
 
-      expect(find.byKey(const Key('maintenance-vehicle')), findsOneWidget);
+      expect(_inHead(find.text('Fit')), findsOneWidget);
+      expect(find.byKey(const Key('maintenance-vehicle')), findsNothing);
+    });
+
+    testWidgets('com dois, "Trocar" escolhe o veículo da manutenção', (
+      tester,
+    ) async {
+      final fit = _fit();
+      Maintenance? saved;
+      await _pump(
+        tester,
+        vehicles: [fit, _dolphin()],
+        active: fit,
+        saver: (_, item) async => saved = item,
+      );
+
+      await tester.tap(find.byKey(const Key('maintenance-vehicle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('maintenance-vehicle-v2')));
+      await tester.pumpAndSettle();
+      expect(_inHead(find.text('Dolphin')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '24000',
+      );
+      await _save(tester);
+
+      expect(saved!.vehicleId, 'v2');
     });
 
     testWidgets('valor vazio bloqueia o salvamento', (tester) async {
@@ -97,11 +177,66 @@ void main() {
     testWidgets('oficina e descrição são opcionais', (tester) async {
       await _pump(tester);
 
-      await tester.enterText(find.byKey(const Key('maintenance-value')), '240000');
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '240000',
+      );
       await tester.tap(find.byKey(const Key('maintenance-save')));
       await tester.pump();
 
       expect(find.text('Informe o valor'), findsNothing);
+    });
+  });
+
+  group('a cabeça azul', () {
+    testWidgets('veículo, item, trilho e valor moram nela', (tester) async {
+      final fit = _fit();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      expect(_inHead(find.byType(FormVehicleRow)), findsOneWidget);
+      expect(
+        _inHead(find.byKey(const Key('maintenance-item'))),
+        findsOneWidget,
+      );
+      expect(
+        _inHead(find.byKey(const Key('maintenance-action'))),
+        findsOneWidget,
+      );
+      expect(
+        _inHead(find.byKey(const Key('maintenance-value'))),
+        findsOneWidget,
+      );
+    });
+
+    // O que se escolhe antes de quanto custou: o valor de um Reparo e o de
+    // uma Substituição não dizem a mesma coisa.
+    testWidgets('na ordem: item, trilho, valor', (tester) async {
+      await _pump(tester);
+
+      final item = tester.getRect(find.byKey(const Key('maintenance-item')));
+      final action = tester.getRect(
+        find.byKey(const Key('maintenance-action')),
+      );
+      final value = tester.getRect(find.byKey(const Key('maintenance-value')));
+
+      expect(action.top, greaterThanOrEqualTo(item.bottom));
+      expect(value.top, greaterThanOrEqualTo(action.bottom));
+    });
+
+    // O vermelho do Material sobre o azul tem contraste perto de 1:1.
+    testWidgets('o erro do valor sai no aviso da cabeça', (tester) async {
+      await _pump(tester);
+
+      await tester.tap(find.byKey(const Key('maintenance-save')));
+      await tester.pump();
+
+      expect(
+        find.ancestor(
+          of: find.text('Informe o valor'),
+          matching: find.byType(FormHeadError),
+        ),
+        findsOneWidget,
+      );
     });
   });
 
@@ -114,26 +249,31 @@ void main() {
     });
 
     testWidgets('começa em Substituição, que é o caso comum', (tester) async {
-      await _pump(tester);
+      Maintenance? saved;
+      await _pump(tester, saver: (_, item) async => saved = item);
 
-      final botao = tester.widget<SegmentedButton<MaintenanceAction>>(
-        find.byKey(const Key('maintenance-action')),
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '24000',
       );
+      await _save(tester);
 
-      expect(botao.selected, {MaintenanceAction.substituicao});
+      expect(saved!.action, MaintenanceAction.substituicao);
     });
 
     testWidgets('dá para trocar para Reparo', (tester) async {
-      await _pump(tester);
+      Maintenance? saved;
+      await _pump(tester, saver: (_, item) async => saved = item);
 
-      await tester.tap(find.text('Reparo'));
+      await tester.tap(find.byKey(const Key('maintenance-action-reparo')));
       await tester.pumpAndSettle();
-
-      final botao = tester.widget<SegmentedButton<MaintenanceAction>>(
-        find.byKey(const Key('maintenance-action')),
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '8000',
       );
+      await _save(tester);
 
-      expect(botao.selected, {MaintenanceAction.reparo});
+      expect(saved!.action, MaintenanceAction.reparo);
     });
   });
 
@@ -154,9 +294,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('com o seletor de veículo montado também cabe', (tester) async {
+    testWidgets('com a linha do veículo montada também cabe', (tester) async {
       final fit = _fit();
-      await _pump(tester, vehicles: [fit], active: fit, width: 320);
+      await _pump(tester, vehicles: [fit, _dolphin()], active: fit, width: 320);
       expect(tester.takeException(), isNull);
     });
   });
@@ -169,19 +309,20 @@ void main() {
     // aqui reprovaria layouts que funcionam e me faria desenhar para uma fonte
     // que não existe.
     //
-    // O que dá para provar é a **causa** do defeito: o toggle estava dividindo
-    // a linha com o campo Valor e ficava com pouco mais de um terço da largura.
-    // Agora recebe a linha inteira, e cada segmento tem o dobro do espaço.
-    // Se alguém voltar a colocar algo ao lado dele, estes testes quebram.
+    // O que dá para provar é a **causa** do defeito: o toggle dividia a linha
+    // com o campo Valor e ficava com pouco mais de um terço da largura. Agora
+    // recebe a largura toda de dentro da cabeça azul. Se alguém voltar a
+    // colocar algo ao lado dele, estes testes quebram.
     Future<void> ocupaTudo(WidgetTester tester, double width) async {
       await _pump(tester, width: width);
 
-      const padding = 32.0; // 16 de cada lado, do ListView
+      const padding = 32.0; // 16 de cada lado, de dentro da cabeça
+      final head = tester.getSize(find.byKey(const Key('form-head'))).width;
       final toggle = tester
           .getSize(find.byKey(const Key('maintenance-action')))
           .width;
 
-      expect(toggle, closeTo(width - padding, 1));
+      expect(toggle, closeTo(head - padding, 1));
     }
 
     testWidgets('em 411 px (o iPhone do usuário)', (tester) async {
@@ -197,49 +338,181 @@ void main() {
     });
   });
 
-  group('o valor subiu para a linha da peça', () {
-    testWidgets('os dois dividem a mesma linha', (tester) async {
-      await _pump(tester, width: 411);
-
-      final peca = tester.getRect(find.byKey(const Key('maintenance-item')));
-      final valor = tester.getRect(find.byKey(const Key('maintenance-value')));
-
-      // Mesma faixa vertical = mesma linha.
-      expect(peca.top, closeTo(valor.top, 2));
-      // E o campo do valor fica à direita da peça.
-      expect(valor.left, greaterThan(peca.right - 1));
-    });
-
-    testWidgets('a peça fica com mais espaço que o valor', (tester) async {
-      // "Pastilha de freio" é o rótulo mais longo da lista; o valor cabe em
-      // "R$ 2.400,00".
-      await _pump(tester, width: 411);
-
-      final peca = tester.getSize(find.byKey(const Key('maintenance-item')));
-      final valor = tester.getSize(find.byKey(const Key('maintenance-value')));
-
-      expect(peca.width, greaterThan(valor.width));
-    });
-  });
-
   group('a lista de itens', () {
     testWidgets('começa em Pneu', (tester) async {
       await _pump(tester);
 
-      expect(find.text('Pneu'), findsOneWidget);
+      expect(_inHead(find.text('Pneu')), findsOneWidget);
     });
 
-    testWidgets('abre com os treze itens', (tester) async {
+    testWidgets('a folha tem os treze itens, com o atual marcado', (
+      tester,
+    ) async {
       await _pump(tester);
 
       await tester.tap(find.byKey(const Key('maintenance-item')));
       await tester.pumpAndSettle();
 
-      // O menu monta um item por valor do enum; alguns aparecem duas vezes
-      // (o do campo e o do menu), então basta conferir que os raros estão lá.
-      expect(find.text('Funilaria'), findsWidgets);
-      expect(find.text('Pastilha de freio'), findsWidgets);
-      expect(find.text('Amortecedor'), findsWidgets);
+      expect(find.text('O que passou pela manutenção?'), findsOneWidget);
+      for (final item in MaintenanceItem.values) {
+        expect(
+          find.byKey(Key('maintenance-item-${item.name}')),
+          findsOneWidget,
+          reason: item.label,
+        );
+      }
+      expect(
+        tester
+            .widget<ListTile>(find.byKey(const Key('maintenance-item-pneu')))
+            .selected,
+        isTrue,
+      );
+    });
+
+    testWidgets('escolher na folha troca o item, e é ele que se grava', (
+      tester,
+    ) async {
+      Maintenance? saved;
+      await _pump(tester, saver: (_, item) async => saved = item);
+
+      await _chooseItem(tester, MaintenanceItem.funilaria);
+      expect(_inHead(find.text('Funilaria')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '35000',
+      );
+      await _save(tester);
+
+      expect(saved!.item, MaintenanceItem.funilaria);
+    });
+
+    testWidgets('a folha diz quais itens têm peça no cadastro do veículo', (
+      tester,
+    ) async {
+      final fit = _fit();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      await tester.tap(find.byKey(const Key('maintenance-item')));
+      await tester.pumpAndSettle();
+
+      Finder line(String key, String text) =>
+          find.descendant(of: find.byKey(Key(key)), matching: find.text(text));
+      expect(
+        line('maintenance-item-pneu', 'Peça "Pneu" do cadastro'),
+        findsOneWidget,
+      );
+      expect(
+        line('maintenance-item-oleoMotor', 'Peça "Óleo" do cadastro'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance-item-funilaria')),
+          matching: find.textContaining('do cadastro'),
+        ),
+        findsNothing,
+      );
+    });
+
+    // A conta é com o veículo, e não só com o item.
+    testWidgets('num elétrico sem Óleo, o "Óleo do motor" não promete peça', (
+      tester,
+    ) async {
+      final dolphin = _dolphin();
+      await _pump(tester, vehicles: [dolphin], active: dolphin);
+
+      await tester.tap(find.byKey(const Key('maintenance-item')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance-item-oleoMotor')),
+          matching: find.textContaining('do cadastro'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance-item-pneu')),
+          matching: find.text('Peça "Pneu" do cadastro'),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('o aviso do que a Substituição faz', () {
+    testWidgets('Pneu num carro: pode atualizar o preço da peça', (
+      tester,
+    ) async {
+      final fit = _fit();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      expect(
+        _note(tester),
+        'Substituição pode atualizar o preço da peça "Pneu" no cadastro do '
+        'Fit.',
+      );
+      expect(
+        _inHead(find.byKey(const Key('maintenance-offer-note'))),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('em Reparo, diz que o cadastro não muda', (tester) async {
+      final fit = _fit();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      await tester.tap(find.byKey(const Key('maintenance-action-reparo')));
+      await tester.pumpAndSettle();
+
+      expect(_note(tester), 'Conserto não muda o preço da peça no cadastro.');
+    });
+
+    testWidgets('Funilaria não é peça do cadastro: sem aviso', (tester) async {
+      final fit = _fit();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      await _chooseItem(tester, MaintenanceItem.funilaria);
+
+      expect(_note(tester), isNull);
+    });
+
+    testWidgets('sem veículo, sem aviso', (tester) async {
+      await _pump(tester);
+
+      expect(_note(tester), isNull);
+    });
+
+    // A Bateria pega o nome da peça, entre aspas: "o preço do Bateria" não é
+    // português.
+    testWidgets('a peça vem com o nome do cadastro, entre aspas', (
+      tester,
+    ) async {
+      final fit = _fit();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      await _chooseItem(tester, MaintenanceItem.pastilhaFreio);
+
+      expect(_note(tester), contains('da peça "Freio"'));
+    });
+
+    testWidgets('trocar para um elétrico com "Óleo do motor" apaga o aviso', (
+      tester,
+    ) async {
+      final fit = _fit();
+      await _pump(tester, vehicles: [fit, _dolphin()], active: fit);
+
+      await _chooseItem(tester, MaintenanceItem.oleoMotor);
+      expect(_note(tester), contains('da peça "Óleo"'));
+
+      await tester.tap(find.byKey(const Key('maintenance-vehicle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('maintenance-vehicle-v2')));
+      await tester.pumpAndSettle();
+
+      expect(_note(tester), isNull);
     });
   });
 

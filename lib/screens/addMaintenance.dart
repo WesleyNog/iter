@@ -7,13 +7,19 @@ import 'package:iter/controller/maintenanceController.dart';
 import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/vehicle.dart';
+import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/notificationPush.dart';
+import 'package:iter/widget/segmentedSelector.dart';
 import 'package:uuid/uuid.dart';
 
 /// Registro de manutenção.
 ///
 /// Sem API e sem coleção global, ao contrário do abastecimento: tudo é entrada
 /// manual e nada sai do documento do usuário.
+///
+/// O desenho é o do abastecimento: a cabeça azul com o que se escolhe e se
+/// paga, e as peças de `formParts.dart`. Ver
+/// `docs/specs/redesenho-manutencao.md`.
 ///
 /// O carregador de veículos é injetável para o teste montar a tela sem
 /// Firestore — mesma costura de `AddSupply`.
@@ -262,25 +268,7 @@ class _AddMaintenanceState extends State<AddMaintenance> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
-            if (_vehicles.isNotEmpty) ...[
-              _vehiclePicker(),
-              const SizedBox(height: 16),
-            ],
-            // "O que" e "quanto" na mesma linha; o toggle sozinho embaixo.
-            //
-            // A primeira versão punha o toggle ao lado do valor, e num iPhone
-            // "Substituição" **quebrou linha** — não estourou, quebrou, que é
-            // pior de detectar: nenhum overflow aparece e o teste passa. Com a
-            // largura toda, o rótulo cabe inteiro em qualquer tela.
-            Row(
-              children: [
-                Expanded(flex: 3, child: _itemPicker()),
-                const SizedBox(width: 8),
-                Expanded(flex: 2, child: _valueField()),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _actionToggle(),
+            _head(),
             const SizedBox(height: 16),
             _workshopField(),
             const SizedBox(height: 8),
@@ -304,78 +292,200 @@ class _AddMaintenanceState extends State<AddMaintenance> {
     );
   }
 
-  Widget _vehiclePicker() {
-    return DropdownButtonFormField<String>(
-      key: const Key('maintenance-vehicle'),
-      initialValue: _vehicle?.id,
-      isExpanded: true,
-      decoration: const InputDecoration(
-        labelText: 'Veículo',
-        border: OutlineInputBorder(),
+  /// A cabeça azul: o veículo, o que passou pela manutenção, o que foi feito
+  /// com ele e quanto custou.
+  Widget _head() {
+    final note = _offerNote;
+
+    return FormHeadCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Sem veículo cadastrado a linha não existe, como antes não existia
+          // o dropdown.
+          if (_vehicles.isNotEmpty) ...[
+            FormVehicleRow(
+              vehicles: _vehicles,
+              selected: _vehicle,
+              emptyLine: 'Escolha o veículo da manutenção',
+              keyPrefix: 'maintenance-vehicle',
+              onPicked: (vehicle) => setState(() => _vehicle = vehicle),
+            ),
+            const SizedBox(height: 16),
+          ],
+          const FormHeadLabel('O que passou pela manutenção'),
+          const SizedBox(height: 6),
+          _itemStrip(),
+          const SizedBox(height: 12),
+          _actionSelector(),
+          if (note != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              note,
+              key: const Key('maintenance-offer-note'),
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.8),
+                fontSize: 11.5,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          const FormHeadLabel('Valor'),
+          const SizedBox(height: 2),
+          FormHeadMoneyField(
+            fieldKey: const Key('maintenance-value'),
+            controller: _value,
+            validator: (_) => _valueOf == null ? 'Informe o valor' : null,
+          ),
+        ],
       ),
-      items: [
-        for (final vehicle in _vehicles)
-          DropdownMenuItem(value: vehicle.id, child: Text(vehicle.displayName)),
-      ],
-      onChanged: (id) =>
-          setState(() => _vehicle = _vehicles.firstWhere((v) => v.id == id)),
     );
   }
 
-  Widget _itemPicker() {
-    return DropdownButtonFormField<MaintenanceItem>(
-      key: const Key('maintenance-item'),
-      initialValue: _item,
-      // Sem isto o dropdown se dimensiona pelo maior item ("Pastilha de freio")
-      // e estoura para a direita em tela estreita — o mesmo defeito que o
-      // Status da tela de rota tinha.
-      isExpanded: true,
-      decoration: const InputDecoration(
-        labelText: 'O que passou pela manutenção',
-        border: OutlineInputBorder(),
+  /// O que acontece ao salvar, dito **antes** de salvar.
+  ///
+  /// O trilho Reparo | Substituição existe para decidir se o preço da peça no
+  /// cadastro pode mudar, e até aqui isso só aparecia depois do botão. "Pode",
+  /// e não "vai": com o preço igual ao do cadastro a pergunta não vem
+  /// ([shouldOfferPartUpdate]).
+  ///
+  /// Só quando **este** veículo tem a peça do item ([matchingPart]): um
+  /// elétrico sem Óleo não promete nada no "Óleo do motor". A peça vai entre
+  /// aspas, como no diálogo, porque "o preço do Bateria" não é português.
+  String? get _offerNote {
+    final vehicle = _vehicle;
+    if (vehicle == null) return null;
+    final part = matchingPart(vehicle, _item);
+    if (part == null) return null;
+
+    return switch (_action) {
+      MaintenanceAction.substituicao =>
+        'Substituição pode atualizar o preço da peça "${part.name}" no '
+            'cadastro do ${vehicle.displayName}.',
+      MaintenanceAction.reparo =>
+        'Conserto não muda o preço da peça no cadastro.',
+    };
+  }
+
+  /// O item escolhido, numa faixa que abre a folha dos treze.
+  Widget _itemStrip() {
+    final radius = BorderRadius.circular(14);
+
+    return Material(
+      color: Colors.white.withValues(alpha: 0.16),
+      borderRadius: radius,
+      child: InkWell(
+        key: const Key('maintenance-item'),
+        borderRadius: radius,
+        onTap: _pickItem,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          child: Row(
+            children: [
+              Icon(_iconOf(_item), color: Colors.white, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _item.label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const Icon(Icons.expand_more, color: Colors.white),
+            ],
+          ),
+        ),
       ),
-      items: [
-        for (final item in MaintenanceItem.values)
-          DropdownMenuItem(value: item, child: Text(item.label)),
-      ],
-      onChanged: (item) => setState(() => _item = item ?? _item),
     );
   }
 
-  Widget _valueField() {
-    return TextFormField(
-      key: const Key('maintenance-value'),
-      controller: _value,
-      keyboardType: TextInputType.number,
-      inputFormatters: CurrencyFormatterHelper.getCurrencyFormatter(),
-      decoration: const InputDecoration(
-        labelText: 'Valor',
-        border: OutlineInputBorder(),
+  /// A folha com os treze itens, o atual marcado.
+  ///
+  /// Até 85% da tela e rolável: os treze cabem num iPhone, mas não com a
+  /// fonte do sistema aumentada.
+  Future<void> _pickItem() async {
+    final blue = Colors.blue.shade700;
+    final vehicle = _vehicle;
+
+    final chosen = await showModalBottomSheet<MaintenanceItem>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (sheetContext) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+        ),
+        child: SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 8),
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'O que passou pela manutenção?',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              for (final item in MaintenanceItem.values)
+                ListTile(
+                  key: Key('maintenance-item-${item.name}'),
+                  visualDensity: VisualDensity.compact,
+                  leading: Icon(_iconOf(item)),
+                  title: Text(item.label),
+                  subtitle: _partLine(vehicle, item),
+                  trailing: item == _item
+                      ? Icon(Icons.check, color: blue)
+                      : null,
+                  selected: item == _item,
+                  // O azul do formulário, e não o roxo do tema.
+                  selectedColor: blue,
+                  onTap: () => Navigator.pop(sheetContext, item),
+                ),
+            ],
+          ),
+        ),
       ),
-      onChanged: (_) => setState(() {}),
-      validator: (_) => _valueOf == null ? 'Informe o valor' : null,
     );
+    if (chosen == null || !mounted) return;
+
+    setState(() => _item = chosen);
   }
 
-  /// O toggle ocupa a linha inteira.
+  /// `Peça "Óleo" do cadastro`: o item que pode corrigir o preço de uma peça
+  /// deste veículo — a mesma conta de [_offerNote].
+  static Widget? _partLine(Vehicle? vehicle, MaintenanceItem item) {
+    if (vehicle == null) return null;
+    final part = matchingPart(vehicle, item);
+    return part == null ? null : Text('Peça "${part.name}" do cadastro');
+  }
+
+  /// O trilho ocupa a linha inteira.
   ///
   /// `Reparo | Substituição` é a distinção que decide se o app pode corrigir o
-  /// preço da peça no cadastro — precisa ser lida sem esforço, e um rótulo
-  /// partido no meio ("Substituiç / ão") atrapalha justamente isso.
-  Widget _actionToggle() {
-    return SizedBox(
-      width: double.infinity,
-      child: SegmentedButton<MaintenanceAction>(
-        key: const Key('maintenance-action'),
-        showSelectedIcon: false,
-        segments: [
-          for (final action in MaintenanceAction.values)
-            ButtonSegment(value: action, label: Text(action.label)),
-        ],
-        selected: {_action},
-        onSelectionChanged: (selection) =>
-            setState(() => _action = selection.first),
-      ),
+  /// preço da peça no cadastro — precisa ser lida sem esforço. A primeira
+  /// versão punha o toggle ao lado do valor, e num iPhone "Substituição"
+  /// **quebrou linha**: não estourou, quebrou, que é pior de detectar, porque
+  /// nenhum overflow aparece e o teste passa.
+  Widget _actionSelector() {
+    return SegmentedSelector<MaintenanceAction>(
+      key: const Key('maintenance-action'),
+      keyPrefix: 'maintenance-action',
+      tone: SegmentedTone.onBlue,
+      segments: [
+        for (final action in MaintenanceAction.values)
+          SegmentOption(
+            value: action,
+            label: action.label,
+            keySuffix: action.name,
+          ),
+      ],
+      selected: _action,
+      onChanged: (action) => setState(() => _action = action),
     );
   }
 
@@ -420,3 +530,20 @@ class _AddMaintenanceState extends State<AddMaintenance> {
     );
   }
 }
+
+/// O ícone de cada item, na faixa e na folha.
+IconData _iconOf(MaintenanceItem item) => switch (item) {
+  MaintenanceItem.pneu => Icons.tire_repair,
+  MaintenanceItem.motor => Icons.settings_suggest_outlined,
+  MaintenanceItem.oleoMotor => Icons.water_drop_outlined,
+  MaintenanceItem.oleoFreio => Icons.opacity,
+  MaintenanceItem.pastilhaFreio => Icons.album_outlined,
+  MaintenanceItem.bateria => Icons.battery_charging_full,
+  MaintenanceItem.amortecedor => Icons.compress,
+  MaintenanceItem.embreagem => Icons.settings_outlined,
+  MaintenanceItem.correia => Icons.sync,
+  MaintenanceItem.filtros => Icons.filter_alt_outlined,
+  MaintenanceItem.revisao => Icons.fact_check_outlined,
+  MaintenanceItem.funilaria => Icons.car_repair,
+  MaintenanceItem.outros => Icons.handyman_outlined,
+};

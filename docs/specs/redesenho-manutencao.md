@@ -44,8 +44,8 @@ MANUTENÇÃO".
 │ │ ╭──────────────────────────────────────╮ │ │
 │ │ │    Reparo      ▐█ Substituição █▌    │ │ │  ← SegmentedSelector onBlue
 │ │ ╰──────────────────────────────────────╯ │ │
-│ │ Substituição pode atualizar o preço do   │ │  ← só quando o veículo tem a
-│ │ Pneu no cadastro do Fit.                 │ │    peça; some com Funilaria
+│ │ Substituição pode atualizar o preço da   │ │  ← só quando o veículo tem a
+│ │ peça "Pneu" no cadastro do Fit.          │ │    peça; some com Funilaria
 │ │ VALOR                                    │ │
 │ │ R$ 1.200,00                              │ │  ← o campo do abastecimento
 │ ╰──────────────────────────────────────────╯ │
@@ -78,11 +78,12 @@ erro) e `manutencao-itens-2x.png` (a folha dos itens e a tela a 2×).
 - **Reparo | Substituição:** o trilho branco translúcido do Ranking, na
   largura toda. Começa em Substituição, como hoje.
 - **A linha do que acontece ao salvar:** quando o veículo tem a peça do item,
-  aparece embaixo do trilho "Substituição pode atualizar o preço do Pneu no
-  cadastro do Fit." ou, em Reparo, "Conserto não muda o preço da peça no
-  cadastro.". Diz "pode", e não "vai", porque com o preço igual ao do
-  cadastro a pergunta não aparece (`shouldOfferPartUpdate`). O diálogo que
-  pergunta não muda.
+  aparece embaixo do trilho "Substituição pode atualizar o preço da peça
+  "Pneu" no cadastro do Fit." ou, em Reparo, "Conserto não muda o preço da
+  peça no cadastro.". Diz "pode", e não "vai", porque com o preço igual ao
+  do cadastro a pergunta não aparece (`shouldOfferPartUpdate`). A peça vai
+  entre aspas e com o nome do cadastro, como no diálogo: "o preço do
+  Bateria" não é português. O diálogo que pergunta não muda.
 - **Valor:** o campo do abastecimento, 38 px peso 800, que encolhe antes de
   cortar. O erro "Informe o valor" aparece em branco sobre branco a 18%.
 
@@ -229,7 +230,16 @@ test/widget/addMaintenance_test.dart
   - Verificar: `addSupply_test` intacto e verde; testes novos em
     `formParts_test`; quadro do abastecimento a 2×.
   - Arquivos: `formParts.dart`, `addSupply.dart`, `formParts_test.dart`.
-- [ ] **2. A cabeça azul da manutenção**
+- [x] **2. A cabeça azul da manutenção** *(2026-12-14: 35 testes no
+  `addMaintenance_test`, 16 deles novos ou reescritos; suíte 2394 verdes.
+  Saíram os testes que descreviam o desenho antigo ("o valor subiu para a
+  linha da peça", o `SegmentedButton`); "começa em Substituição" e "dá para
+  trocar para Reparo" passaram a conferir o que se grava. O aviso diz a peça
+  entre aspas, porque "o preço do Bateria" não é português. Mutações: a
+  folha e o aviso pela lista do item sem olhar o veículo, a troca de veículo
+  sem redesenhar — cada uma quebrou o seu teste. Quadros a 1×, 1,3× e 2× e
+  a folha: a 2×, a linha do veículo corta "Flex" com reticências, como já
+  cortava no abastecimento; não mexi)*
   - Aceite: veículo, item com a folha, trilho, a linha da oferta e o valor.
   - Verificar: testes da cabeça e da linha da oferta; quadros.
   - Arquivos: `addMaintenance.dart`, `addMaintenance_test.dart`.
