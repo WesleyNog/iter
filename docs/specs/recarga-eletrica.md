@@ -1,6 +1,6 @@
 # Spec: Recarga do carro elétrico
 
-Status: **aprovada em 2026-12-14** · Criada em 2026-12-14 · Evolui
+Status: **concluída em 2026-12-14** · Aprovada e criada em 2026-12-14 · Evolui
 `docs/specs/abastecimento.md`, `docs/specs/consumo-real.md` e
 `docs/specs/cadastro-veiculo.md` · Etapa 1 de 2: a etapa 2 (carregadores na
 busca e no mapa) depende de uma fonte de dados e tem spec própria
@@ -371,8 +371,20 @@ recomendação:
     km/kWh no card do veículo.
   - Verificar: testes de widget do card, do extrato e do veículo.
   - Arquivos: `expenseCard.dart`, `expensesScreen.dart`, `vehicleCard.dart`.
-- [ ] **5. Documentação e aparelho**
-  - Aceite: seção no `CLAUDE.md` (liters é kWh na recarga, a média de 30 dias,
-    recarga nunca relata); status desta spec; o aparelho.
-  - Verificar: leitura; no iPhone.
-  - Arquivos: `CLAUDE.md`, esta spec.
+- [x] **5. Documentação e aparelho** *(2026-12-14: seção "Recarga: kWh in
+  the litres field" no `CLAUDE.md`. No iPhone, build release, o dono aprovou
+  o formulário em modo recarga. A oferta ao veículo e o km/kWh do card têm
+  testes de widget. A conferência achou três coisas fora do que esta spec
+  previa:*
+  - *Trocar do elétrico para um flex mantinha o combustível elétrico: o
+    formulário ficava em recarga com o seletor Gasolina/Etanol junto, e
+    gravaria recarga num carro a combustão. Corrigido em
+    `SupplyFuel.forVehicle`, e a troca de unidade apaga a quantidade.*
+  - *O Resumo de um mês sem rota escondia o card de gastos. O bug era
+    anterior a esta spec, e a recarga só o mostrou, porque o carro de teste
+    não tinha rota. Corrigido no `summaryScreen.dart`.*
+  - *O cadastro de veículo deixa o Tipo em "Flex" mesmo para um modelo que a
+    FIPE diz ser elétrico (o código do ano termina em `-4`). Ao mudar o
+    Tipo para Elétrico, o preço do litro e os km/l ficam como preço do kWh
+    e km/kWh. Os dois casos ficam para o redesenho do cadastro de veículo,
+    que vem depois desta spec.)*
