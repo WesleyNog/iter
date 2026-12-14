@@ -1,6 +1,6 @@
 # Spec: Recarga do carro elétrico
 
-Status: **rascunho, aguardando aprovação** · Criada em 2026-12-14 · Evolui
+Status: **aprovada em 2026-12-14** · Criada em 2026-12-14 · Evolui
 `docs/specs/abastecimento.md`, `docs/specs/consumo-real.md` e
 `docs/specs/cadastro-veiculo.md` · Etapa 1 de 2: a etapa 2 (carregadores na
 busca e no mapa) depende de uma fonte de dados e tem spec própria
@@ -280,17 +280,16 @@ lib/screens/expensesScreen.dart    "Grátis" no lugar de R$ 0,00
 
 ## Perguntas em aberto
 
-1. **Em casa ou Fora de casa: qual vem marcado numa recarga nova?** Recomendo
-   **Em casa**. É onde acontece a maioria das recargas, e é justamente onde a
-   lista de postos não ajuda. Nada marcado obrigaria um toque a mais em toda
-   recarga.
-2. **O km/kWh medido deve ser oferecido ao cadastro?** O risco é maior que no
-   combustível: a recarga de toda noite em casa é fácil de esquecer de
-   registrar, e uma recarga esquecida faz o carro parecer mais econômico do
-   que é, sem o app conseguir perceber. Recomendo **oferecer, com a mesma regra
-   do km/l (3 recargas)**, e escrever na oferta em quantas recargas o número se
-   baseia ("medido em 5 recargas desde 01/12"), para o motorista lembrar se
-   registrou todas.
+Nenhuma. As duas foram decididas pelo dono em 2026-12-14, seguindo a
+recomendação:
+
+1. **Uma recarga nova vem marcada "Em casa".** É onde acontece a maioria das
+   recargas, e é justamente onde a lista de postos não ajuda.
+2. **O km/kWh medido é oferecido ao cadastro**, com a mesma regra do km/l (3
+   recargas), e a oferta diz em quantas recargas o número se baseia ("medido
+   em 5 recargas desde 01/12"). Uma recarga esquecida em casa faz o carro
+   parecer mais econômico sem o app perceber, e a frase é o que lembra o
+   motorista de conferir.
 
 ## Plano
 
