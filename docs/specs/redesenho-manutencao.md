@@ -214,7 +214,15 @@ test/widget/addMaintenance_test.dart
 
 ## Tarefas
 
-- [ ] **1. As peças mudam de casa, e o botão cresce**
+- [x] **1. As peças mudam de casa, e o botão cresce** *(2026-12-14: 13
+  testes novos em `formParts_test`, suíte 2383 verdes; `addSupply_test`
+  intocado, 64 verdes. Os estilos da cabeça foram junto, em `FormHeadText`
+  (número, unidade, campo sem caixa), porque os litros e o preço do
+  abastecimento usam os mesmos. O valor agora acompanha o controller
+  sozinho, sem depender do `setState` de quem chama. Mutações: botão de
+  altura fixa, valor que não remede o texto, "Escolher" sem veículo — cada
+  uma quebrou o seu teste. Quadro do abastecimento a 2×: o botão em duas
+  linhas, inteiro)*
   - Aceite: `FormHeadMoneyField`, `FormHeadError`, `FormVehicleRow` e
     `pickFormVehicle` em `formParts.dart`; o abastecimento usa os de lá, sem
     mudar nenhum teste dele; `FormPrimaryButton` com altura mínima.

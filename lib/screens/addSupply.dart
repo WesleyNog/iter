@@ -18,7 +18,6 @@ import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/segmentedSelector.dart';
 import 'package:iter/widget/stationField.dart';
-import 'package:iter/widget/vehicleThumb.dart';
 import 'package:uuid/uuid.dart';
 
 /// Registro de abastecimento.
@@ -727,14 +726,29 @@ class _AddSupplyState extends State<AddSupply> {
           // Sem veículo cadastrado a linha não existe, como antes não existia
           // o dropdown.
           if (_vehicles.isNotEmpty) ...[
-            _vehicleRow(),
+            FormVehicleRow(
+              vehicles: _vehicles,
+              selected: _vehicle,
+              emptyLine: 'Escolha com qual veículo abasteceu',
+              keyPrefix: 'supply-vehicle',
+              onPicked: _onVehiclePicked,
+            ),
             const SizedBox(height: 14),
           ],
           if (_askFuel) ...[_fuelSelector(), const SizedBox(height: 18)],
           if (_isRecharge) ...[_freeSwitch(), const SizedBox(height: 18)],
           const FormHeadLabel('Valor'),
           const SizedBox(height: 2),
-          if (_isFree) _freeValue() else _valueField(),
+          if (_isFree)
+            _freeValue()
+          else
+            FormHeadMoneyField(
+              fieldKey: const Key('supply-value'),
+              controller: _value,
+              // O preço do litro depende do valor.
+              onChanged: (_) => setState(() {}),
+              validator: (_) => _valueOf == null ? 'Informe o valor' : null,
+            ),
           const SizedBox(height: 14),
           Container(height: 1, color: Colors.white24),
           const SizedBox(height: 14),
@@ -820,8 +834,8 @@ class _AddSupplyState extends State<AddSupply> {
     return Text(
       'Grátis',
       key: const Key('supply-value-free'),
-      style: _headNumberStyle(
-        _valueFontSize,
+      style: FormHeadText.number(
+        FormHeadMoneyField.fontSize,
       ).copyWith(color: Colors.white.withValues(alpha: 0.7)),
     );
   }
@@ -838,147 +852,14 @@ class _AddSupplyState extends State<AddSupply> {
           ? 'Informe os kWh da recarga grátis'
           : null,
       builder: (state) => state.hasError && _isFree && _litersOf == null
-          ? _HeadError(state.errorText!)
+          ? FormHeadError(state.errorText!)
           : const SizedBox.shrink(),
     );
   }
 
-  /// `Honda Fit EXL 1.5 · Flex`: o modelo e o combustível **do cadastro**, que
-  /// é o que diz se o trilho do combustível aparece.
-  static String _vehicleLine(Vehicle vehicle) {
-    final brand = Vehicle.brandLabel(vehicle.brandName);
-    final model = brand.isEmpty
-        ? vehicle.modelName
-        : '$brand ${vehicle.modelName}';
-    return '$model · ${vehicle.fuel.label}';
-  }
-
-  /// O veículo do abastecimento, com "Trocar" quando há outro para escolher.
-  ///
-  /// Na edição de um abastecimento cujo veículo foi excluído (ou de antes de
-  /// os veículos existirem), não há veículo: a linha diz isso e oferece
-  /// "Escolher" mesmo com um só, porque o dropdown de antes deixava escolher.
-  Widget _vehicleRow() {
-    final vehicle = _vehicle;
-    final canPick = vehicle == null || _vehicles.length > 1;
-
-    return Row(
-      children: [
-        VehicleThumb(
-          vehicle: vehicle,
-          size: 44,
-          radius: 12,
-          background: Colors.white,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                vehicle?.displayName ?? 'Nenhum veículo',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              // Duas linhas, e não reticências: num veículo que não é flex o
-              // combustível só aparece aqui, e ele vem no fim da linha.
-              Text(
-                vehicle == null
-                    ? 'Escolha com qual veículo abasteceu'
-                    : _vehicleLine(vehicle),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70, fontSize: 12.5),
-              ),
-            ],
-          ),
-        ),
-        if (canPick) ...[
-          const SizedBox(width: 8),
-          _switchVehicleButton(vehicle == null ? 'Escolher' : 'Trocar'),
-        ],
-      ],
-    );
-  }
-
-  Widget _switchVehicleButton(String label) {
-    final radius = BorderRadius.circular(20);
-
-    return Material(
-      color: Colors.white.withValues(alpha: 0.18),
-      borderRadius: radius,
-      child: InkWell(
-        key: const Key('supply-vehicle'),
-        borderRadius: radius,
-        onTap: _pickVehicle,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Icon(Icons.expand_more, color: Colors.white, size: 18),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// A folha com os veículos. Escolher faz o que o dropdown fazia, inclusive
-  /// trocar o combustível pelo do cadastro.
-  Future<void> _pickVehicle() async {
-    final picked = await showModalBottomSheet<Vehicle>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: 12),
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                'Com qual veículo?',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-            ),
-            for (final vehicle in _vehicles)
-              ListTile(
-                key: ValueKey('supply-vehicle-${vehicle.id}'),
-                leading: VehicleThumb(vehicle: vehicle, size: 44, radius: 12),
-                title: Text(
-                  vehicle.displayName,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  _vehicleLine(vehicle),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: vehicle.id == _vehicle?.id
-                    ? Icon(Icons.check_circle, color: Colors.blue.shade700)
-                    : null,
-                onTap: () => Navigator.of(sheetContext).pop(vehicle),
-              ),
-          ],
-        ),
-      ),
-    );
-
-    if (picked == null || !mounted) return;
+  /// O veículo escolhido na folha da [FormVehicleRow]: troca o combustível
+  /// pelo do cadastro, como o dropdown de antes.
+  void _onVehiclePicked(Vehicle picked) {
     setState(() {
       final wasRecharge = _isRecharge;
       final unit = _fuel.unit;
@@ -1030,96 +911,6 @@ class _AddSupplyState extends State<AddSupply> {
     return text;
   }
 
-  static const _valueFontSize = 38.0;
-  static const _valueHint = 'R\$ 0,00';
-
-  /// O valor, grande e branco, sem caixa em volta.
-  ///
-  /// **Encolhe antes de cortar.** Um `FittedBox` não envolve campo de texto
-  /// (o campo precisa de largura limitada, e o `FittedBox` a tira), então o
-  /// tamanho da fonte sai da medida do próprio texto, com a escala da fonte do
-  /// sistema: com ela aumentada, `R$ 1.250,00` a 38 px passa da largura da
-  /// cabeça.
-  Widget _valueField() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final style = _headNumberStyle(
-          _fittingSize(
-            context,
-            _value.text.isEmpty ? _valueHint : _value.text,
-            maxWidth: constraints.maxWidth,
-          ),
-        );
-
-        return TextFormField(
-          key: const Key('supply-value'),
-          controller: _value,
-          keyboardType: TextInputType.number,
-          inputFormatters: CurrencyFormatterHelper.getCurrencyFormatter(),
-          cursorColor: Colors.white,
-          style: style,
-          decoration: _headDecoration(hint: _valueHint, hintStyle: style),
-          // O vermelho do Material sobre o azul tem contraste perto de 1:1.
-          errorBuilder: (context, message) => _HeadError(message),
-          onChanged: (_) => setState(() {}),
-          validator: (_) => _valueOf == null ? 'Informe o valor' : null,
-        );
-      },
-    );
-  }
-
-  /// O maior tamanho, até [_valueFontSize], em que [text] cabe em [maxWidth].
-  static double _fittingSize(
-    BuildContext context,
-    String text, {
-    required double maxWidth,
-  }) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: _headNumberStyle(_valueFontSize)),
-      textDirection: TextDirection.ltr,
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    // A folga do cursor: sem ela, o último dígito cabe medido e corta digitado.
-    final available = maxWidth - 8;
-    final width = painter.width;
-    painter.dispose();
-
-    if (width <= available) return _valueFontSize;
-    return (_valueFontSize * available / width).floorToDouble().clamp(
-      16.0,
-      _valueFontSize,
-    );
-  }
-
-  static TextStyle _headNumberStyle(double size) => TextStyle(
-    color: Colors.white,
-    fontSize: size,
-    fontWeight: FontWeight.w800,
-    letterSpacing: size > 30 ? -0.5 : 0,
-  );
-
-  /// Campo da cabeça: sem borda, sem preenchimento, colado no rótulo.
-  static InputDecoration _headDecoration({
-    required String? hint,
-    required TextStyle hintStyle,
-    String? suffix,
-  }) => InputDecoration(
-    border: InputBorder.none,
-    isDense: true,
-    contentPadding: EdgeInsets.zero,
-    hintText: hint,
-    hintStyle: hintStyle.copyWith(color: Colors.white.withValues(alpha: 0.45)),
-    suffixText: suffix,
-    suffixStyle: _unitStyle,
-  );
-
-  static const _unitStyle = TextStyle(
-    color: Colors.white70,
-    fontSize: 12,
-    fontWeight: FontWeight.w600,
-  );
-
   /// Os litros, com o "L" logo depois do número.
   ///
   /// O sufixo de um campo é desenhado no **fim do campo**, e não depois do
@@ -1128,7 +919,7 @@ class _AddSupplyState extends State<AddSupply> {
   /// (`IntrinsicWidth`), e a coluna inteira recebe o toque, para o alvo não
   /// encolher junto.
   Widget _litersField() {
-    final style = _headNumberStyle(22);
+    final style = FormHeadText.number(22);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -1151,7 +942,7 @@ class _AddSupplyState extends State<AddSupply> {
               ],
               cursorColor: Colors.white,
               style: style,
-              decoration: _headDecoration(
+              decoration: FormHeadText.decoration(
                 // Só com o campo vazio: o campo tem a largura do texto, e a
                 // dica, mesmo escondida, conta nessa largura e afasta a
                 // unidade do número ("32    kWh").
@@ -1197,10 +988,10 @@ class _AddSupplyState extends State<AddSupply> {
                 // `—` sem litros: o app não sabe, e não vai fingir que é zero.
                 TextSpan(
                   text: price == null ? '—' : formatRate(price),
-                  style: _headNumberStyle(22),
+                  style: FormHeadText.number(22),
                 ),
                 if (price != null)
-                  TextSpan(text: '/${_fuel.unit}', style: _unitStyle),
+                  TextSpan(text: '/${_fuel.unit}', style: FormHeadText.unit),
               ],
             ),
           ),
@@ -1279,42 +1070,6 @@ class _AddSupplyState extends State<AddSupply> {
             color: Colors.grey.shade500,
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// "Informe o valor" na cabeça azul: branco, peso 700, com ícone, sobre um
-/// fundo branco a 18%. O vermelho do erro do Material, ali, some no azul.
-class _HeadError extends StatelessWidget {
-  const _HeadError(this.message);
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.error_outline, color: Colors.white, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

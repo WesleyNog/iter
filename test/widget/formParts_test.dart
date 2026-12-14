@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iter/model/vehicle.dart';
 import 'package:iter/widget/chartCard.dart';
 import 'package:iter/widget/formParts.dart';
 
@@ -181,6 +182,283 @@ void main() {
         tester.getSemantics(find.byKey(const Key('salvar'))),
         isSemantics(isButton: true, hasEnabledState: true, isEnabled: false),
       );
+    });
+
+    testWidgets('um rótulo curto fica nos 54 px', (tester) async {
+      await _pump(
+        tester,
+        FormPrimaryButton(
+          key: const Key('salvar'),
+          label: 'SALVAR',
+          onPressed: () {},
+        ),
+      );
+
+      expect(tester.getSize(find.byKey(const Key('salvar'))).height, 54);
+    });
+
+    // A fonte do sistema a 2×: "REGISTRAR ABASTECIMENTO" quebrava em duas
+    // linhas dentro de 54 px fixos, e a segunda era cortada. O botão cresce, e
+    // o rótulo inteiro cabe dentro dele.
+    testWidgets('com a fonte grande, cresce em vez de cortar o rótulo', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 800),
+              textScaler: TextScaler.linear(2),
+            ),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: FormPrimaryButton(
+                  key: const Key('salvar'),
+                  label: 'REGISTRAR ABASTECIMENTO',
+                  onPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final button = tester.getRect(find.byKey(const Key('salvar')));
+      final label = tester.getRect(find.text('REGISTRAR ABASTECIMENTO'));
+      expect(button.height, greaterThan(54));
+      expect(button.top, lessThanOrEqualTo(label.top));
+      expect(button.bottom, greaterThanOrEqualTo(label.bottom));
+    });
+  });
+
+  group('FormHeadError', () {
+    testWidgets('mostra a mensagem em branco, com o ícone', (tester) async {
+      await _pump(tester, const FormHeadError('Informe o valor'));
+
+      final text = tester.widget<Text>(find.text('Informe o valor'));
+      expect(text.style!.color, Colors.white);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
+    });
+  });
+
+  group('FormHeadMoneyField', () {
+    Future<TextEditingController> pumpField(
+      WidgetTester tester, {
+      double width = 360,
+      FormFieldValidator<String>? validator,
+      GlobalKey<FormState>? formKey,
+    }) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: width,
+                child: Form(
+                  key: formKey,
+                  child: FormHeadMoneyField(
+                    fieldKey: const Key('valor'),
+                    controller: controller,
+                    validator: validator,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return controller;
+    }
+
+    double fontSizeOf(WidgetTester tester) =>
+        tester.widget<EditableText>(find.byType(EditableText)).style.fontSize!;
+
+    // As telas leem o controller pelo `TextFormField` com a chave.
+    testWidgets('a chave vai no campo', (tester) async {
+      final controller = await pumpField(tester);
+
+      expect(
+        tester.widget<TextFormField>(find.byKey(const Key('valor'))).controller,
+        controller,
+      );
+    });
+
+    testWidgets('formata em reais', (tester) async {
+      final controller = await pumpField(tester);
+
+      await tester.enterText(find.byKey(const Key('valor')), '120000');
+      expect(controller.text, contains('1.200,00'));
+    });
+
+    // Sem quem chama dar `setState`: na manutenção, o valor não muda nada
+    // fora do campo, e o tamanho tem de acompanhar assim mesmo.
+    testWidgets('encolhe sozinho quando o texto passa da largura', (
+      tester,
+    ) async {
+      await pumpField(tester);
+      expect(fontSizeOf(tester), FormHeadMoneyField.fontSize);
+
+      await tester.enterText(find.byKey(const Key('valor')), '123456789');
+      await tester.pump();
+
+      expect(fontSizeOf(tester), lessThan(FormHeadMoneyField.fontSize));
+    });
+
+    // Um `FittedBox` tira do campo a largura limitada de que ele precisa.
+    testWidgets('não mora num FittedBox', (tester) async {
+      await pumpField(tester);
+
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('valor')),
+          matching: find.byType(FittedBox),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('o erro sai no aviso da cabeça, e não no vermelho', (
+      tester,
+    ) async {
+      final formKey = GlobalKey<FormState>();
+      await pumpField(
+        tester,
+        formKey: formKey,
+        validator: (text) => (text ?? '').isEmpty ? 'Informe o valor' : null,
+      );
+
+      formKey.currentState!.validate();
+      await tester.pump();
+
+      expect(
+        find.ancestor(
+          of: find.text('Informe o valor'),
+          matching: find.byType(FormHeadError),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('FormVehicleRow', () {
+    Vehicle vehicle(String id, String nickname) => Vehicle(
+      id: id,
+      type: VehicleType.carro,
+      brandCode: '25',
+      brandName: 'Honda',
+      modelCode: '1',
+      modelName: 'Fit EXL 1.5',
+      yearCode: '2012-5',
+      year: 2012,
+      nickname: nickname,
+      fuel: FuelType.flex,
+      fuelPrice: 7,
+      consumption: 10,
+      parts: const [],
+      createdAt: '2026-01-01T00:00:00.000',
+    );
+
+    final fit = vehicle('v1', 'Fit');
+    final moto = vehicle('v2', 'Moto');
+
+    Future<List<Vehicle>> pumpRow(
+      WidgetTester tester, {
+      required List<Vehicle> vehicles,
+      required Vehicle? selected,
+    }) async {
+      final picked = <Vehicle>[];
+      await _pump(
+        tester,
+        FormHeadCard(
+          child: FormVehicleRow(
+            vehicles: vehicles,
+            selected: selected,
+            emptyLine: 'Escolha o veículo',
+            keyPrefix: 'teste-vehicle',
+            onPicked: picked.add,
+          ),
+        ),
+      );
+      return picked;
+    }
+
+    testWidgets('apelido e "marca modelo · combustível"', (tester) async {
+      await pumpRow(tester, vehicles: [fit], selected: fit);
+
+      expect(find.text('Fit'), findsOneWidget);
+      expect(find.text('Honda Fit EXL 1.5 · Flex'), findsOneWidget);
+      expect(FormVehicleRow.lineOf(fit), 'Honda Fit EXL 1.5 · Flex');
+    });
+
+    testWidgets('com um veículo só, nada para trocar', (tester) async {
+      await pumpRow(tester, vehicles: [fit], selected: fit);
+
+      expect(find.byKey(const Key('teste-vehicle')), findsNothing);
+    });
+
+    testWidgets('sem veículo escolhido, "Escolher" mesmo com um só', (
+      tester,
+    ) async {
+      await pumpRow(tester, vehicles: [fit], selected: null);
+
+      expect(find.text('Nenhum veículo'), findsOneWidget);
+      expect(find.text('Escolha o veículo'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('teste-vehicle')),
+          matching: find.text('Escolher'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      '"Trocar" abre a folha, com o atual marcado, e avisa a escolha',
+      (tester) async {
+        final picked = await pumpRow(
+          tester,
+          vehicles: [fit, moto],
+          selected: fit,
+        );
+
+        await tester.tap(find.byKey(const Key('teste-vehicle')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Com qual veículo?'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('teste-vehicle-v1')),
+            matching: find.byIcon(Icons.check_circle),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('teste-vehicle-v2')));
+        await tester.pumpAndSettle();
+
+        expect(picked, [moto]);
+      },
+    );
+
+    testWidgets('fechar a folha sem escolher não avisa nada', (tester) async {
+      final picked = await pumpRow(
+        tester,
+        vehicles: [fit, moto],
+        selected: fit,
+      );
+
+      await tester.tap(find.byKey(const Key('teste-vehicle')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      expect(picked, isEmpty);
     });
   });
 

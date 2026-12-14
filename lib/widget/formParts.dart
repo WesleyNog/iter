@@ -11,7 +11,10 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/currencyFormat.dart';
+import 'package:iter/model/vehicle.dart';
 import 'package:iter/widget/chartCard.dart';
+import 'package:iter/widget/vehicleThumb.dart';
 
 const _ink = Color(0xFF1B1B1F);
 
@@ -77,6 +80,339 @@ class FormHeadLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(text.toUpperCase(), style: style);
+}
+
+/// O texto da cabeça azul: o número grande, a unidade pequena e o campo sem
+/// caixa. Um lugar só, porque o valor e os litros do abastecimento e o valor
+/// da manutenção têm de sair iguais.
+abstract final class FormHeadText {
+  /// O número: branco, peso 800, um pouco mais justo quando é grande.
+  static TextStyle number(double size) => TextStyle(
+    color: Colors.white,
+    fontSize: size,
+    fontWeight: FontWeight.w800,
+    letterSpacing: size > 30 ? -0.5 : 0,
+  );
+
+  /// A unidade depois do número: `L`, `/kWh`.
+  static const unit = TextStyle(
+    color: Colors.white70,
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+  );
+
+  /// Campo da cabeça: sem borda, sem preenchimento, colado no rótulo.
+  static InputDecoration decoration({
+    required String? hint,
+    required TextStyle hintStyle,
+    String? suffix,
+  }) => InputDecoration(
+    border: InputBorder.none,
+    isDense: true,
+    contentPadding: EdgeInsets.zero,
+    hintText: hint,
+    hintStyle: hintStyle.copyWith(color: Colors.white.withValues(alpha: 0.45)),
+    suffixText: suffix,
+    suffixStyle: unit,
+  );
+}
+
+/// O valor em reais da cabeça azul: grande, branco, sem caixa em volta.
+///
+/// **Encolhe antes de cortar.** Um `FittedBox` não envolve campo de texto (o
+/// campo precisa de largura limitada, e o `FittedBox` a tira), então o tamanho
+/// da fonte sai da medida do próprio texto, com a escala da fonte do sistema:
+/// com ela aumentada, `R$ 1.250,00` a 38 px passa da largura da cabeça. A
+/// medida acompanha o controller sozinha: a manutenção não tem por que
+/// redesenhar a tela a cada dígito.
+///
+/// [fieldKey] vai no `TextFormField`, e não aqui: as telas e os testes leem o
+/// controller do campo pela chave (`supply-value`, `maintenance-value`).
+class FormHeadMoneyField extends StatelessWidget {
+  const FormHeadMoneyField({
+    super.key,
+    required this.controller,
+    this.fieldKey,
+    this.validator,
+    this.onChanged,
+  });
+
+  static const fontSize = 38.0;
+  static const hint = 'R\$ 0,00';
+
+  final TextEditingController controller;
+  final Key? fieldKey;
+  final FormFieldValidator<String>? validator;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              final style = FormHeadText.number(
+                fittingSize(
+                  context,
+                  value.text.isEmpty ? hint : value.text,
+                  maxWidth: constraints.maxWidth,
+                ),
+              );
+
+              return TextFormField(
+                key: fieldKey,
+                controller: controller,
+                keyboardType: TextInputType.number,
+                inputFormatters: CurrencyFormatterHelper.getCurrencyFormatter(),
+                cursorColor: Colors.white,
+                style: style,
+                decoration: FormHeadText.decoration(
+                  hint: hint,
+                  hintStyle: style,
+                ),
+                // O vermelho do Material sobre o azul tem contraste perto de
+                // 1:1.
+                errorBuilder: (context, message) => FormHeadError(message),
+                onChanged: onChanged,
+                validator: validator,
+              );
+            },
+          ),
+    );
+  }
+
+  /// O maior tamanho, até [fontSize], em que [text] cabe em [maxWidth].
+  static double fittingSize(
+    BuildContext context,
+    String text, {
+    required double maxWidth,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: FormHeadText.number(fontSize)),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    // A folga do cursor: sem ela, o último dígito cabe medido e corta digitado.
+    final available = maxWidth - 8;
+    final width = painter.width;
+    painter.dispose();
+
+    if (width <= available) return fontSize;
+    return (fontSize * available / width).floorToDouble().clamp(16.0, fontSize);
+  }
+}
+
+/// "Informe o valor" na cabeça azul: branco, peso 700, com ícone, sobre um
+/// fundo branco a 18%. O vermelho do erro do Material, ali, some no azul.
+class FormHeadError extends StatelessWidget {
+  const FormHeadError(this.message, {super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// O veículo na cabeça azul: miniatura, apelido e "marca modelo ·
+/// combustível", com "Trocar" quando há outro para escolher.
+///
+/// Sem veículo escolhido (a edição de um gasto cujo veículo foi excluído, ou
+/// de antes de os veículos existirem), a linha diz isso e oferece "Escolher"
+/// mesmo com um só, porque o dropdown de antes deixava escolher. Sem veículo
+/// cadastrado nenhum, quem chama não monta a linha.
+///
+/// O que muda quando o veículo muda é de cada tela, em [onPicked]: no
+/// abastecimento, o combustível; na manutenção, o aviso da oferta de preço.
+class FormVehicleRow extends StatelessWidget {
+  const FormVehicleRow({
+    super.key,
+    required this.vehicles,
+    required this.selected,
+    required this.emptyLine,
+    required this.keyPrefix,
+    required this.onPicked,
+  });
+
+  final List<Vehicle> vehicles;
+  final Vehicle? selected;
+
+  /// A segunda linha sem veículo: "Escolha com qual veículo abasteceu".
+  final String emptyLine;
+
+  /// A chave do botão; cada opção da folha leva `<keyPrefix>-<id>`.
+  final String keyPrefix;
+  final ValueChanged<Vehicle> onPicked;
+
+  /// `Honda Fit EXL 1.5 · Flex`: o modelo e o combustível **do cadastro**.
+  static String lineOf(Vehicle vehicle) {
+    final brand = Vehicle.brandLabel(vehicle.brandName);
+    final model = brand.isEmpty
+        ? vehicle.modelName
+        : '$brand ${vehicle.modelName}';
+    return '$model · ${vehicle.fuel.label}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vehicle = selected;
+    final canPick = vehicle == null || vehicles.length > 1;
+
+    return Row(
+      children: [
+        VehicleThumb(
+          vehicle: vehicle,
+          size: 44,
+          radius: 12,
+          background: Colors.white,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                vehicle?.displayName ?? 'Nenhum veículo',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              // Duas linhas, e não reticências: num veículo que não é flex o
+              // combustível só aparece aqui, e ele vem no fim da linha.
+              Text(
+                vehicle == null ? emptyLine : lineOf(vehicle),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+              ),
+            ],
+          ),
+        ),
+        if (canPick) ...[
+          const SizedBox(width: 8),
+          _switchButton(context, vehicle == null ? 'Escolher' : 'Trocar'),
+        ],
+      ],
+    );
+  }
+
+  Widget _switchButton(BuildContext context, String label) {
+    final radius = BorderRadius.circular(20);
+
+    return Material(
+      color: Colors.white.withValues(alpha: 0.18),
+      borderRadius: radius,
+      child: InkWell(
+        key: Key(keyPrefix),
+        borderRadius: radius,
+        onTap: () async {
+          final picked = await pickFormVehicle(
+            context,
+            vehicles: vehicles,
+            selected: selected,
+            keyPrefix: keyPrefix,
+          );
+          if (picked == null || !context.mounted) return;
+          onPicked(picked);
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Icon(Icons.expand_more, color: Colors.white, size: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A folha com os veículos, o atual marcado. `null` quando ela fecha sem
+/// escolha.
+Future<Vehicle?> pickFormVehicle(
+  BuildContext context, {
+  required List<Vehicle> vehicles,
+  required Vehicle? selected,
+  required String keyPrefix,
+  String title = 'Com qual veículo?',
+}) {
+  return showModalBottomSheet<Vehicle>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 12),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+          ),
+          for (final vehicle in vehicles)
+            ListTile(
+              key: ValueKey('$keyPrefix-${vehicle.id}'),
+              leading: VehicleThumb(vehicle: vehicle, size: 44, radius: 12),
+              title: Text(
+                vehicle.displayName,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                FormVehicleRow.lineOf(vehicle),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: vehicle.id == selected?.id
+                  ? Icon(Icons.check_circle, color: Colors.blue.shade700)
+                  : null,
+              onTap: () => Navigator.of(sheetContext).pop(vehicle),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// O cartão branco com o contexto do formulário: data, posto, KM.
@@ -275,7 +611,13 @@ class FormSectionLabel extends StatelessWidget {
   }
 }
 
-/// O botão do formulário: o gradiente azul da cabeça, 54 px, canto 16.
+/// O botão do formulário: o gradiente azul da cabeça, canto 16, e **pelo
+/// menos** 54 px de altura.
+///
+/// Mínima, e não fixa: com a fonte do sistema a 2×, "REGISTRAR ABASTECIMENTO"
+/// quebra em duas linhas, e nos 54 px fixos a segunda era cortada. O botão
+/// cresce, e a fonte que o motorista aumentou continua do tamanho que ele
+/// pediu.
 ///
 /// [onPressed] `null` desabilita, como num `FilledButton`: o formulário passa
 /// `null` enquanto salva, para o segundo toque não gravar de novo. O
@@ -319,11 +661,17 @@ class FormPrimaryButton extends StatelessWidget {
             child: InkWell(
               onTap: onPressed,
               borderRadius: radius,
-              child: SizedBox(
-                height: 54,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 54),
+                // `heightFactor: 1`: a altura é a do rótulo, até o mínimo, e
+                // não a que o pai oferecer.
                 child: Center(
+                  heightFactor: 1,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
                     child: Text(
                       label,
                       textAlign: TextAlign.center,
