@@ -129,10 +129,24 @@ Em 14/12 o dono relatou o mesmo sintoma na produção, e:
   (`…/9628305478`) são os do app Android no console, que está "Pronta",
   "Veiculação ativada" e "Verificado".
 
-O código 3 aqui não é "sem preenchimento": é o 403 que o SDK embrulha nele. Com
-app e blocos certos, a recusa é da **conta** — o que o console mostra no sino,
-na Central de políticas e em Pagamentos (verificação de identidade e de
-endereço). Nada no código muda isso.
+O código 3 aqui não é "sem preenchimento": é o 403 que o SDK embrulha nele. O
+mesmo aparelho, na mesma rede, recebe o anúncio de demonstração pelo mesmo
+servidor, então não é rede nem bloqueador: a recusa é do Google para este app
+ou bloco.
+
+Conferidos no mesmo dia, e nenhum explica a recusa: as notificações (quatro
+avisos gerais — SDK novo, Ucrânia, mensagens de GDPR/CCPA, eCPM de eventos
+personalizados), a Central de políticas ("Não encontramos nenhum problema") e
+Pagamentos (a verificação de identidade só é pedida quando os ganhos chegam ao
+limite; o saldo é US$ 0,00).
+
+O teste que separa os dois lados é **registrar o aparelho como dispositivo de
+teste no console**. O pedido continua indo para o bloco real, só que marcado
+como teste. Se aparecer o "Test Ad", app, bloco e SDK estão certos e o Google
+recusa só o anúncio real; se o 403 continuar, a falha está no vínculo do app
+com o bloco. O console pede o **código de publicidade** do aparelho (Ajustes →
+Google → Anúncios), não o id em hash que o log sugere — aquele é o de
+`setTestDeviceIds`, no código.
 
 ## O que destrava a etapa 2 — e onde cada item está
 
