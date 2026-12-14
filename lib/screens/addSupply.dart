@@ -559,24 +559,22 @@ class _AddSupplyState extends State<AddSupply> {
           children: [
             _head(),
             const SizedBox(height: 16),
-            _dateField(),
-            const SizedBox(height: 16),
-            _odometerField(),
+            // O contexto do abastecimento: quando, onde e o painel.
+            FormDetailCard(
+              key: const Key('supply-details'),
+              rows: [
+                _dateRow(),
+                StationField(choice: _choice, onTap: _pickStation),
+                _odometerRow(),
+              ],
+            ),
             const SizedBox(height: 24),
-            _sectionTitle('Posto'),
-            StationField(choice: _choice, onTap: _pickStation),
-            const SizedBox(height: 28),
-            SizedBox(
-              height: 50,
-              child: FilledButton(
-                key: const Key('supply-save'),
-                onPressed: _saving ? null : _save,
-                child: Text(
-                  widget.isEditing
-                      ? 'SALVAR ALTERAÇÕES'
-                      : 'REGISTRAR ABASTECIMENTO',
-                ),
-              ),
+            FormPrimaryButton(
+              key: const Key('supply-save'),
+              label: widget.isEditing
+                  ? 'SALVAR ALTERAÇÕES'
+                  : 'REGISTRAR ABASTECIMENTO',
+              onPressed: _saving ? null : _save,
             ),
           ],
         ),
@@ -612,14 +610,6 @@ class _AddSupplyState extends State<AddSupply> {
       ),
     );
   }
-
-  Widget _sectionTitle(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Text(
-      text,
-      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-    ),
-  );
 
   /// A cabeça azul: o que se digita e se confere com a bomba — veículo,
   /// combustível, valor, litros e o preço do litro. Ver
@@ -806,10 +796,12 @@ class _AddSupplyState extends State<AddSupply> {
   ///
   /// Só o dia: quem registra depois lembra do dia, raramente da hora — e a
   /// hora que falta é decidida por [expenseDateFor].
-  Widget _dateField() {
-    return InkWell(
+  Widget _dateRow() {
+    return FormDetailRow(
       key: const Key('supply-date'),
-      borderRadius: BorderRadius.circular(4),
+      icon: Icons.event,
+      label: 'Data',
+      value: _dateLabel(_date, DateTime.now()),
       onTap: () {
         final now = DateTime.now();
         showCupertinoDatePicker(
@@ -821,18 +813,10 @@ class _AddSupplyState extends State<AddSupply> {
           maximumDate: DateTime(now.year, now.month, now.day, 23, 59, 59),
         );
       },
-      child: InputDecorator(
-        decoration: const InputDecoration(
-          labelText: 'Data',
-          border: OutlineInputBorder(),
-          suffixIcon: Icon(Icons.calendar_today_outlined),
-        ),
-        child: Text(_dateLabel(_date, DateTime.now())),
-      ),
     );
   }
 
-  /// `06/10/2026 (hoje)`, `05/10/2026 (ontem)` ou só a data.
+  /// `06/10/2026 · hoje`, `05/10/2026 · ontem` ou só a data.
   static String _dateLabel(DateTime date, DateTime now) {
     final day = DateTime(date.year, date.month, date.day);
     final today = DateTime(now.year, now.month, now.day);
@@ -840,8 +824,8 @@ class _AddSupplyState extends State<AddSupply> {
         '${date.day.toString().padLeft(2, '0')}/'
         '${date.month.toString().padLeft(2, '0')}/${date.year}';
 
-    if (day == today) return '$text (hoje)';
-    if (day == DateTime(now.year, now.month, now.day - 1)) return '$text (ontem)';
+    if (day == today) return '$text · hoje';
+    if (day == DateTime(now.year, now.month, now.day - 1)) return '$text · ontem';
     return text;
   }
 
@@ -1043,16 +1027,28 @@ class _AddSupplyState extends State<AddSupply> {
     );
   }
 
-  Widget _odometerField() {
-    return TextFormField(
-      key: const Key('supply-odometer'),
-      controller: _odometer,
-      keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-      decoration: const InputDecoration(
-        labelText: 'KM do painel (opcional)',
-        helperText: 'Com dois abastecimentos seguidos, sai o consumo real',
-        border: OutlineInputBorder(),
+  /// O KM do painel: um campo dentro da linha, sem caixa, no estilo do valor
+  /// das outras linhas.
+  Widget _odometerRow() {
+    return FormDetailRow(
+      icon: Icons.speed,
+      label: 'KM do painel',
+      hint: 'Com dois abastecimentos seguidos, sai o consumo real',
+      child: TextFormField(
+        key: const Key('supply-odometer'),
+        controller: _odometer,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+        style: FormDetailRow.valueStyle,
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          isDense: true,
+          contentPadding: EdgeInsets.zero,
+          hintText: 'Opcional',
+          hintStyle: FormDetailRow.valueStyle.copyWith(
+            color: Colors.grey.shade500,
+          ),
+        ),
       ),
     );
   }

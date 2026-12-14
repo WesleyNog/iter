@@ -1,15 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:iter/Utils/stationFlag.dart';
 import 'package:iter/screens/stationsScreen.dart';
+import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/stationCard.dart';
 
-/// O bloco "Posto" do formulário de abastecimento: um campo, não uma lista.
+/// A linha "Posto" do cartão de detalhes do abastecimento: um campo, não uma
+/// lista.
 ///
 /// A lista mora em "Postos da região". Dentro do formulário, 60 cards com
 /// preços dariam milhares de pixels de rolagem até o botão de salvar.
 ///
 /// Nada vem escolhido sozinho: em casa, o posto mais próximo é justamente o
 /// errado, e seria salvo calado.
+///
+/// Três estados, e só um texto por estado (ver
+/// `docs/specs/redesenho-abastecimento.md`):
+///
+/// - **nada:** "Escolher posto", em cinza;
+/// - **digitado:** o nome, com "Outro / não listado" embaixo;
+/// - **escolhido:** o logo da bandeira e [stationTitle], com o bairro
+///   embaixo, como o card da lista mostrava. Sem distância — depois de
+///   escolhido, "2,8 km" de onde? — e sem preços.
 class StationField extends StatelessWidget {
   const StationField({super.key, required this.choice, required this.onTap});
 
@@ -20,71 +31,39 @@ class StationField extends StatelessWidget {
   Widget build(BuildContext context) {
     final station = choice?.station;
     final typed = choice?.typedName;
-    final chevron = Icon(Icons.chevron_right, color: Colors.grey.shade500);
 
     if (station != null) {
-      // O card da lista, sem distância — depois de escolhido, "2,8 km" de
-      // onde? — e sem preços.
-      return StationCard(
+      return FormDetailRow(
         key: const Key('station-field'),
-        station: station,
-        trailing: chevron,
+        icon: Icons.local_gas_station,
+        label: 'Posto',
+        hint: station.suburb,
         onTap: onTap,
+        child: Row(
+          children: [
+            StationLogo(flag: flagOf(station), size: 26),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                stationTitle(station),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: FormDetailRow.valueStyle,
+              ),
+            ),
+          ],
+        ),
       );
     }
 
-    return Material(
+    return FormDetailRow(
       key: const Key('station-field'),
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: Colors.grey.shade300),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              const StationLogo(flag: StationFlag.semBandeira),
-              const SizedBox(width: 12),
-              Expanded(
-                child: typed == null
-                    ? const Text(
-                        'Escolher posto',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Outro / não listado',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                          Text(
-                            typed,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-              chevron,
-            ],
-          ),
-        ),
-      ),
+      icon: Icons.local_gas_station,
+      label: 'Posto',
+      value: typed ?? 'Escolher posto',
+      muted: typed == null,
+      hint: typed == null ? null : 'Outro / não listado',
+      onTap: onTap,
     );
   }
 }

@@ -275,7 +275,11 @@ renderizados e o aparelho julgam o resto.
     valor, litros e preço com quatro casas; o erro legível.
   - Verificar: `addSupply_test.dart`; quadros renderizados.
   - Arquivos: `addSupply.dart`, o teste.
-- [ ] **3. O cartão de detalhes e o botão**
+- [x] **3. O cartão de detalhes e o botão** *(2026-12-14: 3 testes novos
+  no formulário, 48 no arquivo, e 5 no `stationField_test.dart`; suíte
+  inteira 2279 verdes, fora `widget_test.dart`. O posto escolhido mostra o
+  bairro embaixo do título, como o card da lista mostrava; o digitado,
+  "Outro / não listado". O cartão tem a chave `supply-details`)*
   - Aceite: data, posto (o `StationField` como linha) e KM no cartão; o botão
     em gradiente.
   - Verificar: `addSupply_test.dart`, `stationField_test.dart`; `flutter test`.

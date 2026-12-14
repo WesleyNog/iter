@@ -679,6 +679,45 @@ void main() {
     });
   });
 
+  group('o cartão de detalhes', () {
+    testWidgets('data, posto e KM moram nele', (tester) async {
+      await _pump(tester);
+
+      Finder inDetails(Key key) => find.descendant(
+        of: find.byKey(const Key('supply-details')),
+        matching: find.byKey(key),
+      );
+      expect(inDetails(const Key('supply-date')), findsOneWidget);
+      expect(inDetails(const Key('station-field')), findsOneWidget);
+      expect(inDetails(const Key('supply-odometer')), findsOneWidget);
+    });
+
+    testWidgets('a data diz "hoje" ao lado do dia', (tester) async {
+      await _pump(tester);
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('supply-date')),
+          matching: find.text('${_ddMMyyyy(_today())} · hoje'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('o KM grava o que se digita na linha', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, saver: gravacao.call);
+
+      await tester.enterText(
+        find.byKey(const Key('supply-odometer')),
+        '128800',
+      );
+      await _save(tester);
+
+      expect(gravacao.supply!.odometer, 128800);
+    });
+  });
+
   group('editar', () {
     // Um abastecimento de hoje às 14:32, com posto da lista e o GPS de então.
     Supply gravado() {
