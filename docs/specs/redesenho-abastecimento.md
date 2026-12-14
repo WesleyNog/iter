@@ -250,7 +250,10 @@ renderizados e o aparelho julgam o resto.
 
 ## Tarefas
 
-- [ ] **1. As peças**
+- [x] **1. As peças** *(2026-12-14: 9 testes. Ganhou `FormHeadLabel`, o
+  rótulo pequeno da cabeça, para os 80% e o peso 700 morarem num lugar só.
+  O botão não tem estado "carregando": o `EasyLoading` de sempre já cobre a
+  tela enquanto salva, e o botão só fica desabilitado)*
   - Aceite: `FormHeadCard`, `FormDetailCard`, `FormDetailRow` (ícone, rótulo,
     valor ou filho, dica, seta e toque), `FormPrimaryButton` (desabilitado e
     carregando).
