@@ -217,7 +217,9 @@ down the whole list. iOS needs `NSCameraUsageDescription` and
 
 `iter/{uid}/supply` (fuel-ups) and `iter/{uid}/maintenance` record **money that
 actually left the pocket**. The Summary tab shows them in an expense card below
-the company cards.
+the company cards. A period without any route still shows that card when
+there was spending, under a line saying there was no route: fuelling does not
+depend on routes, and a month off still had a fuel-up.
 
 **Never subtract them from route profit.** That profit already charges fuel and
 parts as a *provision* (`km × R$/km`); subtracting the real spend counts both

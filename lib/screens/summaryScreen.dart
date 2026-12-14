@@ -39,6 +39,13 @@ String periodLabel(DateTime start, DateTime end) {
   return '${PeriodFilter.formatDate(start)} a ${PeriodFilter.formatDate(end)}';
 }
 
+/// Os gastos de um período, com a soma que o card mostra.
+typedef _PeriodExpenses = ({
+  List<Supply> supplies,
+  List<Maintenance> maintenances,
+  ExpenseSummary summary,
+});
+
 bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
@@ -48,9 +55,20 @@ bool _sameDay(DateTime a, DateTime b) =>
 /// cada rota ficava gravado e ninguém via o total. Ver
 /// `docs/specs/resumo-por-empresa.md`.
 class SummaryScreen extends StatefulWidget {
-  const SummaryScreen({super.key, required this.user});
+  const SummaryScreen({
+    super.key,
+    required this.user,
+    this.routes,
+    this.supplies,
+    this.maintenances,
+  });
 
   final User user;
+
+  /// Para testes. Sem eles, os do Firestore do próprio usuário.
+  final Stream<List<NewRouteModal>>? routes;
+  final Stream<List<Supply>>? supplies;
+  final Stream<List<Maintenance>>? maintenances;
 
   @override
   State<SummaryScreen> createState() => _SummaryScreenState();
@@ -59,14 +77,12 @@ class SummaryScreen extends StatefulWidget {
 class _SummaryScreenState extends State<SummaryScreen> {
   /// Criado uma única vez: montar o stream dentro do build reinscreveria no
   /// Firestore a cada rebuild.
-  late final Stream<List<NewRouteModal>> _routes = RouteController.watchAll(
-    widget.user.uid,
-  );
-  late final Stream<List<Supply>> _supplies = SupplyController.watchAll(
-    widget.user.uid,
-  );
+  late final Stream<List<NewRouteModal>> _routes =
+      widget.routes ?? RouteController.watchAll(widget.user.uid);
+  late final Stream<List<Supply>> _supplies =
+      widget.supplies ?? SupplyController.watchAll(widget.user.uid);
   late final Stream<List<Maintenance>> _maintenances =
-      MaintenanceController.watchAll(widget.user.uid);
+      widget.maintenances ?? MaintenanceController.watchAll(widget.user.uid);
 
   /// O recorte da tela: mês atual ao abrir, como sempre foi. `PeriodSelection`
   /// guarda a aba, o passo e as datas juntos — não existem duas cópias do
@@ -124,15 +140,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
 
         // Período sem rota realizada nenhuma: quatro cards repetindo "sem
         // rotas" é a mesma frase quatro vezes. Uma linha basta.
-        if (total.isEmpty) {
-          return _message(
-            icon: Icons.calendar_today_outlined,
-            title: 'Nenhuma rota entre '
-                '${PeriodFilter.formatDate(_start)} e '
-                '${PeriodFilter.formatDate(_end)}.',
-            subtitle: 'Troque o período ou cadastre uma rota.',
-          );
-        }
+        if (total.isEmpty) return _withoutRoutes();
 
         final byCompany = summaryByCompany(period);
 
@@ -157,36 +165,83 @@ class _SummaryScreenState extends State<SummaryScreen> {
             // Stream próprio, e não o das rotas: os gastos vêm de outra
             // coleção, e um `StreamBuilder` só para este card mantém os cards
             // de empresa desenhados enquanto os abastecimentos carregam.
-            _expenses(),
+            _periodExpenses(
+              (expenses) => expenses == null
+                  ? const SizedBox.shrink()
+                  : _expenseCard(expenses),
+            ),
           ],
         );
       },
     );
   }
 
-  /// O card de gastos.
+  /// O período sem rota realizada.
   ///
-  /// **Nada aqui altera o lucro dos cards acima.** Aquele lucro já desconta
-  /// combustível como provisão; subtrair os abastecimentos contaria a gasolina
-  /// duas vezes. O card é extrato, e diz isso em uma linha.
-  Widget _expenses() {
+  /// Abastecer não depende de rota: na folga ele abastece, e o mês sem rota
+  /// nenhuma também teve gasto. Com gasto, o card continua de pé, sob uma
+  /// linha que diz por que os cards de empresa não estão ali. Sem gasto, ou
+  /// sem conseguir ler os gastos, a mensagem de sempre.
+  Widget _withoutRoutes() {
+    final title =
+        'Nenhuma rota entre '
+        '${PeriodFilter.formatDate(_start)} e '
+        '${PeriodFilter.formatDate(_end)}.';
+
+    return _periodExpenses((expenses) {
+      if (expenses == null || expenses.summary.isEmpty) {
+        return _message(
+          icon: Icons.calendar_today_outlined,
+          title: title,
+          subtitle: 'Troque o período ou cadastre uma rota.',
+        );
+      }
+
+      return ListView(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, _bottomGap),
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.calendar_today_outlined,
+                size: 18,
+                color: Colors.grey.shade500,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _expenseCard(expenses),
+        ],
+      );
+    });
+  }
+
+  /// Os gastos do período, lidos e somados **num lugar só**, para o período
+  /// com rota e o sem rota desenharem a mesma soma.
+  ///
+  /// [builder] recebe `null` quando **qualquer** um dos dois falhou. Mostrar
+  /// só a metade que carregou seria pior: o total apareceria menor do que é,
+  /// com cara de número certo. Esconder é honesto.
+  Widget _periodExpenses(Widget Function(_PeriodExpenses? expenses) builder) {
     return StreamBuilder<List<Supply>>(
       stream: _supplies,
       builder: (context, supplySnapshot) {
         return StreamBuilder<List<Maintenance>>(
           stream: _maintenances,
           builder: (context, maintenanceSnapshot) {
-            // Se **qualquer** um dos dois falhar, o card some inteiro.
-            //
-            // Mostrar só a metade que carregou seria pior: o total apareceria
-            // menor do que é, com cara de número certo. Esconder é honesto;
-            // os cards de empresa acima continuam de pé.
             if (supplySnapshot.hasError || maintenanceSnapshot.hasError) {
               debugPrint(
                 'Erro ao ler os gastos: '
                 '${supplySnapshot.error ?? maintenanceSnapshot.error}',
               );
-              return const SizedBox.shrink();
+              return builder(null);
             }
 
             final supplies = inPeriodByDate(
@@ -200,33 +255,46 @@ class _SummaryScreenState extends State<SummaryScreen> {
               end: _end,
             );
 
-            final summary = expenseSummary(supplies, maintenances);
-
-            return ExpenseCard(
-              summary: summary,
-              // `periodEconomy` devolve `null` quando o período mistura
-              // veículos — um km/l único não descreveria nenhum deles.
-              economy: periodEconomy(supplies),
-              onDetail: summary.isEmpty
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ExpensesScreen(
-                          uid: widget.user.uid,
-                          // As mesmas listas que o card somou: o detalhe não
-                          // tem como discordar do total.
-                          supplies: supplies,
-                          maintenances: maintenances,
-                          start: _start,
-                          end: _end,
-                          periodLabel: periodLabel(_start, _end),
-                        ),
-                      ),
-                    ),
-            );
+            return builder((
+              supplies: supplies,
+              maintenances: maintenances,
+              summary: expenseSummary(supplies, maintenances),
+            ));
           },
         );
       },
+    );
+  }
+
+  /// O card de gastos.
+  ///
+  /// **Nada aqui altera o lucro dos cards acima.** Aquele lucro já desconta
+  /// combustível como provisão; subtrair os abastecimentos contaria a gasolina
+  /// duas vezes. O card é extrato, e diz isso em uma linha.
+  Widget _expenseCard(_PeriodExpenses expenses) {
+    final summary = expenses.summary;
+
+    return ExpenseCard(
+      summary: summary,
+      // `periodEconomy` devolve `null` quando o período mistura
+      // veículos — um km/l único não descreveria nenhum deles.
+      economy: periodEconomy(expenses.supplies),
+      onDetail: summary.isEmpty
+          ? null
+          : () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ExpensesScreen(
+                  uid: widget.user.uid,
+                  // As mesmas listas que o card somou: o detalhe não
+                  // tem como discordar do total.
+                  supplies: expenses.supplies,
+                  maintenances: expenses.maintenances,
+                  start: _start,
+                  end: _end,
+                  periodLabel: periodLabel(_start, _end),
+                ),
+              ),
+            ),
     );
   }
 
