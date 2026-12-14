@@ -423,7 +423,10 @@ regras puras ──→ leituras ──→ gráfico ──→ tela ──→ bot�
 
 # Tarefas
 
-- [ ] **1. Regras puras e o modelo do relato**
+- [x] **1. Regras puras e o modelo do relato** *(2026-12-14: 30 testes. O
+  corte só vale com 3 preços ou mais, somadas as duas fontes: com dois, a
+  mediana fica no meio deles e cortaria os dois. Combustível desconhecido no
+  relato é descartado, e não lido como gasolina pelo `readEnum`)*
   - Aceite: `PriceReport.fromMap` devolve `null` para relato malformado, sem
     lançar exceção; `priceHistory.dart` com janela, mediana por dia, escala
     comum, combustível inicial, combustíveis com dado e a contagem do que
