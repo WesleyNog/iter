@@ -243,7 +243,16 @@ test/widget/addMaintenance_test.dart
   - Aceite: veículo, item com a folha, trilho, a linha da oferta e o valor.
   - Verificar: testes da cabeça e da linha da oferta; quadros.
   - Arquivos: `addMaintenance.dart`, `addMaintenance_test.dart`.
-- [ ] **3. O cartão, a data e o botão**
+- [x] **3. O cartão, a data e o botão** *(2026-12-14: 46 testes no
+  `addMaintenance_test`, 11 novos; suíte 2412 verdes. Três peças repetidas
+  mudaram de casa pela regra 5: `expenseDayLabel` e `storedOnDay` em
+  `Utils/dated.dart` (com testes lá), usadas pelo abastecimento e pela
+  manutenção, e `FormDetailRow.inputDecoration`, que substituiu o `_rowInput`
+  do cadastro de veículo e a decoração do KM do abastecimento; os testes dos
+  dois formulários ficaram intocados e verdes. Mutações: a edição refazendo
+  a data no mesmo dia, a regra antiga da data do registro, a edição que não
+  reabre no dia da manutenção — cada uma quebrou os seus testes. Quadros:
+  cartão, edição, roleta e 2× com o botão inteiro)*
   - Aceite: Data com as regras do abastecimento, os três opcionais no
     cartão, o KM sem a promessa.
   - Verificar: testes da data e da edição; mutações; quadros.

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:iter/Utils/currencyFormat.dart';
+import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/expenseRules.dart';
 import 'package:iter/controller/maintenanceController.dart';
 import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/vehicle.dart';
+import 'package:iter/widget/dataPicker.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/segmentedSelector.dart';
@@ -38,9 +40,10 @@ class AddMaintenance extends StatefulWidget {
   /// A manutenção a corrigir. `null` é cadastro novo.
   ///
   /// Editar reabre os campos e salva com o **mesmo** `id`, substituindo o
-  /// documento — o modelo do `AddIter`. A data gravada fica: o formulário não
-  /// tem campo de data, e salvar de novo com a de agora moveria a troca de
-  /// pneu de agosto para hoje. Ver `docs/specs/editar-gastos.md`.
+  /// documento — o modelo do `AddIter`. A data reabre no dia da manutenção, e
+  /// sem mudar o dia a data gravada fica, hora incluída: salvar de novo com a
+  /// de agora moveria a troca de pneu de agosto para hoje. Ver
+  /// `docs/specs/editar-gastos.md`.
   final Maintenance? maintenance;
 
   /// Grava. Em produção, `MaintenanceController.save`; no teste, captura o que
@@ -67,6 +70,10 @@ class _AddMaintenanceState extends State<AddMaintenance> {
   MaintenanceItem _item = MaintenanceItem.pneu;
   MaintenanceAction _action = MaintenanceAction.substituicao;
 
+  /// O dia da manutenção. Só o dia importa: a hora que falta é decidida por
+  /// [expenseDateFor].
+  DateTime _date = DateTime.now();
+
   bool _saving = false;
 
   @override
@@ -88,6 +95,7 @@ class _AddMaintenanceState extends State<AddMaintenance> {
     if (odometer != null) _odometer.text = formatNumber(odometer);
     _item = maintenance.item;
     _action = maintenance.action;
+    _date = DateTime.tryParse(maintenance.date)?.toLocal() ?? _date;
   }
 
   @override
@@ -133,7 +141,8 @@ class _AddMaintenanceState extends State<AddMaintenance> {
   }
 
   Maintenance _draft() {
-    final now = DateTime.now().toIso8601String();
+    final clock = DateTime.now();
+    final now = clock.toIso8601String();
     final original = widget.maintenance;
     String? trimmed(TextEditingController c) =>
         c.text.trim().isEmpty ? null : c.text.trim();
@@ -147,7 +156,12 @@ class _AddMaintenanceState extends State<AddMaintenance> {
       workshop: trimmed(_workshop),
       description: trimmed(_description),
       odometer: parseKm(_odometer.text),
-      date: original?.date ?? now,
+      // O dia escolhido, e não o do registro: a troca de pneu da semana
+      // passada é da semana passada no cartão de gastos. Mesmo dia na edição
+      // mantém a data gravada, hora incluída.
+      date: original != null && storedOnDay(original.date, _date)
+          ? original.date
+          : expenseDateFor(_date, now: clock),
       createdAt: original?.createdAt ?? now,
     );
   }
@@ -270,21 +284,22 @@ class _AddMaintenanceState extends State<AddMaintenance> {
           children: [
             _head(),
             const SizedBox(height: 16),
-            _workshopField(),
-            const SizedBox(height: 8),
-            _descriptionField(),
-            const SizedBox(height: 8),
-            _odometerField(),
-            const SizedBox(height: 28),
-            SizedBox(
-              height: 50,
-              child: FilledButton(
-                key: const Key('maintenance-save'),
-                onPressed: _saving ? null : _save,
-                child: Text(
-                  widget.isEditing ? 'SALVAR ALTERAÇÕES' : 'REGISTRAR MANUTENÇÃO',
-                ),
-              ),
+            FormDetailCard(
+              key: const Key('maintenance-details'),
+              rows: [
+                _dateRow(),
+                _workshopRow(),
+                _descriptionRow(),
+                _odometerRow(),
+              ],
+            ),
+            const SizedBox(height: 24),
+            FormPrimaryButton(
+              key: const Key('maintenance-save'),
+              label: widget.isEditing
+                  ? 'SALVAR ALTERAÇÕES'
+                  : 'REGISTRAR MANUTENÇÃO',
+              onPressed: _saving ? null : _save,
             ),
           ],
         ),
@@ -489,43 +504,76 @@ class _AddMaintenanceState extends State<AddMaintenance> {
     );
   }
 
-  Widget _workshopField() {
-    return TextFormField(
-      key: const Key('maintenance-workshop'),
-      controller: _workshop,
-      textCapitalization: TextCapitalization.words,
-      decoration: const InputDecoration(
-        labelText: 'Oficina (opcional)',
-        border: OutlineInputBorder(),
+  /// O dia, nunca no futuro.
+  ///
+  /// Só o dia: quem registra depois lembra do dia, raramente da hora — e a
+  /// hora que falta é decidida por [expenseDateFor]. A regra é a do
+  /// abastecimento.
+  Widget _dateRow() {
+    return FormDetailRow(
+      key: const Key('maintenance-date'),
+      icon: Icons.event,
+      label: 'Data',
+      value: expenseDayLabel(_date, now: DateTime.now()),
+      onTap: () {
+        final now = DateTime.now();
+        showCupertinoDatePicker(
+          context,
+          _date,
+          (picked) => setState(() => _date = picked),
+          // Hoje, até o último instante: com `now` cru, escolher hoje depois
+          // de girar a roleta poderia cair um segundo depois do máximo.
+          maximumDate: DateTime(now.year, now.month, now.day, 23, 59, 59),
+        );
+      },
+    );
+  }
+
+  Widget _workshopRow() {
+    return FormDetailRow(
+      icon: Icons.storefront_outlined,
+      label: 'Oficina',
+      child: TextFormField(
+        key: const Key('maintenance-workshop'),
+        controller: _workshop,
+        textCapitalization: TextCapitalization.words,
+        style: FormDetailRow.valueStyle,
+        decoration: FormDetailRow.inputDecoration('Opcional'),
       ),
     );
   }
 
-  Widget _descriptionField() {
-    return TextFormField(
-      key: const Key('maintenance-description'),
-      controller: _description,
-      textCapitalization: TextCapitalization.sentences,
-      maxLines: 3,
-      minLines: 2,
-      decoration: const InputDecoration(
-        labelText: 'Descrição (opcional)',
-        alignLabelWithHint: true,
-        border: OutlineInputBorder(),
+  /// Cresce até três linhas: "Furo no pneu dianteiro, trocado o bico" não
+  /// cabe numa, e uma caixa alta vazia empurraria o botão para baixo à toa.
+  Widget _descriptionRow() {
+    return FormDetailRow(
+      icon: Icons.notes,
+      label: 'Descrição',
+      child: TextFormField(
+        key: const Key('maintenance-description'),
+        controller: _description,
+        textCapitalization: TextCapitalization.sentences,
+        minLines: 1,
+        maxLines: 3,
+        style: FormDetailRow.valueStyle,
+        decoration: FormDetailRow.inputDecoration('Opcional'),
       ),
     );
   }
 
-  Widget _odometerField() {
-    return TextFormField(
-      key: const Key('maintenance-odometer'),
-      controller: _odometer,
-      keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-      decoration: const InputDecoration(
-        labelText: 'KM do painel (opcional)',
-        helperText: 'Serve para o lembrete da próxima troca',
-        border: OutlineInputBorder(),
+  /// O KM do painel, **sem** prometer o lembrete da próxima troca: nada no
+  /// app lê este número ainda. Ele fica gravado para quando o lembrete vier.
+  Widget _odometerRow() {
+    return FormDetailRow(
+      icon: Icons.speed,
+      label: 'KM do painel',
+      child: TextFormField(
+        key: const Key('maintenance-odometer'),
+        controller: _odometer,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+        style: FormDetailRow.valueStyle,
+        decoration: FormDetailRow.inputDecoration('Opcional'),
       ),
     );
   }

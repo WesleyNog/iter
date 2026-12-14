@@ -506,4 +506,19 @@ void main() {
       );
     });
   });
+
+  group('FormDetailRow.inputDecoration', () {
+    // O campo dentro de uma linha do cartão: sem caixa, com a dica no estilo
+    // do valor, em cinza — para o "Opcional" ficar onde o texto vai ficar.
+    test('sem borda, sem recuo, a dica no estilo do valor', () {
+      final decoration = FormDetailRow.inputDecoration('Opcional');
+
+      expect(decoration.border, InputBorder.none);
+      expect(decoration.contentPadding, EdgeInsets.zero);
+      expect(decoration.isDense, isTrue);
+      expect(decoration.hintText, 'Opcional');
+      expect(decoration.hintStyle!.fontSize, FormDetailRow.valueStyle.fontSize);
+      expect(decoration.hintStyle!.color, Colors.grey.shade500);
+    });
+  });
 }

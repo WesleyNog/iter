@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +41,31 @@ Vehicle _dolphin() {
     parts: Vehicle.defaultParts(VehicleType.carro, fuel: FuelType.eletrico),
     createdAt: '2026-01-01T00:00:00.000',
   );
+}
+
+DateTime _today() {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day);
+}
+
+String _ddMMyyyy(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/'
+    '${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+Finder _inDetails(Finder finder) => find.descendant(
+  of: find.byKey(const Key('maintenance-details')),
+  matching: finder,
+);
+
+/// Gira a roleta da Data até [day] e a fecha tocando fora dela.
+Future<void> _pickDay(WidgetTester tester, DateTime day) async {
+  await tester.tap(find.byKey(const Key('maintenance-date')));
+  await tester.pumpAndSettle();
+  tester
+      .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
+      .onDateTimeChanged(day);
+  await tester.tapAt(const Offset(10, 10));
+  await tester.pumpAndSettle();
 }
 
 Finder _inHead(Finder finder) =>
@@ -516,6 +542,175 @@ void main() {
     });
   });
 
+  group('o cartão', () {
+    testWidgets('Data, Oficina, Descrição e KM moram nele', (tester) async {
+      await _pump(tester);
+
+      for (final key in [
+        'maintenance-date',
+        'maintenance-workshop',
+        'maintenance-description',
+        'maintenance-odometer',
+      ]) {
+        expect(_inDetails(find.byKey(Key(key))), findsOneWidget, reason: key);
+      }
+    });
+
+    // Nada no app lê o KM: não há lembrete, e o formulário não o promete.
+    testWidgets('nenhum texto promete o lembrete da próxima troca', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      expect(find.textContaining('lembrete'), findsNothing);
+    });
+
+    testWidgets('o botão é o do abastecimento', (tester) async {
+      await _pump(tester);
+
+      expect(
+        find.ancestor(
+          of: find.text('REGISTRAR MANUTENÇÃO'),
+          matching: find.byType(FormPrimaryButton),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(FilledButton), findsNothing);
+    });
+
+    testWidgets('oficina, descrição e KM vão para o que se grava', (
+      tester,
+    ) async {
+      Maintenance? saved;
+      await _pump(tester, saver: (_, item) async => saved = item);
+
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '8000',
+      );
+      await tester.enterText(
+        find.byKey(const Key('maintenance-workshop')),
+        'Borracharia do Zé ',
+      );
+      await tester.enterText(
+        find.byKey(const Key('maintenance-description')),
+        'Furo no pneu dianteiro',
+      );
+      await tester.enterText(
+        find.byKey(const Key('maintenance-odometer')),
+        '128.800',
+      );
+      await _save(tester);
+
+      expect(saved!.workshop, 'Borracharia do Zé');
+      expect(saved!.description, 'Furo no pneu dianteiro');
+      expect(saved!.odometer, 128800);
+    });
+
+    testWidgets('a descrição cresce até três linhas', (tester) async {
+      await _pump(tester);
+
+      final field = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('maintenance-description')),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(field.minLines, 1);
+      expect(field.maxLines, 3);
+    });
+  });
+
+  group('a data — quem registra depois', () {
+    testWidgets('começa em hoje', (tester) async {
+      await _pump(tester);
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance-date')),
+          matching: find.text('${_ddMMyyyy(_today())} · hoje'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('o seletor não deixa escolher o futuro', (tester) async {
+      await _pump(tester);
+
+      await tester.tap(find.byKey(const Key('maintenance-date')));
+      await tester.pumpAndSettle();
+
+      final max = tester
+          .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
+          .maximumDate!;
+      expect(DateTime(max.year, max.month, max.day), _today());
+    });
+
+    testWidgets('salva hoje, grava o instante do registro', (tester) async {
+      Maintenance? saved;
+      await _pump(tester, saver: (_, item) async => saved = item);
+
+      final antes = DateTime.now();
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '8000',
+      );
+      await _save(tester);
+
+      final date = DateTime.parse(saved!.date);
+      expect(
+        date.isBefore(antes.subtract(const Duration(minutes: 1))),
+        isFalse,
+      );
+    });
+
+    // A troca de pneu da semana passada é da semana passada no cartão de
+    // gastos — e, se foi no dia 30, do mês passado.
+    testWidgets('escolhido outro dia, grava esse dia ao meio-dia', (
+      tester,
+    ) async {
+      Maintenance? saved;
+      await _pump(tester, saver: (_, item) async => saved = item);
+
+      final semanaPassada = DateTime(
+        _today().year,
+        _today().month,
+        _today().day - 7,
+      );
+      await _pickDay(tester, semanaPassada);
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance-date')),
+          matching: find.text(_ddMMyyyy(semanaPassada)),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '8000',
+      );
+      await _save(tester);
+
+      expect(
+        saved!.date,
+        DateTime(
+          semanaPassada.year,
+          semanaPassada.month,
+          semanaPassada.day,
+          12,
+        ).toIso8601String(),
+      );
+      // `createdAt` é quando foi registrado: a diferença entre os dois é o
+      // que diz "registrado depois".
+      expect(
+        DateTime.parse(saved!.createdAt).isAfter(DateTime.parse(saved!.date)),
+        isTrue,
+      );
+    });
+  });
+
   group('withPartPrice — o que a confirmação grava', () {
     test('troca só o preço da peça certa', () {
       final atualizado = withPartPrice(_fit(), MaintenanceItem.pneu, 600);
@@ -577,11 +772,34 @@ void main() {
       expect(field(tester, 'maintenance-value'), contains('80,00'));
       expect(field(tester, 'maintenance-workshop'), 'Borracharia do Zé');
       expect(field(tester, 'maintenance-odometer'), '128.800');
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('maintenance-date')),
+          matching: find.text('06/08/2026'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a roleta abre no dia da manutenção', (tester) async {
+      await _pump(tester, maintenance: gravada);
+
+      await tester.tap(find.byKey(const Key('maintenance-date')));
+      await tester.pumpAndSettle();
+
+      final initial = tester
+          .widget<CupertinoDatePicker>(find.byType(CupertinoDatePicker))
+          .initialDateTime;
+      expect(
+        DateTime(initial.year, initial.month, initial.day),
+        DateTime(2026, 8, 6),
+      );
     });
 
     testWidgets('salva com o mesmo id e a mesma data', (tester) async {
-      // O formulário não tem campo de data: salvar com a de agora moveria a
-      // troca de agosto para hoje.
+      // Sem mudar o dia, a data gravada fica, hora incluída: salvar com a de
+      // agora moveria a troca de agosto para hoje, e com meio-dia trocaria
+      // "às 09:15" por uma hora que ninguém escolheu.
       Maintenance? saved;
       await _pump(
         tester,
@@ -603,6 +821,22 @@ void main() {
       expect(saved!.date, '2026-08-06T09:15:00.000');
       expect(saved!.createdAt, '2026-08-06T09:15:00.000');
       expect(saved!.workshop, 'Borracharia do Zé');
+    });
+
+    testWidgets('mudando o dia, grava o dia novo ao meio-dia', (tester) async {
+      Maintenance? saved;
+      await _pump(
+        tester,
+        maintenance: gravada,
+        saver: (_, item) async => saved = item,
+      );
+
+      await _pickDay(tester, DateTime(2026, 8, 4));
+      await _save(tester);
+
+      expect(saved!.id, 'man-1');
+      expect(saved!.date, DateTime(2026, 8, 4, 12).toIso8601String());
+      expect(saved!.createdAt, '2026-08-06T09:15:00.000');
     });
   });
 }

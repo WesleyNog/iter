@@ -125,5 +125,57 @@ void main() {
       );
     });
   });
-}
 
+  group('expenseDayLabel — a data na linha do formulário', () {
+    final now = DateTime(2026, 12, 14, 9, 30);
+
+    test('hoje', () {
+      expect(
+        expenseDayLabel(DateTime(2026, 12, 14, 23), now: now),
+        '14/12/2026 · hoje',
+      );
+    });
+
+    test('ontem, inclusive na virada do mês', () {
+      expect(
+        expenseDayLabel(DateTime(2026, 12, 13), now: now),
+        '13/12/2026 · ontem',
+      );
+      expect(
+        expenseDayLabel(DateTime(2026, 11, 30), now: DateTime(2026, 12, 1)),
+        '30/11/2026 · ontem',
+      );
+    });
+
+    test('outro dia: só a data, com zeros', () {
+      expect(expenseDayLabel(DateTime(2026, 8, 6), now: now), '06/08/2026');
+    });
+  });
+
+  group('storedOnDay — a edição que não muda o dia', () {
+    test('mesmo dia, qualquer hora', () {
+      expect(
+        storedOnDay('2026-08-06T09:15:00.000', DateTime(2026, 8, 6)),
+        true,
+      );
+      expect(
+        storedOnDay('2026-08-06T23:59:00.000', DateTime(2026, 8, 6, 1)),
+        true,
+      );
+    });
+
+    test('outro dia', () {
+      expect(
+        storedOnDay('2026-08-06T09:15:00.000', DateTime(2026, 8, 7)),
+        false,
+      );
+    });
+
+    // Uma data gravada que não se lê nunca é "o mesmo dia": manter o que não
+    // se entende seria gravar de novo o que já estava quebrado.
+    test('data ilegível não é o mesmo dia', () {
+      expect(storedOnDay('', DateTime(2026, 8, 6)), false);
+      expect(storedOnDay('ontem', DateTime(2026, 8, 6)), false);
+    });
+  });
+}

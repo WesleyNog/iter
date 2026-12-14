@@ -504,6 +504,16 @@ class FormDetailRow extends StatelessWidget {
     color: _ink,
   );
 
+  /// Um campo como [child]: sem caixa, colado no rótulo, e a [hint] em cinza
+  /// no estilo do valor — o "Opcional" fica onde o texto vai ficar.
+  static InputDecoration inputDecoration(String hint) => InputDecoration(
+    border: InputBorder.none,
+    isDense: true,
+    contentPadding: EdgeInsets.zero,
+    hintText: hint,
+    hintStyle: valueStyle.copyWith(color: Colors.grey.shade500),
+  );
+
   @override
   Widget build(BuildContext context) {
     final content = Padding(

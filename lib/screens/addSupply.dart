@@ -363,19 +363,11 @@ class _AddSupplyState extends State<AddSupply> {
       // card de gastos, e o relato de preço leva a idade verdadeira.
       // Mesmo dia na edição mantém a data gravada, hora incluída: refazê-la
       // trocaria "registrado às 14:32" por meio-dia sem ninguém pedir.
-      date: original != null && _sameDay(_date, original.date)
+      date: original != null && storedOnDay(original.date, _date)
           ? original.date
           : expenseDateFor(_date, now: clock),
       createdAt: original?.createdAt ?? now,
     );
-  }
-
-  static bool _sameDay(DateTime picked, String stored) {
-    final day = DateTime.tryParse(stored)?.toLocal();
-    return day != null &&
-        day.year == picked.year &&
-        day.month == picked.month &&
-        day.day == picked.day;
   }
 
   Future<void> _save() async {
@@ -883,7 +875,7 @@ class _AddSupplyState extends State<AddSupply> {
       key: const Key('supply-date'),
       icon: Icons.event,
       label: 'Data',
-      value: _dateLabel(_date, DateTime.now()),
+      value: expenseDayLabel(_date, now: DateTime.now()),
       onTap: () {
         final now = DateTime.now();
         showCupertinoDatePicker(
@@ -896,19 +888,6 @@ class _AddSupplyState extends State<AddSupply> {
         );
       },
     );
-  }
-
-  /// `06/10/2026 · hoje`, `05/10/2026 · ontem` ou só a data.
-  static String _dateLabel(DateTime date, DateTime now) {
-    final day = DateTime(date.year, date.month, date.day);
-    final today = DateTime(now.year, now.month, now.day);
-    final text =
-        '${date.day.toString().padLeft(2, '0')}/'
-        '${date.month.toString().padLeft(2, '0')}/${date.year}';
-
-    if (day == today) return '$text · hoje';
-    if (day == DateTime(now.year, now.month, now.day - 1)) return '$text · ontem';
-    return text;
   }
 
   /// Os litros, com o "L" logo depois do número.
@@ -1061,15 +1040,7 @@ class _AddSupplyState extends State<AddSupply> {
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
         style: FormDetailRow.valueStyle,
-        decoration: InputDecoration(
-          border: InputBorder.none,
-          isDense: true,
-          contentPadding: EdgeInsets.zero,
-          hintText: 'Opcional',
-          hintStyle: FormDetailRow.valueStyle.copyWith(
-            color: Colors.grey.shade500,
-          ),
-        ),
+        decoration: FormDetailRow.inputDecoration('Opcional'),
       ),
     );
   }

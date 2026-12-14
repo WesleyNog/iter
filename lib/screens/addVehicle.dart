@@ -650,7 +650,7 @@ class _AddVehicleState extends State<AddVehicle> {
             controller: _nickname,
             textCapitalization: TextCapitalization.sentences,
             style: FormDetailRow.valueStyle,
-            decoration: _rowInput('Opcional'),
+            decoration: FormDetailRow.inputDecoration('Opcional'),
             onChanged: (_) => setState(() {}),
           ),
         ),
@@ -683,7 +683,7 @@ class _AddVehicleState extends State<AddVehicle> {
             keyboardType: TextInputType.number,
             inputFormatters: CurrencyFormatterHelper.getCurrencyFormatter(),
             style: FormDetailRow.valueStyle,
-            decoration: _rowInput('R\$ 0,00'),
+            decoration: FormDetailRow.inputDecoration('R\$ 0,00'),
             onChanged: (_) => setState(() {}),
             validator: (_) =>
                 _fuelPriceValue == null ? 'Informe o preço' : null,
@@ -747,7 +747,7 @@ class _AddVehicleState extends State<AddVehicle> {
             FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
           ],
           style: style,
-          decoration: _rowInput(hint),
+          decoration: FormDetailRow.inputDecoration(hint),
           onChanged: (_) => setState(() {}),
           validator: (_) {
             final value = _consumptionValue;
@@ -773,14 +773,6 @@ class _AddVehicleState extends State<AddVehicle> {
 
   /// Um campo dentro de uma linha: sem caixa, no estilo do valor das outras
   /// linhas, como o KM do painel no abastecimento.
-  static InputDecoration _rowInput(String hint) => InputDecoration(
-    border: InputBorder.none,
-    isDense: true,
-    contentPadding: EdgeInsets.zero,
-    hintText: hint,
-    hintStyle: FormDetailRow.valueStyle.copyWith(color: Colors.grey.shade500),
-  );
-
   /// A cabeça azul: o carro e quanto ele custa por km, que é a pergunta da
   /// tela inteira. Ver `docs/specs/redesenho-cadastro-veiculo.md`.
   ///

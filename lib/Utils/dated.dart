@@ -87,3 +87,30 @@ String expenseDateFor(DateTime picked, {required DateTime now}) {
 
   return DateTime(picked.year, picked.month, picked.day, 12).toIso8601String();
 }
+
+/// `06/10/2026 · hoje`, `05/10/2026 · ontem` ou só a data: o dia na linha
+/// Data dos formulários de gasto.
+String expenseDayLabel(DateTime date, {required DateTime now}) {
+  final day = DateTime(date.year, date.month, date.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final text =
+      '${date.day.toString().padLeft(2, '0')}/'
+      '${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  if (day == today) return '$text · hoje';
+  if (day == DateTime(now.year, now.month, now.day - 1)) return '$text · ontem';
+  return text;
+}
+
+/// Se a data gravada [stored] cai no dia [day].
+///
+/// É a regra da edição: o mesmo dia mantém a data gravada, hora incluída,
+/// porque refazê-la trocaria "registrado às 14:32" por meio-dia sem ninguém
+/// pedir ([expenseDateFor]). Uma data que não se lê nunca é o mesmo dia.
+bool storedOnDay(String stored, DateTime day) {
+  final parsed = DateTime.tryParse(stored)?.toLocal();
+  return parsed != null &&
+      parsed.year == day.year &&
+      parsed.month == day.month &&
+      parsed.day == day.day;
+}
