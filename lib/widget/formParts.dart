@@ -140,6 +140,7 @@ class FormDetailRow extends StatelessWidget {
     this.value,
     this.child,
     this.hint,
+    this.hintKey,
     this.muted = false,
     this.onTap,
   }) : assert(value == null || child == null, 'value ou child, não os dois');
@@ -151,6 +152,10 @@ class FormDetailRow extends StatelessWidget {
 
   /// Uma linha cinza embaixo, como a dica do KM do painel.
   final String? hint;
+
+  /// A chave do texto de [hint], para quem precisa ler o que ele diz — o
+  /// "Combustível: R$ 0,7000/km" do cadastro de veículo.
+  final Key? hintKey;
 
   /// O valor em cinza, como "Escolher posto" antes de haver posto.
   final bool muted;
@@ -203,6 +208,7 @@ class FormDetailRow extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     hint!,
+                    key: hintKey,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: Colors.grey.shade600,
@@ -223,6 +229,49 @@ class FormDetailRow extends StatelessWidget {
 
     if (onTap == null) return content;
     return InkWell(onTap: onTap, child: content);
+  }
+}
+
+/// O rótulo de uma seção, em cima do seu [FormDetailCard]: `VEÍCULO`,
+/// `COMBUSTÍVEL`. Ver `docs/specs/redesenho-cadastro-veiculo.md`.
+///
+/// Com [trailing], um valor à direita na mesma linha: a soma das peças, que
+/// diz quanto a seção pesa quando a cabeça azul já saiu da tela.
+class FormSectionLabel extends StatelessWidget {
+  const FormSectionLabel(this.text, {super.key, this.trailing});
+
+  final String text;
+  final String? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text.toUpperCase(),
+              style: TextStyle(
+                color: Colors.grey.shade600,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.1,
+              ),
+            ),
+          ),
+          if (trailing != null)
+            Text(
+              trailing!,
+              style: TextStyle(
+                color: Colors.blue.shade700,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 

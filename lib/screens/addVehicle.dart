@@ -30,6 +30,7 @@ class AddVehicle extends StatefulWidget {
     required this.uid,
     this.vehicle,
     this.modelsLoader,
+    this.yearsLoader,
     this.imageChecker,
     this.saver,
   });
@@ -43,6 +44,15 @@ class AddVehicle extends StatefulWidget {
   /// testes passam uma lista.
   final Future<List<FipeItem>?> Function(VehicleType type, String brandCode)?
   modelsLoader;
+
+  /// Os anos de um modelo. `null` é a FIPE (`FipeService.years`); os testes
+  /// passam uma lista.
+  final Future<List<FipeItem>?> Function(
+    VehicleType type,
+    String brandCode,
+    String modelCode,
+  )?
+  yearsLoader;
 
   /// Se a CDN tem imagem para a URL. `null` é `imaginHasImage`.
   final Future<bool?> Function(String url)? imageChecker;
@@ -84,6 +94,14 @@ class _AddVehicleState extends State<AddVehicle> {
 
   bool _checkingImage = false;
   bool _saving = false;
+
+  /// O Tipo veio do código do ano escolhido agora, e não da mão do motorista:
+  /// é o que mostra "Pela tabela FIPE". Derivado na tela, nunca gravado.
+  bool _fuelFromFipe = false;
+
+  /// Uma troca entre líquido e elétrico apagou preço e consumo: a linha do
+  /// consumo diz por que eles sumiram.
+  bool _unitCleared = false;
 
   late List<MaintenancePart> _parts;
 
@@ -189,12 +207,103 @@ class _AddVehicleState extends State<AddVehicle> {
       hint: 'Buscar ano...',
       load: () => brand.code.isEmpty || model.code.isEmpty
           ? Future.value(null)
-          : FipeService.years(_type, brand.code, model.code),
+          : (widget.yearsLoader ?? FipeService.years)(
+              _type,
+              brand.code,
+              model.code,
+            ),
     );
     if (chosen == null) return;
 
-    setState(() => _year = chosen);
+    setState(() {
+      _year = chosen;
+      // Regra 1: o final do código diz o combustível (`2025-4` é elétrico). Só
+      // aqui, ao escolher o ano, e nunca ao reabrir um veículo salvo (regra 2).
+      final fuel = fuelFromFipeYear(chosen.code);
+      if (fuel != null) {
+        _setFuel(fuel, fromFipe: true);
+      } else {
+        // A tabela não diz: o Tipo fica, e a dica de um ano anterior sai.
+        _fuelFromFipe = false;
+      }
+    });
   }
+
+  // ---------------------------------------------------------- Combustível
+
+  /// Troca o Tipo. Ver `docs/specs/redesenho-cadastro-veiculo.md`, regras 1
+  /// a 3.
+  ///
+  /// Entre líquido e elétrico, **preço e consumo se apagam**: R$ 7,00 o litro
+  /// e 10 km/l não são o preço do kWh nem km/kWh, e herdá-los calado dava uma
+  /// provisão errada a toda rota seguinte. A validação obriga a preencher de
+  /// novo. Entre dois líquidos (Flex → Diesel) nada se apaga: litro continua
+  /// litro.
+  void _setFuel(FuelType next, {bool fromFipe = false}) {
+    if (fromFipe) {
+      _fuelFromFipe = true;
+    } else if (next != _fuel) {
+      // Trocar à mão é a decisão do motorista: a sugestão da tabela sai.
+      _fuelFromFipe = false;
+    }
+    if (next == _fuel) return;
+
+    if (next.isElectric != _fuel.isElectric) {
+      _fuelPrice.clear();
+      _consumption.clear();
+      _unitCleared = true;
+    }
+    _fuel = next;
+  }
+
+  /// A folha dos cinco tipos, o atual marcado. Cinco não cabem num trilho a
+  /// 390 dp.
+  Future<void> _pickFuel() async {
+    final blue = Colors.blue.shade700;
+    final chosen = await showModalBottomSheet<FuelType>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Combustível',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              for (final fuel in FuelType.values)
+                ListTile(
+                  key: Key('vehicle-fuel-${fuel.name}'),
+                  leading: Icon(_fuelIcon(fuel)),
+                  title: Text(fuel.label),
+                  trailing: fuel == _fuel
+                      ? Icon(Icons.check, color: blue)
+                      : null,
+                  selected: fuel == _fuel,
+                  // O azul do formulário, e não o roxo do tema.
+                  selectedColor: blue,
+                  onTap: () => Navigator.pop(context, fuel),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+
+    setState(() => _setFuel(chosen));
+  }
+
+  static IconData _fuelIcon(FuelType fuel) => fuel.isElectric
+      ? Icons.ev_station_outlined
+      : Icons.local_gas_station_outlined;
 
   // --------------------------------------------------------------- Imagem
 
@@ -454,62 +563,30 @@ class _AddVehicleState extends State<AddVehicle> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
             _head(),
-            const SizedBox(height: 16),
-            _pickerTile(
-              key: const Key('vehicle-brand'),
-              label: 'Marca',
-              value: _brand?.name,
-              onTap: _pickBrand,
+            const FormSectionLabel('Veículo'),
+            _vehicleCard(),
+            const FormSectionLabel('Combustível'),
+            _fuelCard(),
+            FormSectionLabel(
+              'Provisão de peças',
+              trailing: '${formatRate(partsRatePerKm(_draft))}/km',
             ),
-            _pickerTile(
-              key: const Key('vehicle-model'),
-              label: 'Modelo',
-              value: _model?.name,
-              enabled: _brand != null,
-              onTap: _pickModel,
-            ),
-            _pickerTile(
-              key: const Key('vehicle-year'),
-              label: 'Ano',
-              value: _year?.name,
-              enabled: _model != null,
-              onTap: _pickYear,
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              key: const Key('vehicle-nickname'),
-              controller: _nickname,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Apelido (opcional)',
-                hintText: 'Fiorino do trabalho',
-                border: OutlineInputBorder(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+              child: Text(
+                'Preço da peça dividido pelos quilômetros que ela dura.',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
               ),
             ),
-            const SizedBox(height: 24),
-            _sectionTitle('Combustível'),
-            _fuelBlock(),
-            const SizedBox(height: 24),
-            _sectionTitle('Provisão de peças'),
-            Text(
-              'Preço da peça dividido pelos quilômetros que ela dura.',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 12),
             PartsEditor(
               parts: _parts,
               onChanged: (parts) => setState(() => _parts = parts),
             ),
             const SizedBox(height: 24),
-            SizedBox(
-              height: 50,
-              child: FilledButton(
-                key: const Key('vehicle-save'),
-                onPressed: _saving ? null : _save,
-                child: Text(
-                  widget.isEditing ? 'SALVAR ALTERAÇÕES' : 'SALVAR VEÍCULO',
-                ),
-              ),
+            FormPrimaryButton(
+              key: const Key('vehicle-save'),
+              label: widget.isEditing ? 'SALVAR ALTERAÇÕES' : 'SALVAR VEÍCULO',
+              onPressed: _saving ? null : _save,
             ),
           ],
         ),
@@ -517,12 +594,182 @@ class _AddVehicleState extends State<AddVehicle> {
     );
   }
 
-  Widget _sectionTitle(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Text(
-      text,
-      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-    ),
+  /// Marca, modelo e ano da FIPE, e o apelido.
+  ///
+  /// Modelo sem marca e ano sem modelo não têm seta nem toque, e dizem por
+  /// quê: a FIPE não teria o que listar, e um "Escolher" que não abre nada
+  /// parece defeito.
+  Widget _vehicleCard() {
+    return FormDetailCard(
+      key: const Key('vehicle-card'),
+      rows: [
+        FormDetailRow(
+          key: const Key('vehicle-brand'),
+          icon: Icons.sell_outlined,
+          label: 'Marca',
+          value: _brand?.name ?? 'Escolher',
+          muted: _brand == null,
+          onTap: _pickBrand,
+        ),
+        FormDetailRow(
+          key: const Key('vehicle-model'),
+          icon: _type == VehicleType.moto
+              ? Icons.two_wheeler_outlined
+              : Icons.directions_car_outlined,
+          label: 'Modelo',
+          value:
+              _model?.name ??
+              (_brand == null ? 'Escolha a marca primeiro' : 'Escolher'),
+          muted: _model == null,
+          onTap: _brand == null ? null : _pickModel,
+        ),
+        FormDetailRow(
+          key: const Key('vehicle-year'),
+          icon: Icons.calendar_month_outlined,
+          label: 'Ano',
+          value:
+              _year?.name ??
+              (_model == null ? 'Escolha o modelo primeiro' : 'Escolher'),
+          muted: _year == null,
+          onTap: _model == null ? null : _pickYear,
+        ),
+        FormDetailRow(
+          icon: Icons.edit_outlined,
+          label: 'Apelido',
+          child: TextFormField(
+            key: const Key('vehicle-nickname'),
+            controller: _nickname,
+            textCapitalization: TextCapitalization.sentences,
+            style: FormDetailRow.valueStyle,
+            decoration: _rowInput('Opcional'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Tipo, preço e consumo, com a taxa do combustível embaixo.
+  Widget _fuelCard() {
+    final rate = fuelRatePerKm(_draft);
+    final fromFipe = _fuelFromFipe ? _year?.name : null;
+
+    return FormDetailCard(
+      key: const Key('fuel-card'),
+      rows: [
+        FormDetailRow(
+          key: const Key('vehicle-fuel'),
+          icon: _fuelIcon(_fuel),
+          label: 'Tipo',
+          value: _fuel.label,
+          hint: fromFipe == null ? null : 'Pela tabela FIPE: $fromFipe',
+          onTap: _pickFuel,
+        ),
+        FormDetailRow(
+          icon: Icons.payments_outlined,
+          label: _fuel.isElectric ? 'Preço do kWh' : 'Preço do litro',
+          child: TextFormField(
+            key: const Key('vehicle-fuel-price'),
+            controller: _fuelPrice,
+            keyboardType: TextInputType.number,
+            inputFormatters: CurrencyFormatterHelper.getCurrencyFormatter(),
+            style: FormDetailRow.valueStyle,
+            decoration: _rowInput('R\$ 0,00'),
+            onChanged: (_) => setState(() {}),
+            validator: (_) =>
+                _fuelPriceValue == null ? 'Informe o preço' : null,
+          ),
+        ),
+        FormDetailRow(
+          icon: Icons.speed,
+          label: 'Consumo',
+          hint: rate != null
+              ? 'Combustível: ${formatRate(rate)}/km'
+              : _unitClearedNote,
+          hintKey: rate != null ? const Key('vehicle-fuel-rate') : null,
+          child: _consumptionField(),
+        ),
+      ],
+    );
+  }
+
+  /// Por que preço e consumo estão vazios, depois de uma troca de unidade.
+  String? get _unitClearedNote {
+    if (!_unitCleared) return null;
+    return _fuel.isElectric
+        ? 'Os números do litro não valem para o kWh'
+        : 'Os números do kWh não valem para o litro';
+  }
+
+  /// O consumo com a unidade logo depois do número: "10,0 km/l".
+  ///
+  /// O sufixo de um campo é desenhado no **fim do campo**, longe do número. O
+  /// abastecimento resolveu isso com `IntrinsicWidth`, mas aqui o campo tem
+  /// validação, e o "Informe o consumo" ficaria espremido na largura do
+  /// número. Então o campo ocupa a linha, e a unidade é desenhada depois do
+  /// texto medido com o `textScaler` do sistema.
+  ///
+  /// A medida usa o estilo **que o campo desenha**: o `bodyLarge` do tema
+  /// com o estilo do valor por cima, que traz a fonte e o espaçamento entre
+  /// letras. Medido só com o estilo do valor, o texto media outra fonte, e a
+  /// unidade ficava longe do número.
+  Widget _consumptionField() {
+    const hint = '0,0';
+    final style = Theme.of(
+      context,
+    ).textTheme.bodyLarge!.merge(FormDetailRow.valueStyle);
+    final shown = _consumption.text.isEmpty ? hint : _consumption.text;
+    final painter = TextPainter(
+      text: TextSpan(text: shown, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+
+    return Stack(
+      children: [
+        TextFormField(
+          key: const Key('vehicle-consumption'),
+          controller: _consumption,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+          ],
+          style: style,
+          decoration: _rowInput(hint),
+          onChanged: (_) => setState(() {}),
+          validator: (_) {
+            final value = _consumptionValue;
+            // Zero não é consumo baixo, é divisão por zero — e sem este
+            // número não existe provisão nenhuma.
+            if (value == null || value <= 0) return 'Informe o consumo';
+            return null;
+          },
+        ),
+        Positioned(
+          left: width + 6,
+          top: 0,
+          child: IgnorePointer(
+            child: Text(
+              _fuel.isElectric ? 'km/kWh' : 'km/l',
+              style: style.copyWith(color: Colors.grey.shade600),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Um campo dentro de uma linha: sem caixa, no estilo do valor das outras
+  /// linhas, como o KM do painel no abastecimento.
+  static InputDecoration _rowInput(String hint) => InputDecoration(
+    border: InputBorder.none,
+    isDense: true,
+    contentPadding: EdgeInsets.zero,
+    hintText: hint,
+    hintStyle: FormDetailRow.valueStyle.copyWith(color: Colors.grey.shade500),
   );
 
   /// A cabeça azul: o carro e quanto ele custa por km, que é a pergunta da
@@ -824,123 +1071,6 @@ class _AddVehicleState extends State<AddVehicle> {
           _parts = Vehicle.defaultParts(type);
         });
       },
-    );
-  }
-
-  Widget _pickerTile({
-    required Key key,
-    required String label,
-    required String? value,
-    required VoidCallback onTap,
-    bool enabled = true,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        key: key,
-        onTap: enabled ? onTap : null,
-        child: InputDecorator(
-          decoration: InputDecoration(
-            labelText: label,
-            border: const OutlineInputBorder(),
-            enabled: enabled,
-            suffixIcon: const Icon(Icons.arrow_drop_down),
-          ),
-          child: Text(
-            value ?? 'Escolher',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: value == null ? Colors.grey.shade600 : null,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _fuelBlock() {
-    final rate = fuelRatePerKm(_draft);
-
-    return Column(
-      children: [
-        DropdownButtonFormField<FuelType>(
-          initialValue: _fuel,
-          decoration: const InputDecoration(
-            labelText: 'Tipo',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            for (final fuel in FuelType.values)
-              DropdownMenuItem(value: fuel, child: Text(fuel.label)),
-          ],
-          onChanged: (value) => setState(() => _fuel = value ?? _fuel),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                key: const Key('vehicle-fuel-price'),
-                controller: _fuelPrice,
-                keyboardType: TextInputType.number,
-                inputFormatters: CurrencyFormatterHelper.getCurrencyFormatter(),
-                decoration: InputDecoration(
-                  labelText: _fuel == FuelType.eletrico
-                      ? 'Preço do kWh'
-                      : 'Preço do litro',
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() {}),
-                validator: (_) =>
-                    _fuelPriceValue == null ? 'Informe o preço' : null,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextFormField(
-                key: const Key('vehicle-consumption'),
-                controller: _consumption,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                ],
-                decoration: InputDecoration(
-                  labelText: _fuel == FuelType.eletrico
-                      ? 'Consumo (km/kWh)'
-                      : 'Consumo (km/l)',
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() {}),
-                validator: (_) {
-                  final value = _consumptionValue;
-                  // Zero não é consumo baixo, é divisão por zero — e sem este
-                  // número não existe provisão nenhuma.
-                  if (value == null || value <= 0) return 'Informe o consumo';
-                  return null;
-                },
-              ),
-            ),
-          ],
-        ),
-        if (rate != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                '${formatRate(rate)} /km',
-                key: const Key('vehicle-fuel-rate'),
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.blue.shade700,
-                ),
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

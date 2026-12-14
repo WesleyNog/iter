@@ -5,6 +5,7 @@ import 'package:iter/Utils/carImage.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/addVehicle.dart';
 import 'package:iter/services/fipe.dart';
+import 'package:iter/widget/formParts.dart';
 
 /// O formulário sem rede e sem Firestore: nada em `initState` toca em nenhum
 /// dos dois, só as ações do usuário — e nenhum teste aqui as dispara.
@@ -32,6 +33,24 @@ String _text(WidgetTester tester, String key) {
 Finder _inHead(Finder finder) =>
     find.descendant(of: find.byKey(const Key('form-head')), matching: finder);
 
+/// Dentro de um dos cartões brancos (`vehicle-card`, `fuel-card`).
+Finder _inCard(String card, Finder finder) =>
+    find.descendant(of: find.byKey(Key(card)), matching: finder);
+
+String _controller(WidgetTester tester, String key) =>
+    tester.widget<TextFormField>(find.byKey(Key(key))).controller!.text;
+
+/// O que a linha Tipo mostra.
+String _fuelValue(WidgetTester tester) =>
+    tester.widget<FormDetailRow>(find.byKey(const Key('vehicle-fuel'))).value!;
+
+Future<void> _chooseFuel(WidgetTester tester, FuelType fuel) async {
+  await tester.tap(find.byKey(const Key('vehicle-fuel')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(Key('vehicle-fuel-${fuel.name}')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('abre com os números da planilha: R\$ 0,8193/km', (tester) async {
     await _pump(tester);
@@ -44,7 +63,7 @@ void main() {
   testWidgets('mostra a taxa do combustível separada', (tester) async {
     await _pump(tester);
 
-    expect(_text(tester, 'vehicle-fuel-rate'), 'R\$ 0,7000 /km');
+    expect(_text(tester, 'vehicle-fuel-rate'), 'Combustível: R\$ 0,7000/km');
   });
 
   testWidgets('título muda entre cadastrar e editar', (tester) async {
@@ -136,17 +155,229 @@ void main() {
     // Sem marca escolhida, a FIPE não tem o que listar — e oferecer o toque
     // levaria a uma folha vazia.
     expect(
-      tester.widget<InkWell>(find.byKey(const Key('vehicle-model'))).onTap,
+      tester
+          .widget<FormDetailRow>(find.byKey(const Key('vehicle-model')))
+          .onTap,
       isNull,
     );
     expect(
-      tester.widget<InkWell>(find.byKey(const Key('vehicle-year'))).onTap,
+      tester.widget<FormDetailRow>(find.byKey(const Key('vehicle-year'))).onTap,
       isNull,
     );
     expect(
-      tester.widget<InkWell>(find.byKey(const Key('vehicle-brand'))).onTap,
+      tester
+          .widget<FormDetailRow>(find.byKey(const Key('vehicle-brand')))
+          .onTap,
       isNotNull,
     );
+    // E a linha diz por quê, em vez de um "Escolher" que não abre nada.
+    expect(find.text('Escolha a marca primeiro'), findsOneWidget);
+    expect(find.text('Escolha o modelo primeiro'), findsOneWidget);
+  });
+
+  group('os cartões', () {
+    testWidgets('marca, modelo, ano e apelido no cartão Veículo', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      for (final key in [
+        'vehicle-brand',
+        'vehicle-model',
+        'vehicle-year',
+        'vehicle-nickname',
+      ]) {
+        expect(_inCard('vehicle-card', find.byKey(Key(key))), findsOneWidget);
+      }
+    });
+
+    testWidgets('tipo, preço e consumo no cartão Combustível', (tester) async {
+      await _pump(tester);
+
+      for (final key in [
+        'vehicle-fuel',
+        'vehicle-fuel-price',
+        'vehicle-consumption',
+        'vehicle-fuel-rate',
+      ]) {
+        expect(_inCard('fuel-card', find.byKey(Key(key))), findsOneWidget);
+      }
+    });
+
+    testWidgets('o consumo diz a unidade', (tester) async {
+      await _pump(tester);
+      expect(_inCard('fuel-card', find.text('km/l')), findsOneWidget);
+
+      await _chooseFuel(tester, FuelType.eletrico);
+
+      expect(_inCard('fuel-card', find.text('km/kWh')), findsOneWidget);
+      expect(find.text('Preço do kWh'), findsOneWidget);
+    });
+
+    testWidgets('o Tipo abre a folha com os cinco, o atual marcado', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      await tester.tap(find.byKey(const Key('vehicle-fuel')));
+      await tester.pumpAndSettle();
+
+      for (final fuel in FuelType.values) {
+        expect(find.byKey(Key('vehicle-fuel-${fuel.name}')), findsOneWidget);
+      }
+      expect(
+        tester
+            .widget<ListTile>(find.byKey(const Key('vehicle-fuel-flex')))
+            .selected,
+        isTrue,
+      );
+    });
+
+    testWidgets('o rótulo de cada seção', (tester) async {
+      await _pump(tester);
+
+      expect(find.text('VEÍCULO'), findsOneWidget);
+      expect(find.text('COMBUSTÍVEL'), findsOneWidget);
+      expect(find.text('PROVISÃO DE PEÇAS'), findsOneWidget);
+      // A soma das peças ao lado do rótulo: com a cabeça fora da tela,
+      // é o que diz quanto as peças pesam.
+      expect(find.text('R\$ 0,1193/km'), findsOneWidget);
+    });
+  });
+
+  // docs/specs/redesenho-cadastro-veiculo.md, regras 1 a 3.
+  group('o combustível pela FIPE e a troca de unidade', () {
+    testWidgets('o ano 2025-4 marca Elétrico, com a dica, e apaga preço e '
+        'consumo', (tester) async {
+      await _pumpFipe(tester, vehicle: _sandero());
+
+      await _pickYear(tester, '2025 Elétrico');
+
+      expect(_fuelValue(tester), 'Elétrico');
+      expect(find.text('Pela tabela FIPE: 2025 Elétrico'), findsOneWidget);
+      // R\$ 6,00 o litro não é o preço do kWh, nem 11 km/l é km/kWh.
+      expect(_controller(tester, 'vehicle-fuel-price'), isEmpty);
+      expect(_controller(tester, 'vehicle-consumption'), isEmpty);
+      expect(
+        find.text('Os números do litro não valem para o kWh'),
+        findsOneWidget,
+      );
+      expect(_text(tester, 'vehicle-total-rate'), '—');
+    });
+
+    testWidgets('o mesmo Tipo pela FIPE não apaga nada', (tester) async {
+      await _pumpFipe(tester, vehicle: _sandero());
+
+      await _pickYear(tester, '2012 Flex');
+
+      expect(_fuelValue(tester), 'Flex');
+      expect(find.text('Pela tabela FIPE: 2012 Flex'), findsOneWidget);
+      expect(_controller(tester, 'vehicle-fuel-price'), 'R\$ 6,00');
+      expect(_controller(tester, 'vehicle-consumption'), '11,0');
+    });
+
+    testWidgets('final desconhecido deixa o Tipo como está', (tester) async {
+      await _pumpFipe(tester, vehicle: _sandero());
+
+      await _pickYear(tester, '2025 Outro');
+
+      expect(_fuelValue(tester), 'Flex');
+      expect(find.textContaining('Pela tabela FIPE'), findsNothing);
+    });
+
+    testWidgets('reabrir um veículo salvo nunca muda o Tipo', (tester) async {
+      // Um elétrico salvo como Flex: a regra 2 não corrige ao abrir.
+      await _pumpFipe(
+        tester,
+        vehicle: _sandero().copyWith(yearCode: '2025-4', year: 2025),
+      );
+
+      expect(_fuelValue(tester), 'Flex');
+      expect(find.textContaining('Pela tabela FIPE'), findsNothing);
+      expect(_controller(tester, 'vehicle-fuel-price'), 'R\$ 6,00');
+    });
+
+    testWidgets('Flex → Diesel à mão não apaga: litro continua litro', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      await _chooseFuel(tester, FuelType.diesel);
+
+      expect(_fuelValue(tester), 'Diesel');
+      expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,8193/km');
+    });
+
+    testWidgets('Flex → Elétrico à mão apaga e tira a dica da FIPE', (
+      tester,
+    ) async {
+      await _pumpFipe(tester, vehicle: _sandero());
+      await _pickYear(tester, '2012 Flex');
+      expect(find.text('Pela tabela FIPE: 2012 Flex'), findsOneWidget);
+
+      await _chooseFuel(tester, FuelType.eletrico);
+
+      expect(find.textContaining('Pela tabela FIPE'), findsNothing);
+      expect(_controller(tester, 'vehicle-fuel-price'), isEmpty);
+      expect(_controller(tester, 'vehicle-consumption'), isEmpty);
+    });
+
+    testWidgets('e de volta: Elétrico → Flex também apaga', (tester) async {
+      await _pumpFipe(tester, vehicle: _sandero());
+      await _pickYear(tester, '2025 Elétrico');
+      await tester.enterText(
+        find.byKey(const Key('vehicle-fuel-price')),
+        '150',
+      );
+      await tester.enterText(find.byKey(const Key('vehicle-consumption')), '7');
+      await tester.pump();
+
+      await _chooseFuel(tester, FuelType.flex);
+
+      expect(_controller(tester, 'vehicle-fuel-price'), isEmpty);
+      expect(
+        find.text('Os números do kWh não valem para o litro'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('depois de apagar, salvar pede preço e consumo', (
+      tester,
+    ) async {
+      final saved = _Gravacao();
+      await _pumpFipe(tester, vehicle: _sandero(), saver: saved.call);
+      await _pickYear(tester, '2025 Elétrico');
+
+      await tester.tap(find.byKey(const Key('vehicle-save')));
+      await tester.pumpAndSettle();
+
+      expect(saved.chamadas, 0);
+      expect(find.text('Informe o preço'), findsOneWidget);
+      expect(find.text('Informe o consumo'), findsOneWidget);
+    });
+
+    testWidgets('preenchidos de novo, grava Elétrico com os números do kWh', (
+      tester,
+    ) async {
+      final saved = _Gravacao();
+      await _pumpFipe(tester, vehicle: _sandero(), saver: saved.call);
+      await _pickYear(tester, '2025 Elétrico');
+      await tester.enterText(
+        find.byKey(const Key('vehicle-fuel-price')),
+        '150',
+      );
+      await tester.enterText(find.byKey(const Key('vehicle-consumption')), '7');
+      await tester.pump();
+
+      expect(_text(tester, 'vehicle-fuel-rate'), 'Combustível: R\$ 0,2143/km');
+      await _tapSave(tester);
+
+      expect(saved.chamadas, 1);
+      expect(saved.vehicle!.fuel, FuelType.eletrico);
+      expect(saved.vehicle!.fuelPrice, 1.5);
+      expect(saved.vehicle!.consumption, 7);
+      expect(saved.vehicle!.yearCode, '2025-4');
+    });
   });
 
   // docs/specs/redesenho-cadastro-veiculo.md: o carro e quanto ele custa por
@@ -451,6 +682,47 @@ Future<void> _pumpForImage(
       builder: EasyLoading.init(),
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+/// Os anos que a FIPE devolveria: um elétrico, um flex e um final que a
+/// tabela não conhece.
+const _years = [
+  FipeItem(code: '2025-4', name: '2025 Elétrico'),
+  FipeItem(code: '2012-5', name: '2012 Flex'),
+  FipeItem(code: '2025-9', name: '2025 Outro'),
+];
+
+/// O formulário com a FIPE trocada, para escolher o ano.
+Future<void> _pumpFipe(
+  WidgetTester tester, {
+  required Vehicle vehicle,
+  Future<void> Function(String uid, Vehicle vehicle)? saver,
+}) async {
+  tester.view.physicalSize = const Size(1200, 3200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  await tester.pumpWidget(
+    MaterialApp(
+      home: AddVehicle(
+        uid: 'u1',
+        vehicle: vehicle,
+        modelsLoader: (_, _) async => [_stepway],
+        yearsLoader: (_, _, _) async => _years,
+        imageChecker: (_) async => false,
+        saver: saver ?? _Gravacao().call,
+      ),
+      builder: EasyLoading.init(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pickYear(WidgetTester tester, String name) async {
+  await tester.tap(find.byKey(const Key('vehicle-year')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(ListTile, name));
   await tester.pumpAndSettle();
 }
 

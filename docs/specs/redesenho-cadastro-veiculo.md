@@ -372,7 +372,18 @@ os quadros e o aparelho julgam o resto.
     total some.
   - Verificar: `addVehicle_test.dart`; quadro.
   - Arquivos: `addVehicle.dart`, o teste.
-- [ ] **3. Os cartões Veículo e Combustível**
+- [x] **3. Os cartões Veículo e Combustível** *(2026-12-14: 17 testes
+  novos, suíte 2356 verdes fora `widget_test.dart`; cada regra passou por
+  mutação. Mudanças de caminho nos testes de antes: "modelo e ano só abrem
+  depois da marca" lê o `onTap` da `FormDetailRow`, e a taxa virou
+  "Combustível: R$ 0,7000/km". O botão já virou `FormPrimaryButton` aqui.
+  Entraram `AddVehicle.yearsLoader`, para os testes escolherem o ano, e
+  `FormDetailRow.hintKey`, para a chave `vehicle-fuel-rate` continuar
+  existindo. A unidade do consumo não usa `IntrinsicWidth` como os litros:
+  o "Informe o consumo" ficaria espremido na largura do número. O campo
+  ocupa a linha, e a unidade vai depois do texto medido com o estilo que
+  o campo desenha. Medido só com o estilo do valor, o quadro mostrou
+  "10,0      km/l")*
   - Aceite: as linhas da FIPE e o apelido; o Tipo com a folha; preço e
     consumo nas linhas; regras 1 a 3 com a dica.
   - Verificar: `addVehicle_test.dart`, `formParts_test.dart`.

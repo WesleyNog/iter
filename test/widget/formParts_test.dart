@@ -183,4 +183,49 @@ void main() {
       );
     });
   });
+
+  group('FormSectionLabel', () {
+    testWidgets('o rótulo vai em caixa alta, sem nada à direita', (
+      tester,
+    ) async {
+      await _pump(tester, const FormSectionLabel('Combustível'));
+
+      expect(find.text('COMBUSTÍVEL'), findsOneWidget);
+      expect(find.byType(Text), findsOneWidget);
+    });
+
+    testWidgets('com o valor à direita, na mesma linha', (tester) async {
+      await _pump(
+        tester,
+        const FormSectionLabel('Provisão de peças', trailing: 'R\$ 0,1193/km'),
+      );
+
+      final label = tester.getCenter(find.text('PROVISÃO DE PEÇAS'));
+      final value = tester.getCenter(find.text('R\$ 0,1193/km'));
+      expect(value.dy, closeTo(label.dy, 2));
+      expect(value.dx, greaterThan(label.dx));
+    });
+  });
+
+  group('FormDetailRow.hintKey', () {
+    testWidgets('a dica leva a chave, para a tela ler o que ela diz', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const FormDetailRow(
+          icon: Icons.speed,
+          label: 'Consumo',
+          value: '10',
+          hint: 'Combustível: R\$ 0,7000/km',
+          hintKey: Key('dica'),
+        ),
+      );
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('dica'))).data,
+        'Combustível: R\$ 0,7000/km',
+      );
+    });
+  });
 }
