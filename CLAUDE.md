@@ -275,6 +275,49 @@ Vehicle card shows the **lifetime** number, the summary's expense card the
 different questions. `periodEconomy()` returns `null` unless every fill in the
 period belongs to one vehicle, a missing `vehicleId` included.
 
+## Recarga: kWh in the litres field
+
+An electric vehicle records **recharges** through the same `AddSupply`. The
+mode comes from the fuel and the fuel comes from the vehicle: there is no
+"recharge" switch to get out of step with the car. See
+`docs/specs/recarga-eletrica.md`.
+
+- **`Supply.liters` holds kWh** when the fuel is `SupplyFuel.eletrico`, and
+  `pricePerLiter` is then the price of the kWh. There is no new field: every
+  rule that divides money by a quantity (the summary, the measured economy,
+  the offer) already works on "quantity", and a second field would make each
+  one choose. `SupplyFuel.unit` (`L`/`kWh`) is the only place the unit is
+  decided, and every text asks it.
+- **"Em casa" is a typed station** named `homeStationName` with an empty id.
+  That is the "Outro / não listado" path, which never reports. When the form
+  reopens, a station with no id named "Em casa" comes back as the toggle.
+- **A free recharge stores `value: 0`** and then demands the kWh. A R$ 0
+  fuel-up exists only as that, because the form demands a value otherwise, so
+  the statement shows "Grátis" (`expenseValueLabel`).
+- **A recharge never reports a price.** `canReport` refuses `eletrico` before
+  anything else. Without that, a recharge at a listed gas station wrote
+  `prices.eletrico` into that station's `gastop` and an immutable report into
+  `precos`: invisible, because the strip shows only `pumpFuels`, but dirt in
+  everybody's collection.
+- **The kWh price offered to the vehicle is the 30-day weighted average**
+  (`averageEnergyPrice`): money ÷ kWh over that vehicle's recharges with kWh,
+  free ones included (their kWh drove real kilometres), from 3 recharges up,
+  window `DateTime(y, m, d - 30)`. It is never the last recharge's price: at
+  home the kWh costs about R$ 1 and at a fast charger more than R$ 2, so one
+  fast charge would double the provision of every following route.
+  `shouldOfferPriceUpdate` refuses `eletrico` so the single price can never
+  reach the vehicle by the old path. `_savedSupplies` puts the version just
+  saved into the list it reads, since on an edit the read could return the
+  previous one. Liquid fuel is unchanged: the pump charges about the same
+  anywhere.
+- **km/kWh is the km/l rule** (`measuredEconomy`, one result per fuel), and
+  the offer says how many recharges it rests on, because a recharge forgotten
+  at home flatters the number without the app noticing.
+- **Litres never add to kWh.** The expense card counts `supplies` (pump only)
+  and `recharges` apart, with a total and an average price for each. Money is
+  money, so the "Abastecimento" line stays one sum. Like a fuel-up, a
+  recharge is never deducted from profit.
+
 ## Postos da região: the list is not around whoever registers
 
 The fuel-up form holds only a `StationField`; the list lives in
