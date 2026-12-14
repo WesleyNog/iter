@@ -148,6 +148,16 @@ com o bloco. O console pede o **código de publicidade** do aparelho (Ajustes �
 Google → Anúncios), não o id em hash que o log sugere — aquele é o de
 `setTestDeviceIds`, no código.
 
+**Feito às 13:10, ~18 min depois do cadastro: 403 igual.** E o binário foi
+conferido, não o repositório: o APK da Play puxado do S21 (`1.3.0`, instalado
+pela `com.android.vending`) tem no manifesto o App ID `~8362440786` e no
+`libapp.so` os blocos `/9628305478` e `/7820399787`, os do console. A
+permissão `com.google.android.gms.permission.AD_ID` está concedida, então o
+pedido leva o ID de publicidade. O servidor recusa antes de olhar se o
+aparelho é de teste: o que está bloqueado é este app ou esta conta, do lado do
+Google, e nada no app muda isso. Caminho: o fórum técnico do SDK do Google
+Mobile Ads, onde a equipe do Google consulta os pedidos pelo App ID.
+
 ## O que destrava a etapa 2 — e onde cada item está
 
 1. ~~O `release` do Android assina com a chave de debug.~~ **Resolvido em
