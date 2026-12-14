@@ -9,8 +9,9 @@ import 'package:iter/Utils/text.dart';
 /// o Centro de cada cidade virava uma barra só. Quem chega depois leva o
 /// sufixo, e nada que já estava é renomeado — a rota gravada mudaria de
 /// barra: o "Boa Esperança" de Maracanaú continua sem, e o de Itaitinga é
-/// "Boa Esperança - Itaitinga". O leitor lê o bairro da etiqueta e nunca a
-/// cidade, então de um "Centro" ele sempre tira o de Fortaleza.
+/// "Boa Esperança - Itaitinga". No leitor, quem diz de qual "Centro" a
+/// etiqueta fala é a cidade do CEP lido (`cityOfCep`); sem CEP, ele ainda
+/// tira o de Fortaleza.
 ///
 /// Ordenada por [normalizeKey], e não pelo `compareTo` puro, que põe toda
 /// letra acentuada depois do "z" — "Cágado" iria para depois de "Curió".

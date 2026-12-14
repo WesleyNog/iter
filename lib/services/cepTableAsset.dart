@@ -20,7 +20,7 @@ const cepTableAsset = 'assets/data/ceps_rmf.tsv';
 /// - **O parse num isolate**: ~20 mil linhas tomariam a thread da interface
 ///   bem quando a câmera liga. A função passada só captura os bytes — nada de
 ///   `State` nem de widget, que nem atravessariam para o outro isolate.
-/// - **Nunca lança**: sem o asset (que só entra na tarefa 24), ou com ele
+/// - **Nunca lança**: sem o asset, ou com ele
 ///   ilegível, o leitor segue como era antes da tabela, pelo nome lido na
 ///   etiqueta. Em debug, só o **tipo** do erro: a mensagem não diz nada que
 ///   o tipo não diga, e `debugPrint` imprime em release também.

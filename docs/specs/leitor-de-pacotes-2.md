@@ -1,6 +1,6 @@
 # Spec: Leitor de pacotes 2 — o CEP no lugar do endereço, o código de cima no lugar do QR, e a tela nova
 
-Status: **em implementação na branch `feat/leitor-2`** · feitas até a 24, com 19b, 19c, 21 e 21b (Itaitinga); a tabela está no app e no site; próximo: o checkpoint C no iPhone, depois a 25 (carga real) e a 26 (documentação)
+Status: **em implementação na branch `feat/leitor-2`** · feitas até a 24, com 17c, 19b, 19c, 21 e 21b (Itaitinga); a tabela está no app e no site; o checkpoint C rodou em parte no iPhone, e o que faltou vai com a 25; próximo: a 25 (carga real, iPhone e S21) e o resto da 26 (documentação)
 · Escrita em 2026-11-18 · Continua `docs/specs/leitor-de-pacotes.md`, que segue
 valendo em tudo que esta não muda.
 
@@ -233,7 +233,7 @@ Cada mudança responde a um problema visto no código de hoje:
 | lanterna no canto da AppBar, longe do polegar | lanterna no painel de baixo, ao lado do Finalizar |
 | câmera negada mostra o erro do plugin, em inglês | tela própria em pt-BR, com "Abrir ajustes" |
 | botões R/C/A dentro do cartão do topo | botões grandes no painel de baixo, na zona do polegar |
-| cores Material espalhadas pelo código, AppBar padrão | os componentes de vidro do app (`SegmentedTone.glass`, `SlidingIndicator`) e cores em um lugar só |
+| cores Material espalhadas pelo código, AppBar padrão | os componentes de vidro do app (`GlassSurface` no cartão e no painel, `GlassCircleButton` no voltar) e cores em um lugar só |
 | chip "Bairros" abre a mesma lista do total | chip **"A conferir N"**: sem bairro + conflitos + pelo CEP sem confirmação + "?", abrindo a lista já filtrada |
 | lista: remover só deslizando, sem desfazer; chips sem números; não dá para procurar a caixa | "Desfazer" depois de remover; contagem em cada chip; busca pelos últimos dígitos; tocar na linha corrige letra **e** bairro (num conflito, os dois candidatos viram botões) |
 | revisão: R/C/A numa linha de texto | R, C e A como os três números grandes do topo, porque são os que ele digita no app do Mercado Livre |
@@ -424,6 +424,17 @@ flutter test test/widget/                    # cartão, painel, lista, revisão
 mkdir -p assets/data && dart run tool/cepTable.dart --cidades <cities.csv> --baixado-em AAAA-MM-DD -o assets/data/ceps_rmf.tsv <partes…>
 ```
 
+O comando que gerou o asset de hoje, com `R` sendo a pasta da régua, fora do repositório:
+
+```bash
+R=~/Documents/iter-regua-cep
+dart run tool/cepTable.dart --cidades $R/cidades/cities.csv --baixado-em 2026-11-19 \
+  -o assets/data/ceps_rmf.tsv $R/cepaberto-ce-2026-11-19/ce.cepaberto_parte_{1,2,3,4,5}.csv
+cp assets/data/ceps_rmf.tsv site/dados/ceps_rmf.tsv
+```
+
+Rodado de novo em 2026-12-14, a saída foi idêntica byte a byte a `assets/data/ceps_rmf.tsv` e a `site/dados/ceps_rmf.tsv` (`cmp`). É essa igualdade que substitui o grep de privacidade nos dois arquivos (tarefa 24). Sempre `-o`, nunca `>`: no Dart 3.11, `dart run` escreve "Running build hooks..." no stdout antes do `main`, e o redirecionamento poria essa linha na frente do cabeçalho (o comentário do topo de `tool/cepTable.dart`).
+
 `test/widget_test.dart` continua falhando: é o modelo do contador, conhecido.
 
 ## Estrutura
@@ -444,9 +455,14 @@ tool/cepTable.dart              novo: gera o asset a partir da fonte de D2
 O asset é texto ordenado, uma linha por CEP:
 
 ```
-# Contém informações do CEP Aberto (cepaberto.com), sob a ODbL · baixado em AAAA-MM-DD
+# Contém informações do CEP Aberto (cepaberto.com), sob a licença ODbL. Texto da licença: https://opendatacommons.org/licenses/odbl/1-0/
+# Banco derivado, também sob a ODbL: os CEPs de Fortaleza, Caucaia, Maracanaú e Itaitinga do download do Ceará no CEP Aberto, baixado em 2026-11-19.
+# Faixas: Fortaleza 60000000–61599999, Caucaia 61600000–61699999, Maracanaú 61900000–61939999, Itaitinga 61880000–61889999.
+# Colunas, separadas por tab: CEP, cidade, bairro dos Correios (vazio quando o CEP não tem) e logradouro (vazio quando o CEP cobre a localidade inteira).
 60999999	Fortaleza	Bairro Exemplo	Rua Exemplo
 ```
+
+O cabeçalho é o real, escrito pela ferramenta (`tool/cepTable.dart`). A linha de dados é um exemplo.
 
 Texto, e não binário: um diff mostra o que mudou entre dois downloads, e o pacote
 do app já comprime os assets.
@@ -587,6 +603,74 @@ iPhone e no S21.
    - na conferência manual, **nenhum** bairro aceito sem marca está errado;
    - nenhum pacote deixa de ser contado por QR ilegível.
 
+## Desvios decididos durante a implementação
+
+O que o texto acima diz e o código não faz, reunido em 2026-12-14 (tarefa 26).
+Cada um já tinha sido decidido na tarefa citada; esta seção só junta, para
+quem ler a spec de cima para baixo não sair com a regra velha.
+
+- **`BairroSource.manual`.** Code style lista cinco origens. Existe uma sexta,
+  gravada só por `PackageSession.setBairro`, quando o entregador corrige o
+  bairro. Tarefa 6.
+- **`cidadeNaoBate`, a quinta razão de "A conferir".** A seção 3 e Testes
+  falam em quatro. A quinta cobre um nome que só existe em outra cidade e,
+  desde a 7d, dois CEPs de cidades diferentes no mesmo pacote. Tarefas 7, 7d
+  e 13.
+- **`decideBairro` decide sobre a evidência, não sobre `CepEntry` e linhas.**
+  Code style a desenhava como `(fromLabel, CepEntry? fromCep, List<OcrLine>
+  lines)`, chamando `streetSeen` por dentro. Ela recebe a evidência já
+  apurada (nome lido, nome impresso sem âncora, bairro e cidade do CEP, rua
+  vista), e a sessão a recalcula a cada quadro sobre o que os dois lados
+  somaram. Só a escolha manual e o conflito ficam presos. Tarefas 6, 7, 19b
+  e 19c (`printedBairro` veio com a 19b).
+- **O código de cima tem 10 a 12 dígitos, não 6 a 20.** A seção 2 dizia 6 a
+  20, que é a regra do `id` do QR e continua sendo. O 1D só conta dentro da
+  mira, nunca quando há um QR no quadro, e os cantos dele nunca vão para a
+  letra. Tarefas 1 e 8.
+- **A rua só confirma no bloco do endereço, e com duas palavras.** A seção 1
+  pedia uma palavra de 4 letras entre as linhas do OCR, e Code style olhava
+  o quadro inteiro. O quadro inteiro confirmava a rua com o sobrenome do
+  destinatário, e rua com menos de duas palavras que contam fica `cepOnly`,
+  o lado de mais marca. Tarefa 19.
+- **O CEP sem âncora só vale dentro da mira.** A seção 1 dizia "um só CEP
+  rotulado → ele". Sem âncora, a etiqueta vizinha fora da mira dava o CEP de
+  outro pacote. Tarefas 2 e 8b.
+- **Com âncora, o CEP é o primeiro rotulado abaixo dela** (`_cepBelow`),
+  mesmo quando é o único da etiqueta: um CEP acima da âncora não vale, e a
+  mira não filtra esse caminho. Tarefa 2 e "Riscos que o plano carrega".
+- **O rascunho no laço da revisão.** A seção 3 e Testes não tinham rascunho.
+  Corrigir um pacote em "A conferir" fecha a revisão, e a nova parte da
+  sessão e reaplica o que ele já tinha feito em Editar (`ReviewDraft`: os
+  bairros tirados e postos, Pacotes e Paradas digitados). Sem isso, um
+  bairro tirado em Editar voltava em silêncio para `adress`. Uma sessão
+  esvaziada na lista volta para a câmera. Tarefas 14, 17 e 17b.
+- **A regra do nome antigo vale também para o nome impresso sem âncora.** O
+  plano a escreveu para o nome lido depois de "Endereço:". Com a 19b e a
+  19c, ela vale para `printedBairro` também, inclusive no casamento
+  aproximado, então "São João do Tauape" impresso sem âncora sempre marca.
+  Tarefas 6, 19b e 19c.
+- **`correiosOverrides`.** Nenhuma seção original o nomeia. É o nome que a
+  tabela dá e que vai para **outro** bairro da lista antes de qualquer
+  casamento. Hoje é um só: "São João do Tauape" → Tauape, que sem ele dava 45
+  CEPs de Fortaleza com o bairro errado e sem marca. Só vale no caminho da
+  tabela; o caminho da etiqueta usa a lista e os apelidos. Decidido no plano
+  e na 18.
+- **"Baixado em", e não "safra".** Riscos fala em "safra da tabela". O
+  cabeçalho do asset e a ferramenta (`--baixado-em`) dizem a data do
+  download, que é o que se pode afirmar.
+- **"Meirelles" no lugar de "Catuana → `null`".** A seção 1 usava Catuana
+  como o exemplo do casamento aproximado que fabrica bairro. Catuana é
+  distrito de Caucaia e entra na lista pelo D5 (tarefa 21), então o teste da
+  18 usa "Meirelles" → `null`.
+- **`correiosNamesWithoutBairro` mora em `bairros.dart`.** Testes só falava
+  em "conhecidos sem bairro". Não muda casamento nenhum: só a ferramenta e o
+  teste do asset o leem. Tarefa 18.
+- **O crédito sem `LicenseRegistry`, e a oferta no Hosting.** D2 só dizia
+  "exige crédito no app". O crédito é uma linha na revisão, mostrada quando
+  algum pacote usou a tabela, e a tabela está em
+  `iter-mn.web.app/dados/ceps_rmf.tsv`, com teste de bytes iguais ao asset.
+  Tarefa 23 e "Decidido no plano".
+
 ## Riscos
 
 - **CEP lido errado num dígito.** Contido pela tabela de decisão: só passa sem
@@ -613,10 +697,12 @@ iPhone e no S21.
 Dívidas anotadas:
 
 - Os fixtures antigos têm dados reais. Sem mudança aqui.
-- O CLAUDE.md diz que a letra é gravada, e não é. Corrigido na tarefa de
-  documentação.
-- O CLAUDE.md diz que o OCR nunca rodou num Android, mas ele rodou no S21 em
-  outubro. Corrigido na tarefa de documentação.
+- O CLAUDE.md dizia que a letra é gravada, e não é. Corrigido na tarefa 26
+  (2026-12-14): `RouteController.packageFields` grava só `status`,
+  `packages`, `stops`, `adress` e `pacotesPorBairro`.
+- O CLAUDE.md dizia que o OCR nunca rodou num Android, mas ele rodou no S21 em
+  outubro. Corrigido na tarefa 26 (2026-12-14), que também diz o que continua
+  sem rodar no Android: o código de cima e a tabela.
 
 ## Plano
 
@@ -708,6 +794,8 @@ A tela continua a de hoje, mas a leitura já muda neste bloco (checkpoint A).
 **Parque Santa Maria, em Fortaleza. Respondida em 2026-11-19: apelido de Santa Maria (Fortaleza).**
 
 O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imprimem como Santa Maria. Na lista, "Parque Santa Maria" sem sufixo é o de Maracanaú. O Wesley escolheu a recomendação: em Fortaleza, "Parque Santa Maria" é apelido de Santa Maria, e nada é renomeado. As outras saídas eram "conhecido sem bairro" (a etiqueta cairia em "A conferir" e o CEP não ajudaria) e renomear o de Maracanaú (o D5 proíbe, e as rotas gravadas mudariam de barra).
+
+**Corrigido na 26 (2026-12-14), pela revisão da 21:** a premissa acima está errada. Não são só o CEP Aberto: o ViaCEP, que é a base dos Correios, também chama esses CEPs de Fortaleza de "Parque Santa Maria", então a etiqueta provavelmente imprime "Parque Santa Maria" com CEP de Fortaleza. A decisão continua certa, e por um motivo mais forte: o apelido fica em `correiosAliases`, que o caminho da etiqueta também lê. Com o CEP de Fortaleza, o nome impresso vira Santa Maria (`packageLabel_test.dart`, "o apelido da cidade do CEP vem antes do exato de outra cidade"). **Sem CEP lido, "Parque Santa Maria" continua casando com o de Maracanaú**, embora 23 dos 27 CEPs com esse nome na amostra sejam de Fortaleza. Se aparecer na 25, vira tarefa própria (25a…).
 
 ### Riscos que o plano carrega
 
@@ -1311,6 +1399,18 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - a barra de status continua legível sem AppBar;
     - **o vidro claro, visto num lugar escuro, decide a escolha do vidro.** Se ofuscar, a saída é opacidade ou tinta no `ReaderTone`, nunca um vidro escuro novo.
 
+  **Rodado em parte, em 2026-11-26** (iPhone 13, iOS 27.2.1, por cabo, debug):
+  - Passou: `flutter test` (2137 verdes, só o `widget_test.dart` de sempre), `flutter analyze` sem erro nem aviso, o grep das cores limpo. No aparelho: a barra de status legível sem AppBar, a mira entre o cartão e o painel (fonte padrão), a lanterna no canto do painel, o conflito "Joaquim Távora ou Aldeota?" indo para "A conferir", e nenhuma exceção no log.
+  - Visto e corrigido: "A 0" em vermelho cheio → tarefa 17c.
+  - **Não visto:** fonte no máximo, "lendo" na primeira leitura, o vidro claro no escuro, câmera negada → "Abrir ajustes". O iPhone pausou a carga por superaquecimento (cabo + depuração + câmera) antes deles. No S21 (2026-11-27) o `flutter run` desinstalou o iter da Play e a conexão caiu logo depois de abrir: nenhum item visto.
+  - Os itens não vistos vão para a 25, com build de release instalado uma vez e usado sem cabo (eles não precisam do log de depuração).
+
+  **S21, em 2026-12-14** (SM-G991B, debug por cabo, com a 17c):
+  - Os cinco itens que faltavam, feitos pelo Wesley: câmera negada → "Abrir ajustes" → voltar, "lendo", contadores no zero, fonte no máximo e vidro no escuro. Segundo ele, passaram. No log, a câmera voltou com permissão e não houve exceção do leitor.
+  - Tirar a permissão nos Ajustes **mata o processo** também no Android, não só no iOS: o `flutter run` perde a conexão, e `flutter attach` volta a ela.
+  - Fonte no máximo (escala 2,0): ele viu estouro em todas as telas. O único que o log identifica é o selo de status de `routeCard.dart:207`, na lista de rotas, fora do leitor. O Flutter só detalha o primeiro estouro, e os outros cinco saíram sem o widget. Fica como dívida fora desta spec.
+  - **Primeiro dado do Android para a 25**: 7 leituras, de 546 a 1563 ms (a primeira, com o aquecimento). O código de cima contou 3 pacotes, "1D=QR sim" em 3 etiquetas R, e a tabela deu bairro (`both` e `cepOnly`). Foi a primeira vez do código de cima e da tabela num Android. C e A não foram lidos, e 7 leituras não medem taxa nenhuma.
+
 **O download, antes da 18 (Wesley).** Cadastro e download em https://www.cepaberto.com/downloads/new: Ceará, partes 1–5, e cidades (`cities.csv`). Descompactar na pasta da régua, fora do repositório, e anotar a data. Ela vira o `--baixado-em` da 24 e o "baixado em" do cabeçalho do asset.
 
 - [x] **17b. A sessão esvaziada na lista da revisão volta para a câmera**
@@ -1321,6 +1421,15 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - Ficam como estão, também por decisão dele: os botões R/C/A somem quando o cartão mostra um QR que não é do Mercado Livre, e o painel mantém "Letra de …" com a câmera em erro.
   - Verificar: `flutter test test/widget/packageReader_test.dart`: Finalizar → revisão → "A conferir" → tirar o único pacote na lista → fechar → nenhuma revisão aberta, `start` da câmera chamado de novo uma vez, e o cartão de volta.
   - Arquivos: `lib/screens/packageReader.dart`, `test/widget/packageReader_test.dart`
+
+- [x] **17c. O zero não acende**
+  Visto no iPhone, no checkpoint C (2026-11-26): o painel mostrava "A 0" em vermelho cheio, porque o destaque vinha só do tipo (`emphasisOf`). Aprovado pelo Wesley em 2026-12-14.
+  - Aceite:
+    - `counterEmphasis(type, count)` em `packageStyle.dart`: com 0 pacotes, o contador fica `normal`, como o R; a partir de 1, o destaque do tipo. Vale para o A e para o C, uma regra só. É o mesmo motivo de o "?" só aparecer quando existe: um vermelho que acende sempre ensina a ser ignorado.
+    - Só a cor muda: o chip mantém o tamanho e o lugar quando o primeiro A chega.
+    - O cartão de cima e a revisão continuam com `emphasisOf`: ali sempre existe um pacote.
+  - Verificar: `flutter test test/unit/packageStyle_test.dart test/widget/packageCounterBar_test.dart`. O teste "o zero não acende, e o primeiro acende no lugar" falha com `emphasisOf(type)` no painel (conferido).
+  - Arquivos: `lib/Utils/packageStyle.dart`, `lib/widget/packageCounterBar.dart`, `test/unit/packageStyle_test.dart`, `test/widget/packageCounterBar_test.dart`, `docs/specs/leitor-de-pacotes-2.md`
 
 - [x] **18. A tabela de CEPs, com TSV escrito à mão**
   O parse do asset e o nome dos Correios → lista, testados com linhas inventadas. É a primeira tarefa depois do download.
@@ -1603,6 +1712,11 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - **1D = QR.** É preciso "1D=QR sim" em etiquetas R, C e A antes de confiar no 1D. Se der "não" em algum leiaute, o pacote lido só pelo 1D continua contando, mas entra em "A conferir" como possível duplicata.
     - A 25 só mede e anota. Cada ajuste de código que o campo pedir vira uma tarefa própria (25a, 25b…), com no máximo cinco arquivos, Aceite e Verificar, antes da 26. Vale para um limiar, uma tolerância ou a razão nova de possível duplicata do 1D.
     - O S21 confirma que os cantos do 1D e o `capture.size` estão no mesmo espaço.
+    - O que o checkpoint C não viu no iPhone: fonte do sistema no máximo, "lendo" na primeira leitura, o vidro claro no escuro (no próprio CD, que é o lugar escuro de verdade) e câmera negada → "Abrir ajustes" → voltar. No S21, os cinco foram feitos em 2026-12-14 (ver o checkpoint C).
+    - Dois builds, porque o log de leitura (`Leitura: … ms … 1D=QR …`) só existe com `kDebugMode` (`packageReader.dart`):
+      - **release**, instalado uma vez e usado sem cabo, para a carga e os itens do C, que não precisam de log. As taxas de bairro por origem saem da lista da sessão, onde cada pacote diz de onde veio o bairro. Cabo + depuração + câmera superaqueceram o iPhone no C;
+      - **debug, por cabo e em sessões curtas**, só para o tempo por leitura e o "1D=QR".
+    - No S21, conferir antes de instalar se o iter dele veio da Play: uma assinatura diferente faz o `flutter run` desinstalar o app da loja. Reinstalar da Play ao terminar.
     - Anotar na spec, por aparelho:
       - as taxas de bairro por origem;
       - a taxa do 1D;
@@ -1616,6 +1730,11 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
 
 - [ ] **26. Documentação**
   O CLAUDE.md e a spec com o que a entrega mudou e o que o campo ensinou.
+  - **Feito em 2026-12-14, antes da 25** (cada afirmação conferida no código, com arquivo e linha):
+    - no `CLAUDE.md`: a subseção "Leitor 2" com os itens abaixo, a letra que não é gravada, o Android (o OCR rodou no S21; o 1D e a tabela não), Itaitinga na descrição do projeto, e "Known incomplete work" com as quatro listas, a regra do sufixo, o "Centro" pela cidade do CEP (e o de Fortaleza sem CEP) e o segundo leiaute sem prova;
+    - na spec: "Desvios decididos durante a implementação", o comando real e o cabeçalho real (a ferramenta, rodada de novo, deu bytes iguais às duas cópias), a linha da seção 3, as duas dívidas do CLAUDE.md e a premissa do Parque Santa Maria (nota 28);
+    - três comentários velhos no código: `bairros.dart` dizia que de um "Centro" o leitor sempre tira o de Fortaleza, `cepTableAsset.dart` citava a tarefa 24 como futura, e o nome de um teste de `bairros_test.dart` dizia "três listas".
+  - **Falta, depois da 25:** o que o campo ensinar (limiares, 1D=QR nos dois aparelhos, o S21), o status final e marcar a tarefa.
   - Aceite:
     - Na seção do leitor no `CLAUDE.md` (L851), o que não é óbvio:
       - o código de cima é o `id` do QR (10 a 12 dígitos), só conta dentro da mira, e os cantos dele nunca vão para a letra;

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-`iter` — Flutter app for delivery drivers to log and track routes ("rotas") for Mercado Livre, Amazon and Shopee. Domain, UI copy and comments are in Brazilian Portuguese; keep new user-facing strings in pt-BR. Currency is BRL, addresses are neighborhoods of Fortaleza, Caucaia and Maracanaú (`bairrosDaRegiao` in `lib/Utils/bairros.dart`).
+`iter` — Flutter app for delivery drivers to log and track routes ("rotas") for Mercado Livre, Amazon and Shopee. Domain, UI copy and comments are in Brazilian Portuguese; keep new user-facing strings in pt-BR. Currency is BRL, addresses are neighborhoods of Fortaleza, Caucaia, Maracanaú and Itaitinga (`bairrosDaRegiao` in `lib/Utils/bairros.dart`).
 
 Flutter 3.41.4 / Dart SDK `^3.11.1`.
 
@@ -907,8 +907,10 @@ Livre app counts; missing either makes the package its own stop, so the error
 goes to *more* stops, which the review shows.
 
 **The recipient's data never leaves the device.** The label carries a third
-party's name, street, CEP and complement. Only bairro, letter and counts are
-saved; CEP, number and shipment id live in the session's memory. The frame goes
+party's name, street, CEP and complement. Only the bairros and the totals are
+saved (see the five fields below) — **not the letter**, nor the R/C/A counts,
+which exist on screen for the driver to type into the Mercado Livre app; CEP,
+number and shipment id live in the session's memory. The frame goes
 to a temp file (`iter_etiqueta_*`) deleted in `finally` and purged when the
 screen opens and closes. No OCR text in any log — `debugPrint` prints in release
 too. The debug-only `labelDiagnostics` reports positions, counts and yes/no; it
@@ -932,7 +934,82 @@ CD, offline, an `update` only completes when the network returns.
 **Running it on the iPhone.** Debug only attaches over a **data cable** — the
 wireless mDNS discovery failed twice — with Developer Mode on. A `flutter run`
 in the background takes `kill -USR1 <pid>` for hot reload and `-USR2` for hot
-restart; changes to the native channel need a new run.
+restart; changes to the native channel need a new run. Cable + debug + camera
+overheats the iPhone within a session (iOS paused charging mid-checkpoint), so
+long field tests run a `--release` build installed once and used unplugged —
+but the per-read log (`Leitura: … ms … 1D=QR …`) exists only under
+`kDebugMode`, so timings still need short cabled sessions.
+
+### Leitor 2: the CEP and the code on top
+
+See `docs/specs/leitor-de-pacotes-2.md`. The bairro now also comes from the
+**CEP**, through an offline table, and the barcode above the QR counts a package
+when the QR does not read. Neither needs a network, and neither saves anything
+the first reader did not.
+
+- **The code on top is the QR's `id`, 10 to 12 digits** (`_linearShipmentId`;
+  the QR's own `id` rule stays 6–20). It counts only with every corner inside
+  the aim frame and never when a QR is in the frame, and its corners never
+  reach the letter: the black "67 FSP02" boxes sit right under it. That the
+  1D equals the QR's id was **observed on the iPhone, not enforced** — the
+  debug log prints `1D=QR`, and it must read "sim" on R, C and A labels on
+  both phones before anyone relies on it.
+- **Without the "Endereço:" anchor, the CEP is read only inside the aim
+  frame**, and only when it is the one distinct labelled CEP there; otherwise
+  the next label in the pile gives its CEP to this package. With the anchor it
+  is `_cepBelow`, the first labelled CEP below it, and the frame does not
+  filter that path. The CEP gives the **city by range** (`cityOfCep` in
+  `Utils/cepTable.dart`).
+- **Matching is restricted to the city.** With a city: exact in that city
+  (list, then Correios aliases), then exact in another city — which is
+  `cidadeNaoBate`, never a match — then a fuzzy match that must be the only
+  candidate in that city's list. Without a city: exact, then unique-near over
+  all names, no aliases; when a later frame brings a CEP, the session
+  re-matches the name inside that city, so the result is what the whole label
+  would have given.
+- **The decision is recomputed from both sides' evidence on every frame**
+  (`decideBairro`, driven by `PackageSession`); only a manual choice and a
+  conflict stay stuck. Each side keeps its first read; a second, different
+  value from the same side is a conflict. **The CEP alone never beats the name
+  read on the label**: name X with a CEP saying Y goes to "A conferir", never
+  to Y.
+- **The street confirms only inside the recipient's address block**, with two
+  distinct street words of 4+ letters that are not template, street-type or
+  title words (`_neverConfirms`). Over the whole frame, the recipient's
+  surname confirmed streets.
+- **The table's names match exactly, never approximately.**
+  `correiosOverrides` (today only "São João do Tauape" → Tauape) applies on
+  the table path only; the label path uses the lists and aliases.
+- `cepTable.dart`, `bairros.dart` and `text.dart` import **no Flutter**:
+  `tool/cepTable.dart` imports them under plain `dart`, and
+  `cepTableTool_test.dart` parses their directives and fails on anything else.
+- **The table is ODbL** (CEP Aberto), and three places carry that: the asset's
+  header, a line in the review shown when any package used the table, and a
+  copy at `site/dados/ceps_rmf.tsv` on Hosting, with a test that both files
+  are byte-identical. No `LicenseRegistry`. The command that regenerates it is
+  in the spec's Commands, and its output must match both copies byte for
+  byte — that equality is what replaces the privacy grep on those two files,
+  which carry real (public) street names.
+- The asset is declared in `pubspec.yaml` as a **file**, never its folder; a
+  test checks it.
+- `loadCepTableAsset` returning `null` means **could not find out** (load or
+  decode failed) — the `getWeather` rule — and the reader goes on by the name
+  on the label. A malformed line never throws: it counts in `malformedLines`,
+  which the asset test pins at 0.
+- **Never remount the `MobileScanner`.** It is built once (`late final`) and
+  passed as a child: in debug, a new `MobileScanner.initState` stops the
+  platform camera while the controller still thinks it runs, and the preview
+  goes black.
+- **The aim frame's notifier has only paint listeners** (the clipper's
+  `reclip`, the border's `repaint`). It is written in `performLayout`; a
+  `ValueListenableBuilder` on it would schedule a build during layout.
+  `_onDetect` reads `.value` without listening.
+- **With the camera denied, `resumed` restarts it only once, and only after
+  "Abrir ajustes"**: the Android permission dialog itself causes `inactive` →
+  `resumed`, so restarting on every one loops the dialog. With permission,
+  every `resumed` restarts it (outside the review).
+- A counter at **zero does not light** (`counterEmphasis`): "A 0" in solid red
+  asked for attention to something that does not exist.
 
 ## Widget tests cannot tell you whether text fits
 
@@ -1134,16 +1211,33 @@ Two files are intentionally empty placeholders: `lib/route.dart` and
   anchor, stripe below the QR. A second layout, seen on C labels (QR on the left,
   no "Endereço:" line, CEP to the right of the QR), reads the QR and sometimes
   the letter but not the address; it needs a photo of that label before the
-  parser can learn it. `fortaleza_bairros` misses at least 17 official bairros
-  (Castelão, José Bonifácio, Monte Castelo…) and mixes duplicates (José Walter /
-  Prefeito José Walter). Caucaia and Maracanaú have their own lists, and a name
-  that exists in more than one city carries the city after a hyphen
-  (`Centro - Caucaia`) so the charts do not merge them — but the reader reads
-  the bairro, never the city, so a Caucaia "Centro" is recorded as Fortaleza's.
-  The reader can only return names `bairrosDaRegiao` holds. Routes saved before
-  with just "Caucaia", "Maracanaú" or "Ancuri" keep that name, which is no
-  longer in the picker and cannot be unticked when editing. The Android
-  side of the OCR channel has never run on a device.
+  parser can learn it. The anchor-less CEP path (leitor 2) does not care where
+  the CEP sits, so it *should* read that layout's CEP when it is the only one in
+  the aim frame — no fixture, test or photo proves it yet.
+- Four city lists: Fortaleza 138 names (Ancuri back in it, plus the bairros the
+  old list missed — José Bonifácio, Monte Castelo…), Caucaia 67, Maracanaú 40,
+  Itaitinga 19. Duplicates are still mixed in (José Walter / Prefeito José
+  Walter), and Castelão exists only as the alias "Boa Vista-Castelão" → Boa
+  Vista. A name in more than one city carries the city after a hyphen
+  (`Centro - Caucaia`) so the charts do not merge them. Fortaleza never takes
+  the suffix, and nothing already stored is renamed, so the name that arrives
+  later takes it: Maracanaú's "Boa Esperança" stays bare and Itaitinga's is
+  "Boa Esperança - Itaitinga" (`bairros_test.dart` lists the exception).
+  With a CEP read, its city decides which "Centro" it is; **without one, the
+  reader still records Fortaleza's**. The reader can only return names
+  `bairrosDaRegiao` holds. Routes saved before with just "Caucaia" or
+  "Maracanaú" keep that name, which is not in the picker and cannot be
+  unticked when editing.
+- The OCR channel has run on Android (the S21, in October). The code on top
+  and the CEP table ran there for the first time on 2026-12-14 — 7 reads, "1D=QR
+  sim" on R labels only — which proves they work, not how well. Task 25 of
+  `leitor-de-pacotes-2.md` (≥30 labels per phone at the CD, iPhone and S21) is
+  the measurement. Revoking the camera permission in Settings kills the
+  process on Android too, so `flutter run` loses the device; `flutter attach`
+  picks it back up.
+- At the system's maximum font (Android scale 2.0) most screens overflow. The
+  one the log names is the status pill in `routeCard.dart:207`; Flutter prints
+  only the first overflow in full, so the others are unattributed.
 - The Amigos tab has all three sub-screens working (friends/invites/search,
   ranking, feed with posts, likes, comments, blocking and reporting). What is
   left there is **App Check plus a billing budget and alert** — the one item

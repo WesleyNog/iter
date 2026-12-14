@@ -66,16 +66,19 @@ void main() {
   // Invariantes da lista. Todas valem hoje; o que as quebrar é um nome que se
   // fundiu em silêncio, ou um apelido que nunca seria alcançado.
   group('invariantes', () {
-    test('bairrosDaRegiao tem todos os nomes das três listas, sem fundir', () {
-      // A soma é calculada, nunca escrita: acrescentar nomes (D5) não quebra
-      // o teste, mas dois nomes iguais em cidades diferentes viram um só no
-      // Set e somem de uma das barras.
-      final total = RegionCity.values.fold<int>(
-        0,
-        (sum, city) => sum + city.bairros.length,
-      );
-      expect(bairrosDaRegiao.length, total);
-    });
+    test(
+      'bairrosDaRegiao tem todos os nomes de todas as cidades, sem fundir',
+      () {
+        // A soma é calculada, nunca escrita: acrescentar nomes (D5) não quebra
+        // o teste, mas dois nomes iguais em cidades diferentes viram um só no
+        // Set e somem de uma das barras.
+        final total = RegionCity.values.fold<int>(
+          0,
+          (sum, city) => sum + city.bairros.length,
+        );
+        expect(bairrosDaRegiao.length, total);
+      },
+    );
 
     test('dentro de uma cidade, nenhum nome tem a chave de outro', () {
       for (final city in RegionCity.values) {
