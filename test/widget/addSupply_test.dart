@@ -49,6 +49,7 @@ Future<void> _pump(
   Future<StationChoice?> Function(BuildContext, StationChoice?)? stationPicker,
   Supply? supply,
   Future<void> Function(String uid, Supply supply)? updater,
+  Future<List<Supply>> Function()? suppliesLoader,
 }) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1.0;
@@ -73,6 +74,7 @@ Future<void> _pump(
         stationPicker: stationPicker,
         supply: supply,
         updater: updater,
+        suppliesLoader: suppliesLoader,
       ),
       // O caminho de salvamento passa por `EasyLoading.show`, e o overlay dele
       // é instalado por este builder — como em `main.dart`.
@@ -982,6 +984,139 @@ void main() {
 
       await tapSave(tester);
       expect(edicao.supply!.station, isNull);
+    });
+
+    group('a oferta ao veículo', () {
+      // R$ 1,10 no cadastro: o kWh de casa.
+      final cadastrado = _vehicle(
+        id: 'ev',
+        nickname: 'Dolphin',
+        fuel: FuelType.eletrico,
+        fuelPrice: 1.10,
+      );
+
+      Supply anterior(String id, int daysAgo, {double? odometer}) {
+        final day = _today();
+        return Supply(
+          id: id,
+          vehicleId: 'ev',
+          value: 30,
+          liters: 30,
+          fuel: SupplyFuel.eletrico,
+          odometer: odometer,
+          date: DateTime(
+            day.year,
+            day.month,
+            day.day - daysAgo,
+            21,
+          ).toIso8601String(),
+          createdAt: day.toIso8601String(),
+        );
+      }
+
+      Finder inDialog(Finder finder) =>
+          find.descendant(of: find.byType(AlertDialog), matching: finder);
+
+      Future<void> register(
+        WidgetTester tester, {
+        required String value,
+        String? odometer,
+      }) async {
+        await tester.enterText(find.byKey(const Key('supply-value')), value);
+        await tester.enterText(find.byKey(const Key('supply-liters')), '30');
+        if (odometer != null) {
+          await tester.enterText(
+            find.byKey(const Key('supply-odometer')),
+            odometer,
+          );
+        }
+        await tester.tap(find.byKey(const Key('supply-save')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> dismiss(WidgetTester tester) async {
+        await tester.tap(find.text('Agora não'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 10));
+      }
+
+      // Em casa o kWh custa perto de R$ 1, no carregador rápido passa de
+      // R$ 2: o preço da última recarga dobraria a provisão de quem carrega
+      // quase sempre em casa.
+      testWidgets('o preço é a média de 30 dias, e não o desta recarga', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          vehicles: [cadastrado],
+          active: cadastrado,
+          saver: _Gravacao().call,
+          suppliesLoader: () async => [anterior('a', 10), anterior('b', 3)],
+        );
+
+        // R$ 75 por 30 kWh: R$ 2,50 o kWh, no carregador rápido.
+        await register(tester, value: '7500');
+
+        expect(inDialog(find.text('Preço do kWh')), findsOneWidget);
+        // (30 + 30 + 75) ÷ 90 kWh
+        expect(
+          inDialog(find.text('R\$ 1,10/kWh  →  R\$ 1,5000/kWh')),
+          findsOneWidget,
+        );
+        expect(
+          inDialog(find.text('Média de 3 recargas nos últimos 30 dias.')),
+          findsOneWidget,
+        );
+        expect(inDialog(find.textContaining('2,5000')), findsNothing);
+
+        await dismiss(tester);
+      });
+
+      testWidgets('com menos de 3 recargas, o preço não é oferecido', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          vehicles: [cadastrado],
+          active: cadastrado,
+          saver: _Gravacao().call,
+          suppliesLoader: () async => [anterior('a', 10)],
+        );
+
+        await register(tester, value: '7500');
+        await tester.pump(const Duration(seconds: 10));
+
+        expect(find.text('Atualizar o cadastro?'), findsNothing);
+      });
+
+      // Uma recarga esquecida em casa faz o carro parecer mais econômico sem o
+      // app perceber: a contagem lembra de conferir.
+      testWidgets('o km/kWh oferecido diz em quantas recargas se baseia', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          vehicles: [cadastrado],
+          active: cadastrado,
+          saver: _Gravacao().call,
+          suppliesLoader: () async => [
+            anterior('a', 10, odometer: 1000),
+            anterior('b', 5, odometer: 1200),
+          ],
+        );
+
+        await register(tester, value: '3300', odometer: '1400');
+
+        expect(inDialog(find.text('Consumo (Elétrico)')), findsOneWidget);
+        // 400 km ÷ 60 kWh: os kWh da primeira encheram a bateria de antes.
+        expect(
+          inDialog(find.text('10,00 km/kWh  →  6,67 km/kWh')),
+          findsOneWidget,
+        );
+        expect(inDialog(find.text('Medido em 3 recargas.')), findsOneWidget);
+
+        await dismiss(tester);
+      });
     });
   });
 

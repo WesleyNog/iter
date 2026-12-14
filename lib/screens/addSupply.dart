@@ -435,13 +435,20 @@ class _AddSupplyState extends State<AddSupply> {
     await StationController.report(supply, uid);
   }
 
-  /// O consumo medido deste veículo com este combustível, depois de salvar.
-  Future<EconomyResult?> _economyFor(Vehicle vehicle, SupplyFuel fuel) async {
+  /// Os registros gravados, com [saved] garantidamente entre eles — e na
+  /// versão que acabou de ser salva. A média do kWh pede "a de agora
+  /// incluída", e na edição a versão lida poderia ser a anterior. `null` é
+  /// "não deu para ler".
+  Future<List<Supply>?> _savedSupplies(Supply saved) async {
     try {
       final loader = widget.suppliesLoader ??
           () => SupplyController.fetchAll(widget.uid);
 
-      return measuredEconomy(await loader(), vehicleId: vehicle.id)[fuel];
+      return [
+        for (final supply in await loader())
+          if (supply.id != saved.id) supply,
+        saved,
+      ];
     } catch (e) {
       debugPrint('Não foi possível medir o consumo: $e');
       return null;
@@ -459,11 +466,31 @@ class _AddSupplyState extends State<AddSupply> {
     final vehicle = _vehicle;
     if (vehicle == null) return;
 
-    final price = shouldOfferPriceUpdate(vehicle, supply)
-        ? supply.pricePerLiter
-        : null;
+    final supplies = await _savedSupplies(supply);
+    final energy = supply.fuel.isEnergy;
 
-    final result = await _economyFor(vehicle, supply.fuel);
+    // Na recarga, a média ponderada dos últimos 30 dias: em casa o kWh custa
+    // perto de R$ 1, no carregador rápido passa de R$ 2, e a última recarga
+    // não descreve onde ele carrega de verdade. Ver
+    // `docs/specs/recarga-eletrica.md`, regra 4.
+    final average = energy && supplies != null
+        ? averageEnergyPrice(
+            supplies,
+            vehicleId: vehicle.id,
+            now: DateTime.now(),
+          )
+        : null;
+    final price = energy
+        ? (average != null && shouldOfferEnergyPrice(vehicle, average.price)
+              ? average.price
+              : null)
+        : (shouldOfferPriceUpdate(vehicle, supply)
+              ? supply.pricePerLiter
+              : null);
+
+    final result = supplies == null
+        ? null
+        : measuredEconomy(supplies, vehicleId: vehicle.id)[supply.fuel];
     final economy = result?.economy;
     final consumption =
         (economy != null && shouldOfferConsumptionUpdate(vehicle, economy))
@@ -489,19 +516,25 @@ class _AddSupplyState extends State<AddSupply> {
           children: [
             if (price != null)
               _updateLine(
-                'Preço do litro',
-                '${formatRate(price)}/L',
+                energy ? 'Preço do kWh' : 'Preço do litro',
+                '${formatRate(price)}/${supply.fuel.unit}',
                 vehicle.fuelPrice == null
                     ? null
-                    : '${CurrencyFormatterHelper.formatMoney(vehicle.fuelPrice!)}/L',
+                    : '${CurrencyFormatterHelper.formatMoney(vehicle.fuelPrice!)}/${supply.fuel.unit}',
+                note: average == null
+                    ? null
+                    : 'Média de ${average.recharges} recargas nos últimos 30 dias.',
               ),
             if (consumption != null)
               _updateLine(
                 'Consumo (${supply.fuel.label})',
-                formatEconomy(consumption),
+                formatEconomy(consumption, fuel: supply.fuel),
                 vehicle.consumption == null
                     ? null
-                    : formatEconomy(vehicle.consumption!),
+                    : formatEconomy(vehicle.consumption!, fuel: supply.fuel),
+                // Uma recarga esquecida em casa faz o carro parecer mais
+                // econômico sem o app perceber: a contagem lembra de conferir.
+                note: energy ? 'Medido em ${economy!.fills} recargas.' : null,
               ),
             const SizedBox(height: 12),
             Text(
@@ -542,7 +575,12 @@ class _AddSupplyState extends State<AddSupply> {
     }
   }
 
-  Widget _updateLine(String label, String medido, String? atual) {
+  Widget _updateLine(
+    String label,
+    String medido,
+    String? atual, {
+    String? note,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(
@@ -553,6 +591,11 @@ class _AddSupplyState extends State<AddSupply> {
             atual == null ? medido : '$atual  →  $medido',
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
           ),
+          if (note != null)
+            Text(
+              note,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
         ],
       ),
     );
@@ -570,7 +613,9 @@ class _AddSupplyState extends State<AddSupply> {
       showNotification(
         context: context,
         type: 'info',
-        msg: 'Consumo medido: ${formatEconomy(economy.kmPerLiter)} '
+        msg:
+            'Consumo medido: '
+            '${formatEconomy(economy.kmPerLiter, fuel: supply.fuel)} '
             '(${supply.fuel.label}).',
       );
       return;
@@ -582,7 +627,7 @@ class _AddSupplyState extends State<AddSupply> {
     showNotification(
       context: context,
       type: 'info',
-      msg: economyGapMessage(gap, result.missing),
+      msg: economyGapMessage(gap, result.missing, fuel: supply.fuel),
     );
   }
 

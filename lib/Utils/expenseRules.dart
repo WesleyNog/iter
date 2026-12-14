@@ -46,6 +46,10 @@ const _priceEpsilon = 0.005;
 /// combustível para a escolha ser informada.
 bool shouldOfferPriceUpdate(Vehicle? vehicle, Supply supply) {
   if (vehicle == null) return false;
+  // A recarga oferece a média de 30 dias ([averageEnergyPrice]), e nunca o
+  // preço de uma recarga só: o kWh de casa e o do carregador rápido diferem
+  // pelo dobro.
+  if (supply.fuel.isEnergy) return false;
 
   final price = supply.pricePerLiter;
   if (price == null || price <= 0) return false;
@@ -252,4 +256,17 @@ const energyPriceMinimum = 3;
 
   if (count < energyPriceMinimum) return null;
   return (price: paid / kwh, recharges: count);
+}
+
+/// Se vale oferecer ao cadastro a média do kWh de [averageEnergyPrice].
+///
+/// Só para veículo elétrico, só com média positiva (só recargas grátis dariam
+/// R$ 0 por kWh, e uma provisão zerada), e só quando ela difere do que o
+/// cadastro já tem.
+bool shouldOfferEnergyPrice(Vehicle? vehicle, double average) {
+  if (vehicle == null || vehicle.fuel != FuelType.eletrico) return false;
+  if (average <= 0) return false;
+
+  final current = vehicle.fuelPrice;
+  return current == null || (current - average).abs() >= _priceEpsilon;
 }

@@ -346,7 +346,16 @@ recomendação:
     casa; editar reabre como estava.
   - Verificar: `addSupply_test.dart`, os testes de hoje inclusos.
   - Arquivos: `addSupply.dart`, `supply.dart`.
-- [ ] **3. A oferta ao veículo**
+- [x] **3. A oferta ao veículo** *(2026-12-14: 5 testes de regra e 3 do
+  diálogo, os primeiros testes de widget da oferta. `shouldOfferPriceUpdate`
+  passou a recusar recarga, para o preço de uma recarga só nunca chegar ao
+  cadastro por engano, e `shouldOfferEnergyPrice` decide sobre a média, só
+  para veículo elétrico e nunca com média zero. A lista lida depois de
+  salvar passa a ter sempre a versão recém-salva, que é o "a de agora
+  incluída" da regra 4. A oferta do km/kWh diz "Medido em N recargas.",
+  sem o "desde 01/12" do exemplo: a data da primeira recarga não está no
+  `FuelEconomy`, e acrescentá-la mexeria em todo lugar que monta esse
+  registro. O combustível líquido oferece o mesmo de antes)*
   - Aceite: na recarga, o preço oferecido é a média de 30 dias; o km/kWh
     oferecido diz em quantas recargas se baseia.
   - Verificar: `addSupply_test.dart`, `expenseRules_test.dart`.

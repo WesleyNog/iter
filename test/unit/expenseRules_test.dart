@@ -318,10 +318,11 @@ void main() {
     });
 
     test('a recarga grátis entra, e puxa a média para baixo', () {
-      final average = averageEnergyPrice([
-        ...tres,
-        recarga('d', '2026-12-12T21:00:00.000', value: 0, kwh: 45),
-      ], vehicleId: 'ev', now: now)!;
+      final average = averageEnergyPrice(
+        [...tres, recarga('d', '2026-12-12T21:00:00.000', value: 0, kwh: 45)],
+        vehicleId: 'ev',
+        now: now,
+      )!;
 
       expect(average.price, closeTo(135 / 135, 1e-9));
       expect(average.recharges, 4);
@@ -329,20 +330,25 @@ void main() {
 
     test('sem kWh não entra, nem na contagem', () {
       expect(
-        averageEnergyPrice([
-          ...tres.take(2),
-          recarga('d', '2026-12-12T21:00:00.000', kwh: null),
-        ], vehicleId: 'ev', now: now),
+        averageEnergyPrice(
+          [...tres.take(2), recarga('d', '2026-12-12T21:00:00.000', kwh: null)],
+          vehicleId: 'ev',
+          now: now,
+        ),
         isNull,
       );
     });
 
     test('a janela começa 30 dias antes, à meia-noite, e inclui a borda', () {
-      final average = averageEnergyPrice([
-        ...tres,
-        recarga('borda', '2026-11-14T08:00:00.000', value: 60),
-        recarga('fora', '2026-11-13T23:00:00.000', value: 300),
-      ], vehicleId: 'ev', now: now)!;
+      final average = averageEnergyPrice(
+        [
+          ...tres,
+          recarga('borda', '2026-11-14T08:00:00.000', value: 60),
+          recarga('fora', '2026-11-13T23:00:00.000', value: 300),
+        ],
+        vehicleId: 'ev',
+        now: now,
+      )!;
 
       expect(average.recharges, 4);
       expect(average.price, closeTo(195 / 120, 1e-9));
@@ -350,27 +356,70 @@ void main() {
 
     test('outro veículo e combustível líquido ficam de fora', () {
       expect(
-        averageEnergyPrice([
-          ...tres.take(2),
-          recarga('outro', '2026-12-12T21:00:00.000', vehicleId: 'v2'),
-          recarga(
-            'gasolina',
-            '2026-12-12T21:00:00.000',
-            fuel: SupplyFuel.gasolina,
-          ),
-        ], vehicleId: 'ev', now: now),
+        averageEnergyPrice(
+          [
+            ...tres.take(2),
+            recarga('outro', '2026-12-12T21:00:00.000', vehicleId: 'v2'),
+            recarga(
+              'gasolina',
+              '2026-12-12T21:00:00.000',
+              fuel: SupplyFuel.gasolina,
+            ),
+          ],
+          vehicleId: 'ev',
+          now: now,
+        ),
         isNull,
       );
     });
 
     test('data ilegível fica de fora em vez de lançar', () {
       expect(
-        averageEnergyPrice([
-          ...tres.take(2),
-          recarga('corrompida', ''),
-        ], vehicleId: 'ev', now: now),
+        averageEnergyPrice(
+          [...tres.take(2), recarga('corrompida', '')],
+          vehicleId: 'ev',
+          now: now,
+        ),
         isNull,
       );
+    });
+  });
+
+  group('shouldOfferEnergyPrice — a média do kWh no cadastro', () {
+    final dolphin = _flexFit(fuel: FuelType.eletrico);
+
+    test('oferece a média que difere do cadastro', () {
+      expect(shouldOfferEnergyPrice(dolphin, 1.5), isTrue);
+    });
+
+    test('não oferece o que o cadastro já tem', () {
+      expect(shouldOfferEnergyPrice(dolphin, 7.001), isFalse);
+    });
+
+    // Só recargas grátis dariam R$ 0 por kWh, e uma provisão zerada.
+    test('não oferece média zero', () {
+      expect(shouldOfferEnergyPrice(dolphin, 0), isFalse);
+    });
+
+    test('só para veículo elétrico', () {
+      expect(shouldOfferEnergyPrice(_flexFit(), 1.5), isFalse);
+      expect(shouldOfferEnergyPrice(null, 1.5), isFalse);
+    });
+
+    // O preço de uma recarga só nunca vai ao cadastro: em casa e no
+    // carregador rápido o kWh difere pelo dobro.
+    test('o preço de uma recarga só não é oferecido', () {
+      final recarga = Supply(
+        id: 'r1',
+        vehicleId: 'v1',
+        value: 75,
+        liters: 30,
+        fuel: SupplyFuel.eletrico,
+        date: '2026-12-14T21:00:00.000',
+        createdAt: '2026-12-14T21:00:00.000',
+      );
+
+      expect(shouldOfferPriceUpdate(dolphin, recarga), isFalse);
     });
   });
 }
