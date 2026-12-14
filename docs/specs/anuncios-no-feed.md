@@ -112,6 +112,28 @@ build novo — a `1.3.0+8` da loja passou a receber anúncio real sozinha:
    de salvar, o AdMob levou ~1 dia para reler.
 3. **Revisão** → "Verificado" + "Pronta" em 18/11.
 
+### 14/12: o "resolvido" de 18/11 não se confirmou — o servidor responde 403
+
+O "Pronta" de 18/11 foi lido no console, e ninguém viu o anúncio no aparelho.
+Em 14/12 o dono relatou o mesmo sintoma na produção, e:
+
+- **Os relatórios do AdMob não têm uma única solicitação**: rede da AdMob,
+  últimos 30 dias, conta inteira, sem filtro; e mediação, `feed-banner`, de
+  01/10 a 14/12. Pedido sem preenchimento seria contado, com taxa de
+  correspondência baixa: zero quer dizer que nenhum pedido foi aceito.
+- **O log da `1.3.0+8` da Play no S21** (`adb logcat -s flutter Ads`):
+  `LoadAdError(code: 3, message: Received error HTTP response code: 403,
+  responseId: null, adapterResponses: [])`. O pedido sai, com os blocos reais,
+  e o servidor de anúncios recusa antes de leiloar.
+- Conferidos e certos: o App ID do manifesto (`~8362440786`) e o bloco
+  (`…/9628305478`) são os do app Android no console, que está "Pronta",
+  "Veiculação ativada" e "Verificado".
+
+O código 3 aqui não é "sem preenchimento": é o 403 que o SDK embrulha nele. Com
+app e blocos certos, a recusa é da **conta** — o que o console mostra no sino,
+na Central de políticas e em Pagamentos (verificação de identidade e de
+endereço). Nada no código muda isso.
+
 ## O que destrava a etapa 2 — e onde cada item está
 
 1. ~~O `release` do Android assina com a chave de debug.~~ **Resolvido em
