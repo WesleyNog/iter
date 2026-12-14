@@ -2,6 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:iter/Utils/bairros.dart';
 import 'package:iter/Utils/text.dart';
 
+/// A regra das duas buscas de bairro — a de vários, do formulário da rota e
+/// da revisão do leitor, e a de um só, do leitor: sem acento, sem caixa e sem
+/// espaço, então "jose walter" acha "José Walter" e "maracanau" acha
+/// "Maracanaú". [key] já passou por [normalizeKey]; vazia mostra tudo.
+///
+/// Uma função para as duas porque a de vários comparava letra por letra,
+/// enquanto a de um só já ignorava acento — escrita duas vezes, uma ficou para
+/// trás.
+bool bairroMatchesSearch(String bairro, String key) =>
+    key.isEmpty || normalizeKey(bairro).contains(key);
+
 void showBairrosMultiSelect(
   BuildContext context,
   List<String> bairros,
@@ -44,13 +55,10 @@ void showBairrosMultiSelect(
                     ),
                   ),
                   onChanged: (value) {
+                    final key = normalizeKey(value);
                     setModalState(() {
                       filteredBairros = bairros
-                          .where(
-                            (bairro) => bairro.toLowerCase().contains(
-                              value.toLowerCase(),
-                            ),
-                          )
+                          .where((bairro) => bairroMatchesSearch(bairro, key))
                           .toList();
                     });
                   },
@@ -172,7 +180,7 @@ class _BairroPickerState extends State<_BairroPicker> {
     for (final section in _sections) {
       final names = [
         for (final bairro in section.bairros)
-          if (_key.isEmpty || normalizeKey(bairro).contains(_key)) bairro,
+          if (bairroMatchesSearch(bairro, _key)) bairro,
       ];
       if (names.isEmpty) continue;
       if (section.title case final title?) {
