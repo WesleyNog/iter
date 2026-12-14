@@ -22,12 +22,31 @@ import 'package:uuid/uuid.dart';
 /// Passar um [vehicle] preenche os campos e salva com o **mesmo id**, então o
 /// `set` do controller substitui o documento em vez de criar outro.
 class AddVehicle extends StatefulWidget {
-  const AddVehicle({super.key, required this.uid, this.vehicle});
+  const AddVehicle({
+    super.key,
+    required this.uid,
+    this.vehicle,
+    this.modelsLoader,
+    this.imageChecker,
+    this.saver,
+  });
 
   final String uid;
 
   /// Veículo existente = modo edição. `null` = cadastro novo.
   final Vehicle? vehicle;
+
+  /// Os modelos de uma marca. `null` é a FIPE (`FipeService.models`); os
+  /// testes passam uma lista.
+  final Future<List<FipeItem>?> Function(VehicleType type, String brandCode)?
+  modelsLoader;
+
+  /// Se a CDN tem imagem para a URL. `null` é `imaginHasImage`.
+  final Future<bool?> Function(String url)? imageChecker;
+
+  /// Grava o veículo. `null` é o Firestore, com o `ensureActive` do primeiro
+  /// veículo ([_AddVehicleState._persist]).
+  final Future<void> Function(String uid, Vehicle vehicle)? saver;
 
   bool get isEditing => vehicle != null;
 
@@ -141,13 +160,16 @@ class _AddVehicleState extends State<AddVehicle> {
       // e o picker cai direto no campo de texto livre.
       load: () => brand.code.isEmpty
           ? Future.value(null)
-          : FipeService.models(_type, brand.code),
+          : (widget.modelsLoader ?? FipeService.models)(_type, brand.code),
     );
     if (chosen == null) return;
 
     setState(() {
       _model = chosen;
       _year = null;
+      // O render confirmado era do modelo anterior: trocar o Sandero pelo
+      // Stepway deixava a miniatura no carro velho. A foto do dono fica.
+      _clearSuggestedImage();
     });
 
     await _suggestImage();
@@ -192,7 +214,7 @@ class _AddVehicleState extends State<AddVehicle> {
     if (url == null) return; // moto, ou nome de onde não sai família
 
     setState(() => _checkingImage = true);
-    final has = await imaginHasImage(url);
+    final has = await (widget.imageChecker ?? imaginHasImage)(url);
     if (!mounted) return;
 
     setState(() {
@@ -296,6 +318,53 @@ class _AddVehicleState extends State<AddVehicle> {
     createdAt: widget.vehicle?.createdAt ?? '',
   );
 
+  /// Salvar com o render sugerido sem resposta: `true` grava, `false` salva
+  /// sem ele, `null` (fechou o diálogo) não salva.
+  Future<bool?> _askPendingImage(String url) => showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('É esse o seu carro?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 120,
+            child: Image.network(
+              url,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'A imagem sugerida ainda não foi confirmada. Ela só aparece na '
+            'lista e no ícone do veículo se for o seu carro.',
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const Key('vehicle-image-save-skip'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Salvar sem imagem'),
+        ),
+        TextButton(
+          key: const Key('vehicle-image-save-confirm'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Sim, é ele'),
+        ),
+      ],
+    ),
+  );
+
+  /// O caminho real de [AddVehicle.saver].
+  static Future<void> _persist(String uid, Vehicle vehicle) async {
+    await VehicleController.save(uid, vehicle);
+    // O primeiro veículo vira o ativo sozinho: pedir mais um toque para usar
+    // o único carro que existe seria cerimônia.
+    await VehicleController.ensureActive(uid);
+  }
+
   Future<void> _save() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
@@ -306,6 +375,18 @@ class _AddVehicleState extends State<AddVehicle> {
         msg: 'Escolha a marca e o modelo do veículo.',
       );
       return;
+    }
+
+    // A sugestão sem resposta era descartada calada: o render aparecia no topo
+    // e não na miniatura. Nada é gravado sem o "Sim", então pergunta aqui.
+    final pending = _pendingImageUrl;
+    if (pending != null) {
+      final confirmed = await _askPendingImage(pending);
+      if (!mounted || confirmed == null) return;
+      setState(() {
+        if (confirmed) _imageUrl = pending;
+        _pendingImageUrl = null;
+      });
     }
 
     final now = DateTime.now().toIso8601String();
@@ -333,18 +414,13 @@ class _AddVehicleState extends State<AddVehicle> {
     EasyLoading.show(status: 'Salvando veículo...').ignore();
 
     try {
-      await VehicleController.save(widget.uid, vehicle);
-      // O primeiro veículo vira o ativo sozinho: pedir mais um toque para usar
-      // o único carro que existe seria cerimônia.
-      await VehicleController.ensureActive(widget.uid);
+      await (widget.saver ?? _persist)(widget.uid, vehicle);
 
       if (!mounted) return;
       showNotification(
         context: context,
         type: 'success',
-        msg: widget.isEditing
-            ? 'Veículo atualizado!'
-            : 'Veículo cadastrado!',
+        msg: widget.isEditing ? 'Veículo atualizado!' : 'Veículo cadastrado!',
       );
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -629,8 +705,7 @@ class _AddVehicleState extends State<AddVehicle> {
                 key: const Key('vehicle-fuel-price'),
                 controller: _fuelPrice,
                 keyboardType: TextInputType.number,
-                inputFormatters:
-                    CurrencyFormatterHelper.getCurrencyFormatter(),
+                inputFormatters: CurrencyFormatterHelper.getCurrencyFormatter(),
                 decoration: InputDecoration(
                   labelText: _fuel == FuelType.eletrico
                       ? 'Preço do kWh'

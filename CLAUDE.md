@@ -199,7 +199,11 @@ the demo `customer=img` watermarks. Two filters, because neither is enough:
 `imaginHasImage()` drops "I don't have that vehicle", and the user's
 "É esse o seu carro?" drops "I have one, but it's the wrong car" — asking for
 `honda/cg` answers `found=true` with a Honda Pilot. Motorcycles always return
-`null`. Never store `imageUrl` before the user confirms.
+`null`. Never store `imageUrl` before the user confirms — and never drop an
+unanswered suggestion in silence either: saving with one pending asks again
+(the render showed in the form and not in the thumbnail, which read as an API
+bug). Picking another model clears the confirmed render, which described the
+previous model; the owner's photo stays.
 
 `image_picker` is the only dependency this feature added. Photos go to
 Firestore as base64 (`maxWidth: 800, imageQuality: 70`, refused above 700 KB),

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iter/Utils/carImage.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/addVehicle.dart';
+import 'package:iter/services/fipe.dart';
 
 /// O formulário sem rede e sem Firestore: nada em `initState` toca em nenhum
 /// dos dois, só as ações do usuário — e nenhum teste aqui as dispara.
@@ -11,7 +14,9 @@ Future<void> _pump(WidgetTester tester, {Vehicle? vehicle}) async {
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
-    MaterialApp(home: AddVehicle(uid: 'u1', vehicle: vehicle)),
+    MaterialApp(
+      home: AddVehicle(uid: 'u1', vehicle: vehicle),
+    ),
   );
   await tester.pump();
 }
@@ -79,10 +84,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('part-life-0')), '');
     await tester.pump();
 
-    expect(
-      _text(tester, 'vehicle-missing-parts'),
-      contains('Óleo'),
-    );
+    expect(_text(tester, 'vehicle-missing-parts'), contains('Óleo'));
     // E o total cai só o que a peça valia, sem fingir que ela entrou.
     expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7993 / km');
   });
@@ -138,4 +140,221 @@ void main() {
       isNotNull,
     );
   });
+
+  // A imagem que sumia: o render aparecia no cadastro e não na miniatura.
+  group('a imagem do render', () {
+    testWidgets(
+      'trocar o modelo apaga o render confirmado do modelo anterior',
+      (tester) async {
+        // Trocar o Sandero velho pelo Stepway novo no mesmo cadastro deixava a
+        // miniatura no carro velho: o render confirmado descreve outro modelo.
+        final saved = _Gravacao();
+        await _pumpForImage(
+          tester,
+          vehicle: _sandero(imageUrl: _sanderoUrl),
+          hasImage: false,
+          saver: saved.call,
+        );
+
+        await _pickModel(tester, _stepway.name);
+        await _tapSave(tester);
+
+        expect(saved.chamadas, 1);
+        expect(saved.vehicle!.modelName, _stepway.name);
+        expect(saved.vehicle!.imageUrl, isNull);
+      },
+    );
+
+    testWidgets('trocar o modelo mantém a foto do dono', (tester) async {
+      final saved = _Gravacao();
+      await _pumpForImage(
+        tester,
+        vehicle: _sandero(photoBase64: _photo),
+        hasImage: true,
+        saver: saved.call,
+      );
+
+      await _pickModel(tester, _stepway.name);
+      await _tapSave(tester);
+
+      expect(saved.vehicle!.photoBase64, _photo);
+      expect(saved.vehicle!.imageUrl, isNull);
+    });
+
+    testWidgets('salvar com a sugestão sem resposta pergunta, e "Sim" grava', (
+      tester,
+    ) async {
+      // O caso do Stepway: o render aparecia no topo, ele salvava sem tocar em
+      // "Sim", e a imagem era descartada calada.
+      final saved = _Gravacao();
+      await _pumpForImage(
+        tester,
+        vehicle: _sandero(),
+        hasImage: true,
+        saver: saved.call,
+      );
+
+      await _pickModel(tester, _stepway.name);
+      await tester.tap(find.byKey(const Key('vehicle-save')));
+      await tester.pumpAndSettle();
+
+      expect(saved.chamadas, 0);
+      await tester.tap(find.byKey(const Key('vehicle-image-save-confirm')));
+      await _settleToast(tester);
+
+      expect(saved.chamadas, 1);
+      expect(saved.vehicle!.imageUrl, _stepwayUrl);
+    });
+
+    testWidgets('na pergunta ao salvar, "Salvar sem imagem" salva sem ela', (
+      tester,
+    ) async {
+      final saved = _Gravacao();
+      await _pumpForImage(
+        tester,
+        vehicle: _sandero(),
+        hasImage: true,
+        saver: saved.call,
+      );
+
+      await _pickModel(tester, _stepway.name);
+      await tester.tap(find.byKey(const Key('vehicle-save')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('vehicle-image-save-skip')));
+      await _settleToast(tester);
+
+      expect(saved.chamadas, 1);
+      expect(saved.vehicle!.imageUrl, isNull);
+    });
+
+    testWidgets('fechar a pergunta ao salvar não salva', (tester) async {
+      final saved = _Gravacao();
+      await _pumpForImage(
+        tester,
+        vehicle: _sandero(),
+        hasImage: true,
+        saver: saved.call,
+      );
+
+      await _pickModel(tester, _stepway.name);
+      await tester.tap(find.byKey(const Key('vehicle-save')));
+      await tester.pumpAndSettle();
+      // Tocar fora do diálogo.
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      expect(saved.chamadas, 0);
+      expect(find.byKey(const Key('vehicle-save')), findsOneWidget);
+    });
+
+    testWidgets('"Sim" no topo grava sem perguntar de novo', (tester) async {
+      final saved = _Gravacao();
+      await _pumpForImage(
+        tester,
+        vehicle: _sandero(),
+        hasImage: true,
+        saver: saved.call,
+      );
+
+      await _pickModel(tester, _stepway.name);
+      await tester.tap(find.byKey(const Key('vehicle-image-confirm')));
+      await tester.pumpAndSettle();
+      await _tapSave(tester);
+
+      expect(find.byKey(const Key('vehicle-image-save-confirm')), findsNothing);
+      expect(saved.chamadas, 1);
+      expect(saved.vehicle!.imageUrl, _stepwayUrl);
+    });
+  });
+}
+
+const _stepway = FipeItem(code: '9001', name: 'STEPWAY Zen Flex 1.6 16V Mec.');
+
+final _sanderoUrl = carImageUrl(
+  type: VehicleType.carro,
+  brandName: 'Renault',
+  modelName: 'SANDERO STEPWAY Zen Flex 1.6 16V 5p',
+)!;
+
+final _stepwayUrl = carImageUrl(
+  type: VehicleType.carro,
+  brandName: 'Renault',
+  modelName: _stepway.name,
+)!;
+
+/// Uma foto qualquer em base64: só o texto importa, ninguém a desenha.
+const _photo = 'iVBORw0KGgo=';
+
+Vehicle _sandero({String? imageUrl, String? photoBase64}) => Vehicle(
+  id: 'v1',
+  type: VehicleType.carro,
+  brandCode: '48',
+  brandName: 'Renault',
+  modelCode: '1',
+  modelName: 'SANDERO STEPWAY Zen Flex 1.6 16V 5p',
+  fuel: FuelType.flex,
+  fuelPrice: 6.0,
+  consumption: 11.0,
+  imageUrl: imageUrl,
+  photoBase64: photoBase64,
+  parts: Vehicle.defaultParts(VehicleType.carro),
+  createdAt: '2026-01-01T00:00:00.000',
+);
+
+/// Captura o que o formulário manda gravar, sem tocar no Firestore.
+class _Gravacao {
+  Vehicle? vehicle;
+  int chamadas = 0;
+
+  Future<void> call(String uid, Vehicle saved) async {
+    chamadas++;
+    vehicle = saved;
+  }
+}
+
+/// O formulário com a FIPE, a CDN e o Firestore trocados: a lista de modelos
+/// tem só o Stepway, e a CDN responde [hasImage].
+Future<void> _pumpForImage(
+  WidgetTester tester, {
+  required Vehicle vehicle,
+  required bool? hasImage,
+  required Future<void> Function(String uid, Vehicle vehicle) saver,
+}) async {
+  tester.view.physicalSize = const Size(1200, 3200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  await tester.pumpWidget(
+    MaterialApp(
+      home: AddVehicle(
+        uid: 'u1',
+        vehicle: vehicle,
+        modelsLoader: (_, _) async => [_stepway],
+        imageChecker: (_) async => hasImage,
+        saver: saver,
+      ),
+      // O salvamento passa por `EasyLoading.show`, cujo overlay este builder
+      // instala — como em `main.dart`.
+      builder: EasyLoading.init(),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pickModel(WidgetTester tester, String name) async {
+  await tester.tap(find.byKey(const Key('vehicle-model')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.widgetWithText(ListTile, name));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapSave(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('vehicle-save')));
+  await _settleToast(tester);
+}
+
+/// O toast de sucesso some sozinho; sem isto o timer dele fica pendente.
+Future<void> _settleToast(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  await tester.pump(const Duration(seconds: 10));
 }

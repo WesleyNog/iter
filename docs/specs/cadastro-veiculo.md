@@ -503,7 +503,14 @@ Widgets em `lib/widget/` como funções de topo quando mostram algo
 4. **Imagem não encontrada** — a imagin devolve uma silhueta coberta; o app
    mostra o ícone neutro e a pergunta de confirmação **não** aparece.
 5. **Imagem encontrada** — render + "É esse o seu carro? / Usar minha foto".
-   Enquanto não confirmar, não grava `imageUrl`.
+   Enquanto não confirmar, não grava `imageUrl`. **Salvar sem ter respondido
+   pergunta de novo** ("Sim, é ele" / "Salvar sem imagem"; fechar o diálogo
+   não salva). Até 2026-12-14 a sugestão era descartada calada: o render
+   aparecia no topo do formulário e não na miniatura, e o dono achava que era
+   a API (visto com um Stepway).
+   **Trocar o modelo apaga o render confirmado**, que descrevia o modelo
+   anterior: trocar o Sandero pelo Stepway no mesmo cadastro deixava a
+   miniatura no carro velho. A foto do dono fica.
 6. **Foto escolhida** — vence a URL; o campo `imageUrl` é limpo.
 7. **Taxa incalculável** — `—` na linha e a peça **não entra** na soma. Nunca
    `0,00`, nunca infinito.
