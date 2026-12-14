@@ -1,7 +1,7 @@
 # Spec: Redesenho do formulário de abastecimento
 
-Status: **desenho aprovado em 2026-12-14** nos quadros renderizados ("ficou
-perfeito"); a spec aguarda aprovação · Antes das tarefas 2 a 4 de
+Status: **aprovada em 2026-12-14**, com o desenho aprovado antes nos quadros
+renderizados ("ficou perfeito") · Antes das tarefas 2 a 4 de
 `docs/specs/recarga-eletrica.md`, que montam a recarga já neste desenho
 
 ## Objetivo
