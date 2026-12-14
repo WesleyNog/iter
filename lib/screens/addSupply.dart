@@ -605,6 +605,7 @@ class _AddSupplyState extends State<AddSupply> {
           nearby: _nearby,
           locate: _locate,
           current: current,
+          fuel: _fuel,
         ),
       ),
     );

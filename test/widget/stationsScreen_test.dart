@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
+import 'package:iter/screens/priceHistoryScreen.dart';
 import 'package:iter/screens/stationsScreen.dart';
 import 'package:iter/services/feedBanners.dart';
 import 'package:iter/services/geocoding.dart';
@@ -83,6 +84,7 @@ Future<List<StationChoice?>> _open(
   Stream<List<FuelStation>> Function()? favorites,
   DateTime? aroundStaleFrom,
   FeedBanners? banners,
+  SupplyFuel? fuel,
 }) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1.0;
@@ -114,6 +116,7 @@ Future<List<StationChoice?>> _open(
                       return (locate ?? () async => _ok(_casa))();
                     },
                     current: current,
+                    fuel: fuel,
                     stationsAround: (lat, lng) async {
                       calls.around.add((lat, lng));
                       return (
@@ -625,6 +628,31 @@ void main() {
       expect(devolvido.single!.nearMe, isFalse);
     });
 
+    testWidgets('o histórico abre também nos favoritos', (tester) async {
+      final devolvido = await _open(
+        tester,
+        favorites: () => Stream.value(const [maraponga, centro]),
+      );
+      await abrirFavoritos(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('station-favorite-1')),
+          matching: find.byKey(const Key('station-history')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<PriceHistoryScreen>(find.byType(PriceHistoryScreen))
+            .station
+            .id,
+        'way-9',
+      );
+      expect(devolvido, isEmpty);
+    });
+
     testWidgets('os preços dos favoritos vêm numa leitura só', (tester) async {
       final calls = _Chamadas();
       await _open(
@@ -1000,6 +1028,47 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  // Na lista, tocar no card escolhe o posto e fecha a tela. O histórico é
+  // consulta: abre por cima, e voltar dele devolve a lista ainda por escolher.
+  group('ver histórico', () {
+    Finder historyOf(String item) => find.descendant(
+      of: find.byKey(Key(item)),
+      matching: find.byKey(const Key('station-history')),
+    );
+
+    testWidgets('abre o posto no combustível do formulário', (tester) async {
+      await _open(tester, fuel: SupplyFuel.etanol);
+
+      await tester.tap(historyOf('station-item-1'));
+      await tester.pumpAndSettle();
+
+      final screen = tester.widget<PriceHistoryScreen>(
+        find.byType(PriceHistoryScreen),
+      );
+      expect(screen.station.id, 'node-2');
+      expect(screen.fuel, SupplyFuel.etanol);
+      expect(screen.uid, 'uid-teste');
+    });
+
+    testWidgets('não escolhe o posto, e voltar devolve a lista', (
+      tester,
+    ) async {
+      final devolvido = await _open(tester);
+
+      await tester.tap(historyOf('station-item-0'));
+      await tester.pumpAndSettle();
+      expect(devolvido, isEmpty);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PriceHistoryScreen), findsNothing);
+      expect(find.byType(StationsScreen), findsOneWidget);
+      expect(find.byKey(const Key('station-item-0')), findsOneWidget);
+      expect(devolvido, isEmpty);
     });
   });
 }

@@ -7,6 +7,7 @@ import 'package:iter/controller/stationController.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/services/location.dart';
+import 'package:iter/screens/priceHistoryScreen.dart';
 import 'package:iter/services/overpass.dart';
 import 'package:iter/widget/favoriteStar.dart';
 import 'package:iter/widget/stationCard.dart';
@@ -219,6 +220,8 @@ class _FavoriteStationsScreenState extends State<FavoriteStationsScreen> {
           meters: entries[i].meters,
           pricesState: _pricesState,
           prices: _prices?[station.id],
+          onHistory: () =>
+              openPriceHistory(context, uid: widget.uid, station: station),
           trailing: FavoriteStar(
             key: Key('favorite-star-${station.id}'),
             favorite: favorite,

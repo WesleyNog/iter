@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
+import 'package:iter/screens/priceHistoryScreen.dart';
 import 'package:iter/screens/favoriteStationsScreen.dart';
 import 'package:iter/services/location.dart';
 
@@ -148,6 +149,26 @@ void main() {
 
       expect(_titles(tester), ['Água Fria', 'Posto Centro']);
       expect(find.byKey(const Key('station-distance')), findsNothing);
+    });
+
+    testWidgets('Ver histórico abre o favorito tocado', (tester) async {
+      await _open(
+        tester,
+        favorites: () => Stream.value(const [_centro, _aguaFria]),
+      );
+
+      // "Água Fria" vem primeiro: o histórico tem que ser o do segundo card.
+      await tester.tap(find.byKey(const Key('station-history')).last);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        tester
+            .widget<PriceHistoryScreen>(find.byType(PriceHistoryScreen))
+            .station
+            .id,
+        _centro.id,
+      );
     });
 
     testWidgets('mostra o preço de hoje de cada favorito', (tester) async {

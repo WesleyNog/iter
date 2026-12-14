@@ -8,6 +8,7 @@ import 'package:iter/controller/favoriteStationController.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
+import 'package:iter/screens/priceHistoryScreen.dart';
 import 'package:iter/services/directions.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
@@ -553,6 +554,11 @@ class _StationsMapScreenState extends State<StationsMapScreen>
                 meters: selected.meters,
                 pricesState: _pricesState,
                 prices: _prices?[station.id],
+                onHistory: () => openPriceHistory(
+                  context,
+                  uid: widget.uid,
+                  station: station,
+                ),
                 trailing: IconButton(
                   key: const Key('map-selected-close'),
                   tooltip: 'Fechar',

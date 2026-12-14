@@ -9,6 +9,22 @@ import 'package:iter/widget/priceHistoryChart.dart';
 import 'package:iter/widget/segmentedSelector.dart';
 import 'package:iter/widget/stationCard.dart';
 
+/// Abre o histórico de [station]. Um lugar só para os cards que o oferecem: o
+/// do mapa, o de "Postos favoritos" e os de "Postos da região".
+///
+/// [fuel] é o combustível que quem abre já sabe (o do formulário de
+/// abastecimento); sem ele, a tela decide pelo veículo ativo.
+Future<void> openPriceHistory(
+  BuildContext context, {
+  required String uid,
+  required FuelStation station,
+  SupplyFuel? fuel,
+}) => Navigator.of(context).push<void>(
+  MaterialPageRoute(
+    builder: (_) => PriceHistoryScreen(uid: uid, station: station, fuel: fuel),
+  ),
+);
+
 /// "Histórico de preços": dois gráficos do mesmo posto e do mesmo combustível,
 /// os relatos de todos e os abastecimentos do motorista, na mesma escala. Ver
 /// `docs/specs/historico-de-precos.md`.

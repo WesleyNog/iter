@@ -28,6 +28,7 @@ class StationCard extends StatelessWidget {
     this.prices,
     this.trailing,
     this.onTap,
+    this.onHistory,
   });
 
   final FuelStation station;
@@ -46,6 +47,15 @@ class StationCard extends StatelessWidget {
 
   final Widget? trailing;
   final VoidCallback? onTap;
+
+  /// Abre o histórico de preços do posto. Ver
+  /// `docs/specs/historico-de-precos.md`.
+  ///
+  /// O botão só aparece **com a faixa de preços** ([pricesState]): no campo do
+  /// formulário o posto já foi escolhido, e o lugar de consultar é a lista. Ele
+  /// consome o próprio toque, então na lista do abastecimento abrir o
+  /// histórico não escolhe o posto.
+  final VoidCallback? onHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +76,40 @@ class StationCard extends StatelessWidget {
           children: [
             _header(),
             if (state != null) _PriceStrip(state: state, prices: prices),
+            if (state != null && onHistory != null) _historyButton(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Uma linha de largura inteira embaixo da faixa, e não um ícone no
+  /// cabeçalho: lá já estão logo, nome, distância e a estrela (ou o "×" do
+  /// mapa), e um quarto item cortaria o nome primeiro. Com fonte grande, o
+  /// texto quebra a linha em vez de estourar.
+  Widget _historyButton() {
+    final color = Colors.blue.shade700;
+
+    return InkWell(
+      key: const Key('station-history'),
+      onTap: onHistory,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        child: Row(
+          children: [
+            Icon(Icons.show_chart, size: 18, color: color),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Ver histórico de preços',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right, size: 20, color: color),
           ],
         ),
       ),

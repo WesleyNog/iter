@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/Utils/stationsMap.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
+import 'package:iter/screens/priceHistoryScreen.dart';
 import 'package:iter/screens/stationsMapScreen.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
@@ -543,6 +544,27 @@ void main() {
 
       expect(find.text('—'), findsNothing);
       expect(find.byKey(const Key('station-price-loading')), findsWidgets);
+    });
+
+    testWidgets('Ver histórico abre o posto tocado', (tester) async {
+      await abrirAldeota(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('map-selected')),
+          matching: find.byKey(const Key('station-history')),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      final screen = tester.widget<PriceHistoryScreen>(
+        find.byType(PriceHistoryScreen),
+      );
+      expect(screen.station.id, 'way-2');
+      expect(screen.uid, 'uid-teste');
+      // O mapa não sabe o combustível: decide o veículo ativo.
+      expect(screen.fuel, isNull);
     });
 
     testWidgets('Como chegar leva o posto tocado e o título do card', (

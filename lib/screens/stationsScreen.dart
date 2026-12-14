@@ -16,6 +16,7 @@ import 'package:iter/services/geocoding.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
 import 'package:iter/services/stationsCache.dart';
+import 'package:iter/screens/priceHistoryScreen.dart';
 import 'package:iter/widget/favoriteStar.dart';
 import 'package:iter/widget/feedBannerSlot.dart';
 import 'package:iter/widget/placeSearch.dart';
@@ -91,6 +92,7 @@ class StationsScreen extends StatefulWidget {
     required this.nearby,
     required this.locate,
     this.current,
+    this.fuel,
     this.stationsAround,
     this.pricesLoader,
     this.placeSearch,
@@ -113,6 +115,9 @@ class StationsScreen extends StatefulWidget {
 
   /// O que já estava escolhido, para marcar o card e preencher o nome digitado.
   final StationChoice? current;
+
+  /// O combustível do formulário, para o histórico de preços abrir nele.
+  final SupplyFuel? fuel;
 
   /// `null` = o arquivo da região (`StationsCache`) com o raio da lista.
   final Future<MapStations> Function(double lat, double lng)? stationsAround;
@@ -386,6 +391,15 @@ class _StationsScreenState extends State<StationsScreen> {
     Navigator.of(context).pop(StationChoice.picked(station, nearMe: _nearMe));
   }
 
+  /// Consultar não é escolher: o histórico abre por cima da lista, e voltar
+  /// dele devolve a lista como estava, com o posto ainda por escolher.
+  void _openHistory(FuelStation station) => openPriceHistory(
+    context,
+    uid: widget.uid,
+    station: station,
+    fuel: widget.fuel,
+  );
+
   void _useTyped() {
     final name = _typed.text.trim();
     if (name.isEmpty) return;
@@ -566,6 +580,7 @@ class _StationsScreenState extends State<StationsScreen> {
           prices: _prices?[visible[i].station.id],
           trailing: _star(visible[i].station),
           onTap: () => _pick(visible[i].station),
+          onHistory: () => _openHistory(visible[i].station),
         ),
       ),
     ];
@@ -629,6 +644,7 @@ class _StationsScreenState extends State<StationsScreen> {
         prices: _prices?[visible[i].station.id],
         trailing: _star(visible[i].station),
         onTap: () => _pick(visible[i].station),
+        onHistory: () => _openHistory(visible[i].station),
       ),
     );
   }

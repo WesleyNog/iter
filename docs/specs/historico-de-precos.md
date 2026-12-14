@@ -477,7 +477,11 @@ regras puras ──→ leituras ──→ gráfico ──→ tela ──→ bot�
     `flutter test` inteiro.
   - Arquivos: `lib/screens/priceHistoryScreen.dart` e o teste.
 
-- [ ] **5. O botão nos três lugares**
+- [x] **5. O botão nos três lugares** *(2026-12-14: 5 testes no card e 5 nas
+  três telas; suíte inteira 2226 verdes, fora `widget_test.dart`. Um
+  `openPriceHistory` só, em `priceHistoryScreen.dart`, para os três lugares.
+  O botão aparece também com a faixa em falha: a leitura dos preços de hoje
+  falhar não diz nada sobre o histórico)*
   - Aceite: `StationCard.onHistory`; o mapa, "Postos favoritos" e "Postos da
     região" abrem o histórico; o formulário passa o combustível; abrir o
     histórico da lista não escolhe o posto.

@@ -22,6 +22,7 @@ Future<void> _pump(
   StationPrices? prices,
   bool selected = false,
   VoidCallback? onTap,
+  VoidCallback? onHistory,
 }) {
   return tester.pumpWidget(
     MaterialApp(
@@ -33,6 +34,7 @@ Future<void> _pump(
           prices: prices,
           selected: selected,
           onTap: onTap,
+          onHistory: onHistory,
         ),
       ),
     ),
@@ -281,6 +283,61 @@ void main() {
       expect(find.text('—'), findsNothing);
       expect(find.byKey(const Key('station-price-gasolina')), findsNothing);
       expect(find.byKey(const Key('station-prices-failed')), findsOneWidget);
+    });
+  });
+
+  group('ver histórico', () {
+    Finder history() => find.byKey(const Key('station-history'));
+
+    testWidgets('aparece com onHistory, embaixo da faixa', (tester) async {
+      await _pump(tester, pricesState: PricesState.ready, onHistory: () {});
+
+      expect(history(), findsOneWidget);
+      expect(find.text('Ver histórico de preços'), findsOneWidget);
+      expect(
+        tester.getTopLeft(history()).dy,
+        greaterThanOrEqualTo(
+          tester.getBottomLeft(find.byKey(const Key('station-prices'))).dy,
+        ),
+      );
+    });
+
+    // O campo do formulário não tem faixa: ali o posto já foi escolhido.
+    testWidgets('sem faixa, sem botão', (tester) async {
+      await _pump(tester, onHistory: () {});
+
+      expect(history(), findsNothing);
+    });
+
+    testWidgets('sem onHistory, sem botão', (tester) async {
+      await _pump(tester, pricesState: PricesState.ready);
+
+      expect(history(), findsNothing);
+    });
+
+    // Com a leitura dos preços falhando, o histórico ainda pode carregar.
+    testWidgets('aparece também com a faixa em falha', (tester) async {
+      await _pump(tester, pricesState: PricesState.failed, onHistory: () {});
+
+      expect(history(), findsOneWidget);
+    });
+
+    // Na lista do abastecimento, tocar no card escolhe o posto.
+    testWidgets('tocar abre o histórico e não escolhe o posto', (tester) async {
+      var picked = 0;
+      var opened = 0;
+      await _pump(
+        tester,
+        pricesState: PricesState.ready,
+        onTap: () => picked++,
+        onHistory: () => opened++,
+      );
+
+      await tester.tap(history());
+      await tester.pump();
+
+      expect(opened, 1);
+      expect(picked, 0);
     });
   });
 }
