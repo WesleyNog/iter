@@ -986,6 +986,61 @@ void main() {
       expect(edicao.supply!.station, isNull);
     });
 
+    group('trocar do elétrico para um flex', () {
+      final fit = _vehicle(id: 'v2');
+
+      Future<void> switchToFit(WidgetTester tester) async {
+        await tester.tap(find.byKey(const Key('supply-vehicle')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('supply-vehicle-v2')));
+        await tester.pumpAndSettle();
+      }
+
+      // O flex não decide o combustível, e o `eletrico` ficava: recarga com o
+      // seletor Gasolina/Etanol junto, até tocar no seletor.
+      testWidgets('sai da recarga e grava gasolina', (tester) async {
+        final gravacao = _Gravacao();
+        await _pump(
+          tester,
+          vehicles: [dolphin, fit],
+          active: dolphin,
+          saver: gravacao.call,
+        );
+        expect(find.text('Recarga'), findsOneWidget);
+
+        await switchToFit(tester);
+
+        expect(find.text('Abastecimento'), findsOneWidget);
+        expect(find.byKey(const Key('supply-free')), findsNothing);
+        expect(find.byKey(const Key('supply-local')), findsNothing);
+        expect(find.byKey(const Key('supply-fuel')), findsOneWidget);
+
+        await tester.enterText(find.byKey(const Key('supply-value')), '25000');
+        await tapSave(tester);
+        expect(gravacao.supply!.vehicleId, 'v2');
+        expect(gravacao.supply!.fuel, SupplyFuel.gasolina);
+      });
+
+      testWidgets('os kWh digitados não viram litros', (tester) async {
+        final gravacao = _Gravacao();
+        await _pump(
+          tester,
+          vehicles: [dolphin, fit],
+          active: dolphin,
+          saver: gravacao.call,
+        );
+        await tester.enterText(find.byKey(const Key('supply-value')), '3000');
+        await tester.enterText(find.byKey(const Key('supply-liters')), '30');
+
+        await switchToFit(tester);
+        await tapSave(tester);
+
+        // O valor é dinheiro e fica; a quantidade mudou de unidade e sai.
+        expect(gravacao.supply!.value, 30);
+        expect(gravacao.supply!.liters, isNull);
+      });
+    });
+
     group('a oferta ao veículo', () {
       // R$ 1,10 no cadastro: o kWh de casa.
       final cadastrado = _vehicle(

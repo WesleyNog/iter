@@ -36,6 +36,23 @@ enum SupplyFuel {
     null => null,
   };
 
+  /// O que o seletor do flex oferece.
+  static const flexChoices = [SupplyFuel.gasolina, SupplyFuel.etanol];
+
+  /// O combustível do formulário depois de escolher um veículo de
+  /// combustível [vehicle], vindo de [current].
+  ///
+  /// Combustível único decide sozinho. O flex mantém [current] só quando é
+  /// um dos [flexChoices], e no resto volta para gasolina: do elétrico para
+  /// um flex, manter o `eletrico` deixava o formulário em recarga com o
+  /// seletor Gasolina/Etanol junto, e gravava recarga num carro a combustão.
+  /// Sem veículo, nada muda.
+  static SupplyFuel forVehicle(FuelType? vehicle, SupplyFuel current) {
+    if (fromVehicle(vehicle) case final fixed?) return fixed;
+    if (vehicle == null) return current;
+    return flexChoices.contains(current) ? current : SupplyFuel.gasolina;
+  }
+
   String get label => switch (this) {
     SupplyFuel.gasolina => 'Gasolina',
     SupplyFuel.etanol => 'Etanol',

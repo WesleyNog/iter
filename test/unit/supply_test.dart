@@ -185,6 +185,46 @@ void main() {
     });
   });
 
+  group('SupplyFuel.forVehicle — o combustível depois de trocar o veículo', () {
+    test('combustível único decide sozinho', () {
+      expect(
+        SupplyFuel.forVehicle(FuelType.eletrico, SupplyFuel.etanol),
+        SupplyFuel.eletrico,
+      );
+      expect(
+        SupplyFuel.forVehicle(FuelType.diesel, SupplyFuel.gasolina),
+        SupplyFuel.diesel,
+      );
+    });
+
+    // Do elétrico para um flex, manter o `eletrico` deixava o formulário em
+    // recarga com o seletor Gasolina/Etanol junto.
+    test('no flex, o que o seletor não oferece volta para gasolina', () {
+      expect(
+        SupplyFuel.forVehicle(FuelType.flex, SupplyFuel.eletrico),
+        SupplyFuel.gasolina,
+      );
+      expect(
+        SupplyFuel.forVehicle(FuelType.flex, SupplyFuel.diesel),
+        SupplyFuel.gasolina,
+      );
+    });
+
+    test('no flex, o etanol escolhido fica', () {
+      expect(
+        SupplyFuel.forVehicle(FuelType.flex, SupplyFuel.etanol),
+        SupplyFuel.etanol,
+      );
+    });
+
+    test('sem veículo, nada muda', () {
+      expect(
+        SupplyFuel.forVehicle(null, SupplyFuel.eletrico),
+        SupplyFuel.eletrico,
+      );
+    });
+  });
+
   group('FuelStation.label — nome e bandeira', () {
     FuelStation station({String name = '', String? brand}) =>
         FuelStation(id: 'node-1', name: name, brand: brand, lat: 0, lng: 0);

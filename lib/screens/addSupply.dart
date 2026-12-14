@@ -207,9 +207,9 @@ class _AddSupplyState extends State<AddSupply> {
           return;
         }
         _vehicle = snapshot.active;
-        // Veículo de combustível único decide sozinho; flex devolve `null` e
-        // o seletor aparece.
-        _fuel = SupplyFuel.fromVehicle(snapshot.active?.fuel) ?? _fuel;
+        // Veículo de combustível único decide sozinho; no flex o seletor
+        // aparece.
+        _fuel = SupplyFuel.forVehicle(snapshot.active?.fuel, _fuel);
       });
     } catch (e) {
       debugPrint('Não foi possível ler os veículos: $e');
@@ -981,8 +981,12 @@ class _AddSupplyState extends State<AddSupply> {
     if (picked == null || !mounted) return;
     setState(() {
       final wasRecharge = _isRecharge;
+      final unit = _fuel.unit;
       _vehicle = picked;
-      _fuel = SupplyFuel.fromVehicle(picked.fuel) ?? _fuel;
+      _fuel = SupplyFuel.forVehicle(picked.fuel, _fuel);
+      // 30 kWh não são 30 litros: trocar de unidade apaga a quantidade, em
+      // vez de gravar um número com o significado errado.
+      if (_fuel.unit != unit) _liters.clear();
       // Entrar ou sair da recarga troca o local ("Em casa" ou o posto), e a
       // posição gravada deixa de valer — ver [_draft].
       if (wasRecharge != _isRecharge) _stationChanged = true;
