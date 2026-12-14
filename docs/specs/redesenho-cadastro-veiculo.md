@@ -1,7 +1,7 @@
 # Spec: Redesenho do cadastro de veículo
 
-Status: **aprovada em 2026-12-14**, com os quadros ("ficou
-perfeito") · Depois de `docs/specs/recarga-eletrica.md`, concluída no mesmo
+Status: **concluída em 2026-12-14**, conferida no iPhone pelo dono ("tudo
+funcionando") · Aprovada no mesmo dia, com os quadros · Depois de `docs/specs/recarga-eletrica.md`, concluída no mesmo
 dia · Usa as peças de `docs/specs/redesenho-abastecimento.md`
 
 ## Objetivo
@@ -405,7 +405,13 @@ os quadros e o aparelho julgam o resto.
   - Verificar: `partsEditor_test.dart`, `addVehicle_test.dart`; `flutter
     test`.
   - Arquivos: `partsEditor.dart`, `addVehicle.dart`, os dois testes.
-- [ ] **5. Quadros, aparelho e documentação**
+- [x] **5. Quadros, aparelho e documentação** *(2026-12-14: quadros da
+  cabeça, dos cartões, da folha do Tipo e da folha da peça a 1×, 1,3× e 2×,
+  e a folha com o teclado aberto; os defeitos que eles acharam estão nas
+  notas das tarefas 2 a 4. No iPhone, build de release: o dono conferiu a
+  tela inteira, as peças, o elétrico pela FIPE e a orientação travada em
+  retrato, que entrou na mesma branch (`8f6adb5`). `CLAUDE.md`: a seção
+  "The form: the Tipo comes from the year, and units never carry over")*
   - Aceite: os quadros da estratégia de teste; o iPhone; o `CLAUDE.md` (a
     FIPE marca o Tipo, a troca de unidade apaga, o elétrico sem Óleo); status
     desta spec.
