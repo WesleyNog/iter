@@ -110,8 +110,15 @@ DateTime _today() {
 String _ddMMyyyy(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
-String _price(WidgetTester tester) =>
-    tester.widget<Text>(find.byKey(const Key('supply-price'))).data!;
+/// O preço como o motorista o lê: o número e a unidade, que na cabeça azul
+/// são dois tamanhos de um mesmo `Text.rich`.
+String _price(WidgetTester tester) => tester
+    .widget<Text>(find.byKey(const Key('supply-price')))
+    .textSpan!
+    .toPlainText();
+
+Finder _inHead(Finder finder) =>
+    find.descendant(of: find.byKey(const Key('form-head')), matching: finder);
 
 void main() {
   group('preço do litro — o número que ele confere com a bomba', () {
@@ -534,6 +541,144 @@ void main() {
     });
   });
 
+  // Ver docs/specs/redesenho-abastecimento.md. Os testes provam onde cada
+  // coisa está e o que ela é; se o texto cabe, quem julga são os quadros
+  // renderizados e o aparelho (ver "Widget tests cannot tell you whether text
+  // fits" no CLAUDE.md).
+  group('a cabeça azul', () {
+    testWidgets('valor, litros e preço moram nela', (tester) async {
+      await _pump(tester);
+
+      expect(_inHead(find.byKey(const Key('supply-value'))), findsOneWidget);
+      expect(_inHead(find.byKey(const Key('supply-liters'))), findsOneWidget);
+      expect(_inHead(find.byKey(const Key('supply-price'))), findsOneWidget);
+    });
+
+    testWidgets('sem valor, o aviso aparece nela, em branco, e não salva', (
+      tester,
+    ) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, saver: gravacao.call);
+
+      await tester.tap(find.byKey(const Key('supply-save')));
+      await tester.pump();
+
+      final aviso = _inHead(find.text('Informe o valor'));
+      expect(aviso, findsOneWidget);
+      // O vermelho do Material sobre o azul tem contraste perto de 1:1.
+      expect(tester.widget<Text>(aviso).style!.color, Colors.white);
+      expect(gravacao.chamadas, 0);
+    });
+
+    // O campo dos litros tem só a largura do texto, para o "L" vir logo
+    // depois do número; o toque não pode encolher junto.
+    testWidgets('tocar no rótulo dos litros põe o foco no campo', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      await tester.tap(find.text('LITROS'));
+      await tester.pump();
+
+      final campo = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('supply-liters')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(campo.focusNode.hasFocus, isTrue);
+    });
+
+    // A causa, e não o sintoma: com a fonte do sistema aumentada, o preço
+    // encolhe numa linha em vez de quebrar "R$" de "6,2578". Se cabe, quem
+    // julga é o aparelho.
+    testWidgets('o preço encolhe em vez de quebrar', (tester) async {
+      await _pump(tester);
+
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('supply-price')),
+          matching: find.byWidgetPredicate(
+            (w) => w is FittedBox && w.fit == BoxFit.scaleDown,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a linha do veículo diz o modelo e o combustível do cadastro', (
+      tester,
+    ) async {
+      final fit = _vehicle();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      expect(_inHead(find.text('Fit')), findsOneWidget);
+      expect(_inHead(find.text('Honda Fit EXL 1.5 · Flex')), findsOneWidget);
+    });
+
+    testWidgets('com um veículo só, não há o que trocar', (tester) async {
+      final fit = _vehicle();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      expect(find.byKey(const Key('supply-vehicle')), findsNothing);
+    });
+
+    testWidgets(
+      '"Trocar" abre a folha, e escolher troca veículo e combustível',
+      (tester) async {
+        final fit = _vehicle();
+        final uno = _vehicle(id: 'v2', nickname: 'Uno', fuel: FuelType.diesel);
+        final gravacao = _Gravacao();
+        await _pump(
+          tester,
+          vehicles: [fit, uno],
+          active: fit,
+          saver: gravacao.call,
+        );
+        expect(find.byKey(const Key('supply-fuel')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('supply-vehicle')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('supply-vehicle-v2')));
+        await tester.pumpAndSettle();
+
+        expect(_inHead(find.text('Uno')), findsOneWidget);
+        // Diesel decide sozinho, como o dropdown fazia.
+        expect(find.byKey(const Key('supply-fuel')), findsNothing);
+
+        await _save(tester);
+        expect(gravacao.supply!.vehicleId, 'v2');
+        expect(gravacao.supply!.fuel, SupplyFuel.diesel);
+      },
+    );
+
+    testWidgets('fechar a folha sem escolher mantém o veículo', (tester) async {
+      final fit = _vehicle();
+      final uno = _vehicle(id: 'v2', nickname: 'Uno', fuel: FuelType.diesel);
+      await _pump(tester, vehicles: [fit, uno], active: fit);
+
+      await tester.tap(find.byKey(const Key('supply-vehicle')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      expect(_inHead(find.text('Fit')), findsOneWidget);
+      expect(find.byKey(const Key('supply-fuel')), findsOneWidget);
+    });
+
+    testWidgets('o trilho do combustível grava o etanol', (tester) async {
+      final fit = _vehicle();
+      final gravacao = _Gravacao();
+      await _pump(tester, vehicles: [fit], active: fit, saver: gravacao.call);
+
+      await tester.tap(find.byKey(const ValueKey('supply-fuel-etanol')));
+      await tester.pumpAndSettle();
+      await _save(tester);
+
+      expect(gravacao.supply!.fuel, SupplyFuel.etanol);
+    });
+  });
+
   group('editar', () {
     // Um abastecimento de hoje às 14:32, com posto da lista e o GPS de então.
     Supply gravado() {
@@ -651,6 +796,35 @@ void main() {
       // O posto carrega as próprias coordenadas; a do aparelho não vale.
       expect(edicao.supply!.lat, isNull);
       expect(edicao.supply!.lng, isNull);
+    });
+
+    // O dropdown de antes deixava escolher um veículo quando o gravado tinha
+    // sido excluído; a linha nova não pode tirar isso.
+    testWidgets('veículo excluído: "Escolher" aparece mesmo com um só', (
+      tester,
+    ) async {
+      final fit = _vehicle();
+      final orfao = Supply.fromMap({
+        ...gravado().toMap(),
+        'vehicleId': 'apagado',
+      });
+      final edicao = _Gravacao();
+      await _pump(
+        tester,
+        supply: orfao,
+        vehicles: [fit],
+        active: fit,
+        updater: edicao.call,
+      );
+
+      expect(_inHead(find.text('Nenhum veículo')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('supply-vehicle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('supply-vehicle-v1')));
+      await tester.pumpAndSettle();
+      await saveEdit(tester);
+
+      expect(edicao.supply!.vehicleId, 'v1');
     });
 
     testWidgets('o veículo é o do abastecimento, não o ativo', (tester) async {

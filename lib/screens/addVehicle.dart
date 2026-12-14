@@ -693,7 +693,7 @@ class _AddVehicleState extends State<AddVehicle> {
           ),
           items: [
             for (final fuel in FuelType.values)
-              DropdownMenuItem(value: fuel, child: Text(_fuelLabel(fuel))),
+              DropdownMenuItem(value: fuel, child: Text(fuel.label)),
           ],
           onChanged: (value) => setState(() => _fuel = value ?? _fuel),
         ),
@@ -764,14 +764,6 @@ class _AddVehicleState extends State<AddVehicle> {
       ],
     );
   }
-
-  String _fuelLabel(FuelType fuel) => switch (fuel) {
-    FuelType.flex => 'Flex',
-    FuelType.gasolina => 'Gasolina',
-    FuelType.etanol => 'Etanol',
-    FuelType.diesel => 'Diesel',
-    FuelType.eletrico => 'Elétrico',
-  };
 
   Widget _totalCard() {
     final draft = _draft;

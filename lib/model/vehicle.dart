@@ -10,7 +10,22 @@ import 'package:iter/Utils/mapRead.dart';
 
 enum VehicleType { carro, moto }
 
-enum FuelType { flex, gasolina, etanol, diesel, eletrico }
+enum FuelType {
+  flex,
+  gasolina,
+  etanol,
+  diesel,
+  eletrico;
+
+  /// `Flex`, `Gasolina`… — o que o cadastro do veículo mostra.
+  String get label => switch (this) {
+    FuelType.flex => 'Flex',
+    FuelType.gasolina => 'Gasolina',
+    FuelType.etanol => 'Etanol',
+    FuelType.diesel => 'Diesel',
+    FuelType.eletrico => 'Elétrico',
+  };
+}
 
 /// Uma peça e o que ela custa por quilômetro rodado.
 ///
@@ -247,7 +262,8 @@ class Vehicle {
       consumption: readDouble(map['consumption']),
       imageUrl: map['imageUrl'] as String?,
       photoBase64: map['photoBase64'] as String?,
-      parts: (map['parts'] as List<dynamic>?)
+      parts:
+          (map['parts'] as List<dynamic>?)
               ?.whereType<Map>()
               .map((p) => MaintenancePart.fromMap(Map<String, dynamic>.from(p)))
               .toList() ??

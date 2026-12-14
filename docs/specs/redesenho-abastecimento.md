@@ -259,7 +259,18 @@ renderizados e o aparelho julgam o resto.
     carregando).
   - Verificar: `formParts_test.dart`.
   - Arquivos: `lib/widget/formParts.dart`, o teste.
-- [ ] **2. A cabeça azul**
+- [x] **2. A cabeça azul** *(2026-12-14: 10 testes novos, 45 no arquivo.
+  O que os quadros corrigiram: o "L" dos litros vinha colado na borda da
+  coluna, porque o sufixo de um campo é desenhado no fim do campo, então o
+  campo ganhou a largura do texto (`IntrinsicWidth`) e a coluna inteira
+  recebe o toque; a linha do modelo cortava "Diesel", e passou a ter duas
+  linhas; e a 2× o preço quebrava em três linhas, e foi para um `FittedBox`.
+  O valor não cabe num `FittedBox`, que tira do campo a largura limitada, e
+  o tamanho da fonte sai da medida do texto. Na edição de um abastecimento
+  cujo veículo foi excluído, a linha diz "Nenhum veículo" e oferece
+  "Escolher" mesmo com um só, porque o dropdown deixava escolher. O rótulo
+  do combustível do cadastro foi para `FuelType.label`, que o `addVehicle`
+  também usa)*
   - Aceite: veículo com "Trocar" e a folha, combustível no trilho `onBlue`,
     valor, litros e preço com quatro casas; o erro legível.
   - Verificar: `addSupply_test.dart`; quadros renderizados.
