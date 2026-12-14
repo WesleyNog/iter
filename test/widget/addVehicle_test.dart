@@ -44,6 +44,26 @@ String _controller(WidgetTester tester, String key) =>
 String _fuelValue(WidgetTester tester) =>
     tester.widget<FormDetailRow>(find.byKey(const Key('vehicle-fuel'))).value!;
 
+/// Toca na linha da peça e espera a folha dela subir.
+Future<void> _openPart(WidgetTester tester, int index) async {
+  await tester.tap(find.byKey(Key('part-row-$index')));
+  await tester.pumpAndSettle();
+}
+
+/// Os nomes da lista de peças, na ordem.
+List<String> _partNames(WidgetTester tester) => [
+  for (var i = 0; find.byKey(Key('part-row-$i')).evaluate().isNotEmpty; i++)
+    tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byKey(Key('part-row-$i')),
+            matching: find.byType(Text),
+          ),
+        )
+        .first
+        .data!,
+];
+
 Future<void> _chooseFuel(WidgetTester tester, FuelType fuel) async {
   await tester.tap(find.byKey(const Key('vehicle-fuel')));
   await tester.pumpAndSettle();
@@ -103,11 +123,99 @@ void main() {
     expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7913/km');
   });
 
+  // O editor montava as linhas uma vez só: a lista seguia com os quatro pneus
+  // do carro, e a primeira edição devolvia essas peças à tela.
+  testWidgets('a lista de peças acompanha a moto, e a edição seguinte também', (
+    tester,
+  ) async {
+    await _pump(tester);
+
+    await tester.tap(find.text('Moto'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('R\$ 500,00 · dura 50.000 km · 2 por troca'),
+      findsOneWidget,
+    );
+
+    await _openPart(tester, 0);
+    await tester.enterText(find.byKey(const Key('part-life-0')), '20000');
+    await tester.pump();
+
+    // Óleo pela metade (0,01) sobre as peças de moto: 0,0813 + 0,70.
+    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7813/km');
+  });
+
+  // docs/specs/redesenho-cadastro-veiculo.md, regra 4.
+  group('o elétrico novo sem o Óleo', () {
+    testWidgets('trocar para Elétrico num cadastro novo tira o Óleo', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      await _chooseFuel(tester, FuelType.eletrico);
+
+      expect(_partNames(tester), ['Pneu', 'Bateria', 'Freio', 'Geral']);
+      // 0,04 + 0,0133 + 0,016 + 0,03: os R\$ 0,02 do Óleo saíram da soma.
+      expect(find.text('R\$ 0,0993/km'), findsOneWidget);
+    });
+
+    testWidgets('e voltar para Flex o traz de volta', (tester) async {
+      await _pump(tester);
+
+      await _chooseFuel(tester, FuelType.eletrico);
+      await _chooseFuel(tester, FuelType.flex);
+
+      expect(_partNames(tester).first, 'Óleo');
+      expect(_partNames(tester), hasLength(5));
+    });
+
+    testWidgets('moto elétrica: sem Óleo e com duas rodas', (tester) async {
+      await _pump(tester);
+
+      await _chooseFuel(tester, FuelType.eletrico);
+      await tester.tap(find.text('Moto'));
+      await tester.pumpAndSettle();
+
+      expect(_partNames(tester), ['Pneu', 'Bateria', 'Freio', 'Geral']);
+      expect(
+        find.text('R\$ 500,00 · dura 50.000 km · 2 por troca'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('peças já mexidas não mudam', (tester) async {
+      await _pump(tester);
+      await _openPart(tester, 0);
+      await tester.enterText(find.byKey(const Key('part-life-0')), '20000');
+      await tester.tap(find.byKey(const Key('part-done')));
+      await tester.pumpAndSettle();
+
+      await _chooseFuel(tester, FuelType.eletrico);
+
+      // O que ele digitou nunca some.
+      expect(_partNames(tester).first, 'Óleo');
+      expect(_partNames(tester), hasLength(5));
+    });
+
+    testWidgets('num veículo salvo, as peças nunca mudam sozinhas', (
+      tester,
+    ) async {
+      await _pumpFipe(tester, vehicle: _sandero());
+
+      await _pickYear(tester, '2025 Elétrico');
+
+      expect(_fuelValue(tester), 'Elétrico');
+      expect(_partNames(tester).first, 'Óleo');
+      expect(_partNames(tester), hasLength(5));
+    });
+  });
+
   testWidgets('peça sem dado é denunciada em vez de sumir da conta', (
     tester,
   ) async {
     await _pump(tester);
 
+    await _openPart(tester, 0);
     await tester.enterText(find.byKey(const Key('part-life-0')), '');
     await tester.pump();
 
@@ -413,6 +521,7 @@ void main() {
       await _pump(tester);
       expect(find.byKey(const Key('vehicle-missing-parts')), findsNothing);
 
+      await _openPart(tester, 0);
       await tester.enterText(find.byKey(const Key('part-life-0')), '');
       await tester.pump();
 

@@ -388,7 +388,18 @@ os quadros e o aparelho julgam o resto.
     consumo nas linhas; regras 1 a 3 com a dica.
   - Verificar: `addVehicle_test.dart`, `formParts_test.dart`.
   - Arquivos: `addVehicle.dart`, `formParts.dart`, os dois testes.
-- [ ] **4. As peças**
+- [x] **4. As peças** *(2026-12-14: 14 testes novos, suíte 2370 verdes
+  fora `widget_test.dart`; regra 4 e editor passaram por mutação. Achado
+  no caminho, anterior à spec: o editor montava as linhas só no
+  `initState`, então Carro → Moto trocava o custo mas a lista seguia com
+  os quatro pneus, e a primeira edição devolvia essas peças à tela. Agora
+  `didUpdateWidget` refaz as linhas quando a lista não é a mesma, por
+  identidade: por valor, uma peça salva que não volta idêntica dos campos
+  refaria as linhas a cada rebuild. A conta da folha diz o que falta
+  ("Falta a duração") em vez de `—`, que a linha da lista já mostra. A
+  taxa perdeu o espaço antes de "/km", como na cabeça. No quadro a 2×,
+  "Bateria" partia em "Bater / ia" e o "PRONTO" cortava: nome e taxa
+  dividem a linha num `Wrap`, e o botão cresce com a fonte)*
   - Aceite: a lista com taxa e detalhe, "Adicionar peça", a folha com a
     conta escrita, peça nova vazia descartada; regra 4 no cadastro novo.
   - Verificar: `partsEditor_test.dart`, `addVehicle_test.dart`; `flutter

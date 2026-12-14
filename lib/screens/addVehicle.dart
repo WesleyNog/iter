@@ -252,6 +252,15 @@ class _AddVehicleState extends State<AddVehicle> {
       _fuelPrice.clear();
       _consumption.clear();
       _unitCleared = true;
+
+      // Regra 4: o elétrico novo começa sem o Óleo, e voltar ao líquido o
+      // traz de volta. Só num cadastro novo, e só com as peças ainda
+      // exatamente as padrão: o que o motorista digitou nunca some, e as
+      // peças de um veículo salvo nunca mudam sozinhas.
+      if (!widget.isEditing &&
+          Vehicle.hasDefaultParts(_parts, _type, fuel: _fuel)) {
+        _parts = Vehicle.defaultParts(_type, fuel: next);
+      }
     }
     _fuel = next;
   }
@@ -1067,8 +1076,9 @@ class _AddVehicleState extends State<AddVehicle> {
           _model = null;
           _year = null;
           _clearSuggestedImage();
-          // Moto troca 2 pneus por vez, carro troca 4.
-          _parts = Vehicle.defaultParts(type);
+          // Moto troca 2 pneus por vez, carro troca 4. E o elétrico vem sem
+          // o Óleo.
+          _parts = Vehicle.defaultParts(type, fuel: _fuel);
         });
       },
     );
