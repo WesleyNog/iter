@@ -130,6 +130,23 @@ void main() {
       );
     });
 
+    // O preço de um carregador não é preço de bomba: gravado no `gastop` de
+    // um posto de gasolina, seria dado sujo na coleção de todos — e o relato
+    // em `precos` é imutável.
+    test('recarga nunca relata, nem num posto da fonte com kWh', () {
+      expect(
+        StationController.canReport(
+          _supply(
+            station: _fromSource,
+            fuel: SupplyFuel.eletrico,
+            value: 38.40,
+            liters: 32,
+          ),
+        ),
+        isFalse,
+      );
+    });
+
     test('sem data legível não relata — preço sem quando não é relato', () {
       // `pricedAt` e `precos.at` saem da data do abastecimento; sem ela, a
       // idade na tela seria inventada.

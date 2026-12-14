@@ -199,3 +199,57 @@ bool shouldOfferConsumptionUpdate(Vehicle? vehicle, FuelEconomy economy) {
 
   return true;
 }
+
+/// A janela da média do preço do kWh: os últimos 30 dias.
+const energyPriceWindowDays = 30;
+
+/// Quantas recargas com kWh a média precisa para ser oferecida.
+const energyPriceMinimum = 3;
+
+/// O preço do kWh que a recarga oferece ao veículo: a **média ponderada** das
+/// recargas de [vehicleId] nos últimos [energyPriceWindowDays] dias — total
+/// pago ÷ kWh total —, com quantas recargas a sustentam. `null` com menos de
+/// [energyPriceMinimum].
+///
+/// **Não é o preço da última recarga**, ao contrário do litro. A bomba cobra
+/// quase o mesmo em qualquer posto, e o último preço é uma boa estimativa do
+/// próximo. O kWh não: em casa custa perto de R$ 1, no carregador rápido passa
+/// de R$ 2. Oferecer o preço da última recarga rápida a quem carrega quase
+/// sempre em casa dobraria a provisão de toda rota seguinte. A média do mês
+/// descreve **onde ele carrega de verdade**. Ver
+/// `docs/specs/recarga-eletrica.md`, regra 4.
+///
+/// - A recarga **grátis entra**, com R$ 0 e os seus kWh: eles rodaram
+///   quilômetros, e o custo por km dessa energia foi zero.
+/// - Recarga **sem kWh fica de fora**, nos dois lados da divisão e na
+///   contagem: entrar só no dividendo inflaria a média.
+/// - A janela começa à **meia-noite** de 30 dias antes, pelo construtor de
+///   `DateTime`, nunca por `Duration` (ver "Week arithmetic" no `CLAUDE.md`).
+///   Data ilegível fica de fora.
+({double price, int recharges})? averageEnergyPrice(
+  Iterable<Supply> supplies, {
+  required String vehicleId,
+  required DateTime now,
+}) {
+  final since = DateTime(now.year, now.month, now.day - energyPriceWindowDays);
+
+  var paid = 0.0;
+  var kwh = 0.0;
+  var count = 0;
+  for (final supply in supplies) {
+    if (!supply.fuel.isEnergy || supply.vehicleId != vehicleId) continue;
+
+    final quantity = supply.liters;
+    if (quantity == null || quantity <= 0) continue;
+
+    final date = DateTime.tryParse(supply.date)?.toLocal();
+    if (date == null || date.isBefore(since)) continue;
+
+    paid += supply.value;
+    kwh += quantity;
+    count++;
+  }
+
+  if (count < energyPriceMinimum) return null;
+  return (price: paid / kwh, recharges: count);
+}

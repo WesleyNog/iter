@@ -247,4 +247,39 @@ void main() {
       expect(station(name: '  Posto X  ').label, 'Posto X');
     });
   });
+
+  // A recarga reaproveita `liters` para os kWh: quem decide a unidade é o
+  // combustível, e nunca o nome do campo. Ver docs/specs/recarga-eletrica.md.
+  group('a unidade vem do combustível', () {
+    test('líquido é litro; elétrico é kWh', () {
+      expect(SupplyFuel.gasolina.unit, 'L');
+      expect(SupplyFuel.etanol.unit, 'L');
+      expect(SupplyFuel.diesel.unit, 'L');
+      expect(SupplyFuel.eletrico.unit, 'kWh');
+    });
+
+    test('só o elétrico é energia', () {
+      expect(
+        SupplyFuel.values.where((f) => f.isEnergy),
+        [SupplyFuel.eletrico],
+      );
+    });
+
+    test('na recarga, a mesma divisão dá o preço do kWh', () {
+      final recarga = Supply(
+        id: 'r1',
+        value: 38.40,
+        liters: 32,
+        fuel: SupplyFuel.eletrico,
+        date: '2026-12-14T21:00:00.000',
+        createdAt: '2026-12-14T21:00:00.000',
+      );
+
+      expect(recarga.pricePerLiter, closeTo(1.20, 1e-9));
+    });
+
+    test('"Em casa" é o nome do posto digitado da recarga em casa', () {
+      expect(homeStationName, 'Em casa');
+    });
+  });
 }

@@ -149,22 +149,42 @@ EconomyResult _economyOf(SupplyFuel fuel, List<Supply> supplies) {
 /// Uma por motivo, e não uma genérica: cada caso se resolve de um jeito
 /// diferente — informar KM, informar litros, ou corrigir uma digitação. Uma
 /// mensagem só faria o usuário tentar a coisa errada.
-String economyGapMessage(EconomyGap gap, int missing) => switch (gap) {
-  // Os dois primeiros são o mesmo pedido, mudando só a contagem.
-  EconomyGap.semKm || EconomyGap.faltamRegistros =>
-    missing == 1
-        ? 'Informe o KM em mais 1 abastecimento para o app calcular seu consumo.'
-        : 'Informe o KM em mais $missing abastecimentos para o app calcular '
-              'seu consumo.',
-  EconomyGap.litrosFaltando =>
-    'Um abastecimento está sem os litros — informe para o consumo fechar.',
-  EconomyGap.kmNaoAvanca =>
-    'O KM informado não avança entre os abastecimentos. Confira os valores.',
-};
+///
+/// Com [fuel] elétrico, as frases falam de recarga e de kWh.
+String economyGapMessage(
+  EconomyGap gap,
+  int missing, {
+  SupplyFuel fuel = SupplyFuel.gasolina,
+}) {
+  final energy = fuel.isEnergy;
+  final one = energy ? 'recarga' : 'abastecimento';
+  final many = energy ? 'recargas' : 'abastecimentos';
 
-/// `10,96 km/l`.
-String formatEconomy(double kmPerLiter) =>
-    '${kmPerLiter.toStringAsFixed(2).replaceAll('.', ',')} km/l';
+  return switch (gap) {
+    // Os dois primeiros são o mesmo pedido, mudando só a contagem.
+    EconomyGap.semKm || EconomyGap.faltamRegistros =>
+      'Informe o KM em mais $missing ${missing == 1 ? one : many} para o app '
+          'calcular seu consumo.',
+    EconomyGap.litrosFaltando =>
+      energy
+          ? 'Uma recarga está sem os kWh — informe para o consumo fechar.'
+          : 'Um abastecimento está sem os litros — informe para o consumo '
+                'fechar.',
+    EconomyGap.kmNaoAvanca =>
+      'O KM informado não avança entre ${energy ? 'as' : 'os'} $many. '
+          'Confira os valores.',
+  };
+}
+
+/// `10,96 km/l`, ou `6,80 km/kWh` na recarga.
+String formatEconomy(
+  double kmPerLiter, {
+  SupplyFuel fuel = SupplyFuel.gasolina,
+}) =>
+    '${kmPerLiter.toStringAsFixed(2).replaceAll('.', ',')} km/${_economyUnit(fuel)}';
+
+/// `l` minúsculo, como sempre se escreveu `km/l`; o kWh não muda de caixa.
+String _economyUnit(SupplyFuel fuel) => fuel.isEnergy ? fuel.unit : 'l';
 
 /// Consumo de um recorte de abastecimentos — o mês do Resumo, por exemplo.
 ///

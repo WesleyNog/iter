@@ -42,7 +42,24 @@ enum SupplyFuel {
     SupplyFuel.diesel => 'Diesel',
     SupplyFuel.eletrico => 'Elétrico',
   };
+
+  /// A recarga do carro elétrico, e não um líquido de bomba.
+  bool get isEnergy => this == SupplyFuel.eletrico;
+
+  /// A unidade de [Supply.liters]: `L`, ou `kWh` na recarga.
+  ///
+  /// **A única fonte da unidade.** Todo texto que escreve litro, `/L` ou
+  /// `km/l` pergunta aqui, e nunca ao nome do campo, que na recarga mente. Ver
+  /// `docs/specs/recarga-eletrica.md`.
+  String get unit => isEnergy ? 'kWh' : 'L';
 }
+
+/// O nome do posto da recarga feita em casa.
+///
+/// É um posto digitado, com id vazio, como o "Outro / não listado": o mesmo
+/// caminho que já nunca relata preço. Em casa não há posto, e nenhuma conta
+/// usa o local; o que "em casa" muda é a tela, que não abre a lista.
+const homeStationName = 'Em casa';
 
 /// Um posto, como o OpenStreetMap o conhece.
 class FuelStation {
@@ -161,8 +178,14 @@ class Supply implements Dated {
   /// Quanto saiu do bolso. Único campo obrigatório do formulário.
   final double value;
 
-  /// Litros da bomba. Opcional — e sem ele não há preço do litro para
-  /// conferir, nem preço para relatar ao posto.
+  /// Litros da bomba, ou **kWh na recarga** ([SupplyFuel.unit]). Opcional — e
+  /// sem ele não há preço do litro para conferir, nem preço para relatar ao
+  /// posto.
+  ///
+  /// Os kWh moram aqui, e não num campo próprio, porque as recargas gravadas
+  /// antes de a recarga existir já os puseram no campo "Litros": um elétrico
+  /// não tem litro nenhum para digitar ali. Um campo `kwh` deixaria essas
+  /// recargas sem quantidade.
   final double? liters;
 
   final SupplyFuel fuel;
@@ -188,7 +211,8 @@ class Supply implements Dated {
 
   final String createdAt;
 
-  /// O número que ele confere com o painel da bomba.
+  /// O número que ele confere com o painel da bomba — ou, na recarga, o
+  /// preço do kWh: a divisão não sabe a unidade.
   ///
   /// **Derivado, nunca gravado**: `value / liters` é uma linha, e valor
   /// derivado que se grava um dia discorda da origem. `null` — não zero e nunca

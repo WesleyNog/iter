@@ -99,8 +99,12 @@ class StationController {
 
   /// Se este abastecimento pode alimentar a coleção global.
   ///
-  /// Três condições, e as três são sobre **não sujar o dado compartilhado**:
+  /// Quatro condições, e as quatro são sobre **não sujar o dado compartilhado**:
   ///
+  /// - **Combustível de bomba.** Recarga nunca relata: o preço do kWh de um
+  ///   carregador, gravado no `gastop` de um posto de gasolina, seria um preço
+  ///   que aquele posto não cobra — e o relato em `precos` é imutável. Ver
+  ///   `docs/specs/recarga-eletrica.md`.
   /// - **Posto vindo da fonte.** Nome digitado à mão não tem id do OSM, e
   ///   "Posto do Zé" viraria dez documentos que ninguém consegue reconciliar.
   /// - **Preço calculável.** Sem litros não há preço do litro, e não há o que
@@ -108,6 +112,8 @@ class StationController {
   /// - **Data legível.** A idade do preço sai da data do abastecimento; sem
   ///   ela, a tela mostraria uma idade inventada.
   static bool canReport(Supply supply) {
+    if (supply.fuel.isEnergy) return false;
+
     final station = supply.station;
     if (station == null || station.id.isEmpty) return false;
     if (DateTime.tryParse(supply.date) == null) return false;

@@ -317,7 +317,13 @@ recomendação:
 
 ## Tarefas
 
-- [ ] **1. As regras da recarga**
+- [x] **1. As regras da recarga** *(2026-12-14: 26 testes novos; suíte
+  inteira 2252 verdes, fora `widget_test.dart`. `ExpenseSummary.supplies`
+  passou a contar só abastecimentos de bomba, e `recharges` as recargas. A
+  recarga grátis não mostra preço no extrato: "R$ 0,0000/kWh" seria ruído
+  ao lado de "Grátis". `formatEconomy` e `economyGapMessage` recebem o
+  combustível com gasolina como padrão, então nenhuma tela muda antes da
+  tarefa 4)*
   - Aceite: `SupplyFuel.unit`/`isEnergy`; `canReport` recusa `eletrico`;
     `expenseSummary` separa litros e kWh; `averageEnergyPrice`; os textos do
     consumo e do extrato pela unidade.

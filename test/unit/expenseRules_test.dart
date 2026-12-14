@@ -273,4 +273,104 @@ void main() {
       );
     });
   });
+
+  // O preço do kWh oferecido ao veículo é a média dos últimos 30 dias, e não
+  // o da última recarga: em casa o kWh custa perto de R$ 1, no carregador
+  // rápido passa de R$ 2. Ver docs/specs/recarga-eletrica.md, regra 4.
+  group('averageEnergyPrice', () {
+    final now = DateTime(2026, 12, 14, 10);
+
+    Supply recarga(
+      String id,
+      String date, {
+      double value = 30,
+      double? kwh = 30,
+      String? vehicleId = 'ev',
+      SupplyFuel fuel = SupplyFuel.eletrico,
+    }) => Supply(
+      id: id,
+      vehicleId: vehicleId,
+      value: value,
+      liters: kwh,
+      fuel: fuel,
+      date: date,
+      createdAt: date,
+    );
+
+    final tres = [
+      recarga('a', '2026-12-01T21:00:00.000'),
+      recarga('b', '2026-12-05T21:00:00.000'),
+      recarga('c', '2026-12-10T12:00:00.000', value: 75),
+    ];
+
+    test('é ponderada: total pago ÷ kWh total', () {
+      final average = averageEnergyPrice(tres, vehicleId: 'ev', now: now)!;
+
+      expect(average.price, closeTo(135 / 90, 1e-9));
+      expect(average.recharges, 3);
+    });
+
+    test('com menos de 3 recargas com kWh, não há média', () {
+      expect(
+        averageEnergyPrice(tres.take(2), vehicleId: 'ev', now: now),
+        isNull,
+      );
+    });
+
+    test('a recarga grátis entra, e puxa a média para baixo', () {
+      final average = averageEnergyPrice([
+        ...tres,
+        recarga('d', '2026-12-12T21:00:00.000', value: 0, kwh: 45),
+      ], vehicleId: 'ev', now: now)!;
+
+      expect(average.price, closeTo(135 / 135, 1e-9));
+      expect(average.recharges, 4);
+    });
+
+    test('sem kWh não entra, nem na contagem', () {
+      expect(
+        averageEnergyPrice([
+          ...tres.take(2),
+          recarga('d', '2026-12-12T21:00:00.000', kwh: null),
+        ], vehicleId: 'ev', now: now),
+        isNull,
+      );
+    });
+
+    test('a janela começa 30 dias antes, à meia-noite, e inclui a borda', () {
+      final average = averageEnergyPrice([
+        ...tres,
+        recarga('borda', '2026-11-14T08:00:00.000', value: 60),
+        recarga('fora', '2026-11-13T23:00:00.000', value: 300),
+      ], vehicleId: 'ev', now: now)!;
+
+      expect(average.recharges, 4);
+      expect(average.price, closeTo(195 / 120, 1e-9));
+    });
+
+    test('outro veículo e combustível líquido ficam de fora', () {
+      expect(
+        averageEnergyPrice([
+          ...tres.take(2),
+          recarga('outro', '2026-12-12T21:00:00.000', vehicleId: 'v2'),
+          recarga(
+            'gasolina',
+            '2026-12-12T21:00:00.000',
+            fuel: SupplyFuel.gasolina,
+          ),
+        ], vehicleId: 'ev', now: now),
+        isNull,
+      );
+    });
+
+    test('data ilegível fica de fora em vez de lançar', () {
+      expect(
+        averageEnergyPrice([
+          ...tres.take(2),
+          recarga('corrompida', ''),
+        ], vehicleId: 'ev', now: now),
+        isNull,
+      );
+    });
+  });
 }

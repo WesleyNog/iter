@@ -22,18 +22,26 @@ class ExpenseSummary {
     required this.maintenance,
     required this.supplies,
     required this.maintenances,
+    this.recharges = 0,
     this.liters,
     this.averagePricePerLiter,
+    this.kwh,
+    this.averagePricePerKwh,
   });
 
-  /// Soma dos abastecimentos.
+  /// Soma dos abastecimentos **e das recargas**: dinheiro soma com dinheiro.
+  /// O que não soma é litro com kWh, e por isso cada um tem o seu campo.
   final double fuel;
 
   /// Soma das manutenções.
   final double maintenance;
 
-  /// Quantos abastecimentos entraram.
+  /// Quantos abastecimentos de bomba entraram. As recargas contam em
+  /// [recharges].
   final int supplies;
+
+  /// Quantas recargas do carro elétrico entraram.
+  final int recharges;
 
   /// Quantas manutenções entraram.
   final int maintenances;
@@ -53,9 +61,17 @@ class ExpenseSummary {
   /// em [fuel], que é o que o card mostra.
   final double? averagePricePerLiter;
 
+  /// kWh das recargas. `null` quando nenhuma informou.
+  final double? kwh;
+
+  /// O preço médio do kWh no período, ponderado como o do litro. A recarga
+  /// grátis entra com R$ 0 e os seus kWh: eles rodaram quilômetros, e a
+  /// média cai para o que a energia custou de verdade.
+  final double? averagePricePerKwh;
+
   double get total => fuel + maintenance;
 
-  bool get isEmpty => supplies == 0 && maintenances == 0;
+  bool get isEmpty => supplies == 0 && recharges == 0 && maintenances == 0;
 }
 
 /// Resume as listas **já filtradas** por período.
@@ -64,20 +80,35 @@ ExpenseSummary expenseSummary(
   List<Maintenance> maintenances,
 ) {
   var fuel = 0.0;
+  var pumps = 0;
+  var recharges = 0;
   double? liters;
+  double? kwh;
 
-  // Acumulador separado: só o dinheiro dos abastecimentos que informaram
-  // litros entra no preço médio. Usar `fuel` no dividendo somaria valor sem o
-  // litro correspondente no divisor, e o preço médio subiria sozinho.
-  var pricedValue = 0.0;
+  // Acumuladores separados: só o dinheiro dos registros que informaram a
+  // própria quantidade entra no preço médio. Usar `fuel` no dividendo somaria
+  // valor sem o litro correspondente no divisor, e o preço médio subiria
+  // sozinho.
+  var pricedLiters = 0.0;
+  var pricedKwh = 0.0;
 
   for (final supply in supplies) {
     fuel += supply.value;
 
-    final supplyLiters = supply.liters;
-    if (supplyLiters != null && supplyLiters > 0) {
-      liters = (liters ?? 0) + supplyLiters;
-      pricedValue += supply.value;
+    final quantity = supply.liters;
+    final measured = quantity != null && quantity > 0;
+    if (supply.fuel.isEnergy) {
+      recharges++;
+      if (measured) {
+        kwh = (kwh ?? 0) + quantity;
+        pricedKwh += supply.value;
+      }
+    } else {
+      pumps++;
+      if (measured) {
+        liters = (liters ?? 0) + quantity;
+        pricedLiters += supply.value;
+      }
     }
   }
 
@@ -89,12 +120,13 @@ ExpenseSummary expenseSummary(
   return ExpenseSummary(
     fuel: fuel,
     maintenance: maintenanceTotal,
-    supplies: supplies.length,
+    supplies: pumps,
+    recharges: recharges,
     maintenances: maintenances.length,
     liters: liters,
-    averagePricePerLiter: (liters != null && liters > 0)
-        ? pricedValue / liters
-        : null,
+    averagePricePerLiter: liters == null ? null : pricedLiters / liters,
+    kwh: kwh,
+    averagePricePerKwh: kwh == null ? null : pricedKwh / kwh,
   );
 }
 
@@ -131,8 +163,12 @@ List<ExpenseRow> expenseRows(
         id: supply.id,
         date: supply.date,
         // Posto é opcional em todos os caminhos: sem GPS, sem rede, ou
-        // simplesmente não informado.
-        title: supply.station?.label ?? 'Posto não informado',
+        // simplesmente não informado. Recarga não tem posto, tem local.
+        title:
+            supply.station?.label ??
+            (supply.fuel.isEnergy
+                ? 'Local não informado'
+                : 'Posto não informado'),
         subtitle: _supplySubtitle(supply),
         value: supply.value,
         kind: ExpenseKind.abastecimento,
@@ -162,16 +198,18 @@ List<ExpenseRow> expenseRows(
   return rows;
 }
 
-/// `Gasolina · 39,8 L · R$ 6,2893/L`.
+/// `Gasolina · 39,8 L · R$ 6,2893/L`, ou `Elétrico · 32,0 kWh · R$ 1,2000/kWh`.
 String _supplySubtitle(Supply supply) {
   final price = supply.pricePerLiter;
+  final unit = supply.fuel.unit;
 
   return [
     supply.fuel.label,
     if (supply.liters != null)
-      '${formatNumber(supply.liters!, decimals: 1)} L',
-    // Sem litros não há preço — o campo some em vez de mostrar zero.
-    if (price != null) '${formatRate(price)}/L',
+      '${formatNumber(supply.liters!, decimals: 1)} $unit',
+    // Sem litros não há preço — o campo some em vez de mostrar zero. E a
+    // recarga grátis não mostra "R$ 0,0000/kWh": a coluna do valor já diz.
+    if (price != null && price > 0) '${formatRate(price)}/$unit',
   ].join(' · ');
 }
 

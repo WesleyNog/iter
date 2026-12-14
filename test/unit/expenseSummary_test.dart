@@ -9,11 +9,13 @@ Supply _supply({
   String date = '2026-08-05T21:00:00.000',
   double value = 250,
   double? liters = 40,
+  SupplyFuel fuel = SupplyFuel.gasolina,
 }) {
   return Supply(
     id: id,
     value: value,
     liters: liters,
+    fuel: fuel,
     date: date,
     createdAt: date,
   );
@@ -188,6 +190,83 @@ void main() {
       expect(summary.averagePricePerLiter, closeTo(6.0, 1e-9));
       // Mas o dinheiro gasto continua inteiro no total.
       expect(summary.fuel, closeTo(400, 1e-9));
+    });
+  });
+
+  // Dinheiro soma com dinheiro; litro não soma com kWh. Ver
+  // docs/specs/recarga-eletrica.md, regra 3.
+  group('expenseSummary com recarga', () {
+    final gasolina = _supply(id: 'g', value: 250, liters: 40);
+    final casa = _supply(
+      id: 'r1',
+      value: 30,
+      liters: 30,
+      fuel: SupplyFuel.eletrico,
+    );
+    final rapida = _supply(
+      id: 'r2',
+      value: 75,
+      liters: 30,
+      fuel: SupplyFuel.eletrico,
+    );
+
+    test('o dinheiro soma tudo', () {
+      final summary = expenseSummary([gasolina, casa, rapida], const []);
+
+      expect(summary.fuel, 355);
+    });
+
+    test('litros e kWh ficam separados, cada um com o seu preço médio', () {
+      final summary = expenseSummary([gasolina, casa, rapida], const []);
+
+      expect(summary.liters, 40);
+      expect(summary.averagePricePerLiter, closeTo(6.25, 1e-9));
+      expect(summary.kwh, 60);
+      expect(summary.averagePricePerKwh, closeTo(1.75, 1e-9));
+    });
+
+    test('abastecimentos e recargas são contados à parte', () {
+      final summary = expenseSummary([gasolina, casa, rapida], const []);
+
+      expect(summary.supplies, 1);
+      expect(summary.recharges, 2);
+    });
+
+    test('só recarga: sem litros, e o período não está vazio', () {
+      final summary = expenseSummary([casa], const []);
+
+      expect(summary.liters, isNull);
+      expect(summary.averagePricePerLiter, isNull);
+      expect(summary.isEmpty, isFalse);
+    });
+
+    // Os kWh dela rodaram quilômetros: o preço médio do período cai, e é o
+    // preço que ele pagou de verdade pela energia.
+    test('a recarga grátis entra nos kWh e puxa a média para baixo', () {
+      final gratis = _supply(
+        id: 'r3',
+        value: 0,
+        liters: 15,
+        fuel: SupplyFuel.eletrico,
+      );
+      final summary = expenseSummary([casa, gratis], const []);
+
+      expect(summary.kwh, 45);
+      expect(summary.averagePricePerKwh, closeTo(30 / 45, 1e-9));
+    });
+
+    test('recarga sem kWh fica fora dos dois lados da média', () {
+      final semKwh = _supply(
+        id: 'r4',
+        value: 50,
+        liters: null,
+        fuel: SupplyFuel.eletrico,
+      );
+      final summary = expenseSummary([casa, semKwh], const []);
+
+      expect(summary.fuel, 80);
+      expect(summary.kwh, 30);
+      expect(summary.averagePricePerKwh, closeTo(1.0, 1e-9));
     });
   });
 }

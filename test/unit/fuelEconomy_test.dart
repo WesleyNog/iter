@@ -321,4 +321,66 @@ void main() {
       expect(periodEconomy(const []), isNull);
     });
   });
+
+  group('na recarga, a unidade é kWh', () {
+    test('o consumo sai em km/kWh', () {
+      expect(formatEconomy(6.8, fuel: SupplyFuel.eletrico), '6,80 km/kWh');
+      expect(formatEconomy(10.96), '10,96 km/l');
+    });
+
+    test('o mesmo cálculo mede o km/kWh', () {
+      final result = measuredEconomy([
+        _s(
+          id: '1',
+          date: '2026-12-01T21:00:00.000',
+          odometer: 1000,
+          liters: 30,
+          fuel: SupplyFuel.eletrico,
+        ),
+        _s(
+          id: '2',
+          date: '2026-12-05T21:00:00.000',
+          odometer: 1204,
+          liters: 30,
+          fuel: SupplyFuel.eletrico,
+        ),
+      ], vehicleId: 'v1')[SupplyFuel.eletrico]!;
+
+      expect(result.economy!.kmPerLiter, closeTo(204 / 30, 1e-9));
+    });
+
+    test('as frases falam de recarga e de kWh', () {
+      expect(
+        economyGapMessage(EconomyGap.semKm, 1, fuel: SupplyFuel.eletrico),
+        'Informe o KM em mais 1 recarga para o app calcular seu consumo.',
+      );
+      expect(
+        economyGapMessage(
+          EconomyGap.faltamRegistros,
+          2,
+          fuel: SupplyFuel.eletrico,
+        ),
+        'Informe o KM em mais 2 recargas para o app calcular seu consumo.',
+      );
+      expect(
+        economyGapMessage(
+          EconomyGap.litrosFaltando,
+          0,
+          fuel: SupplyFuel.eletrico,
+        ),
+        'Uma recarga está sem os kWh — informe para o consumo fechar.',
+      );
+      expect(
+        economyGapMessage(EconomyGap.kmNaoAvanca, 0, fuel: SupplyFuel.eletrico),
+        'O KM informado não avança entre as recargas. Confira os valores.',
+      );
+    });
+
+    test('sem combustível, as frases continuam as do abastecimento', () {
+      expect(
+        economyGapMessage(EconomyGap.litrosFaltando, 0),
+        'Um abastecimento está sem os litros — informe para o consumo fechar.',
+      );
+    });
+  });
 }

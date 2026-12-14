@@ -154,4 +154,47 @@ void main() {
       expect(row.subtitle, 'Reparo');
     });
   });
+
+  group('a recarga se apresenta em kWh', () {
+    test('kWh e preço do kWh no subtítulo', () {
+      final row = expenseRows([
+        _supply(value: 38.40, liters: 32, fuel: SupplyFuel.eletrico),
+      ], const []).single;
+
+      expect(row.subtitle, 'Elétrico · 32,0 kWh · R\$ 1,2000/kWh');
+    });
+
+    // R$ 0,0000/kWh seria ruído: a coluna do valor já diz que foi grátis.
+    test('recarga grátis mostra os kWh e não o preço', () {
+      final row = expenseRows([
+        _supply(value: 0, liters: 15, fuel: SupplyFuel.eletrico),
+      ], const []).single;
+
+      expect(row.subtitle, 'Elétrico · 15,0 kWh');
+    });
+
+    test('sem local, o título fala de local, e não de posto', () {
+      final row = expenseRows([
+        _supply(fuel: SupplyFuel.eletrico),
+      ], const []).single;
+
+      expect(row.title, 'Local não informado');
+    });
+
+    test('em casa, o título é "Em casa"', () {
+      final row = expenseRows([
+        _supply(
+          fuel: SupplyFuel.eletrico,
+          station: const FuelStation(
+            id: '',
+            name: homeStationName,
+            lat: 0,
+            lng: 0,
+          ),
+        ),
+      ], const []).single;
+
+      expect(row.title, 'Em casa');
+    });
+  });
 }
