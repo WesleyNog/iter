@@ -898,6 +898,34 @@ the system's large font. While a month loads the board dims what is on screen,
 because those rows are the **previous** month's — they used to sit at full
 opacity under the new month's title. See `docs/specs/redesenho-amigos.md`.
 
+## Forms: a blue head, a white card, and a purple theme
+
+The fuel-up form (`AddSupply`) is the first form redesigned, and its pieces
+live in `widget/formParts.dart`, so the maintenance form and the electric
+recharge reuse them instead of copying the gradient. See
+`docs/specs/redesenho-abastecimento.md`.
+
+- `FormHeadCard` holds what is **typed and checked against the pump**
+  (vehicle, fuel, value, litres, price per litre). `FormDetailCard` of
+  `FormDetailRow`s holds the **context** (date, station, odometer).
+  `FormPrimaryButton` is the button. The blue is `ChartPalette.azul`, the
+  palette rule again, never a new blue.
+- **The app theme stays deepPurple.** The blue belongs to the pieces.
+  Changing the seed would recolour every screen not yet redesigned.
+- **No glass here.** Glass needs the Home background and the nav bar behind
+  it, and a pushed form has neither.
+- An error inside the blue goes through `errorBuilder`, white on white 18%.
+  Material's red on that blue is close to 1:1 contrast.
+- **A suffix is drawn at the end of the field, not after the text.** Litres
+  use `IntrinsicWidth` so the "L" follows the number, and the whole column
+  takes the tap. The value cannot sit in a `FittedBox`, which takes away
+  the bounded width a text field needs, so its font size comes from
+  measuring the text with the system `textScaler`. The price is a `Text`,
+  and there `FittedBox(scaleDown)` works.
+- The vehicle row only offers "Trocar" with two or more vehicles. It also
+  offers "Escolher" when an edited fuel-up's vehicle was deleted, because
+  the old dropdown allowed that.
+
 ## Leitor de pacotes: the QR counts, the OCR reads, nothing about the recipient stays
 
 Swiping an **Agendada Mercado Livre** route — and only that,

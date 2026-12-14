@@ -1,8 +1,8 @@
 # Spec: Redesenho do formulário de abastecimento
 
-Status: **aprovada em 2026-12-14**, com o desenho aprovado antes nos quadros
-renderizados ("ficou perfeito") · Antes das tarefas 2 a 4 de
-`docs/specs/recarga-eletrica.md`, que montam a recarga já neste desenho
+Status: **concluída em 2026-12-14**, conferida no iPhone ("ficou
+perfeito") · Antes das tarefas 2 a 4 de `docs/specs/recarga-eletrica.md`,
+que montam a recarga já neste desenho
 
 ## Objetivo
 
@@ -285,7 +285,11 @@ renderizados e o aparelho julgam o resto.
   - Verificar: `addSupply_test.dart`, `stationField_test.dart`; `flutter test`.
   - Arquivos: `addSupply.dart`, `stationField.dart`, `addSupply_test.dart`,
     `stationField_test.dart` (novo).
-- [ ] **4. Quadros, aparelho e documentação**
+- [x] **4. Quadros, aparelho e documentação** *(2026-12-14: quadros de
+  flex, diesel com dois veículos, sem veículo, erro, folha, posto escolhido
+  e digitado, e fonte a 1,3× e 2×; build de release incremental em 97 s,
+  conferido no iPhone pelo dono, que aprovou a tela sem pedir "PREÇO/L";
+  seção "Forms" no `CLAUDE.md`)*
   - Aceite: os quadros da estratégia de teste; o iPhone; uma linha no
     `CLAUDE.md` sobre `formParts` (as peças dos formulários, e o tema que
     continua roxo); status desta spec.
