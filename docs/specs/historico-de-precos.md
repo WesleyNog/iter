@@ -131,7 +131,9 @@ usuário logado, e `supply` e `vehicles` já são lidos pelo dono.
 - O seletor é o `SegmentedSelector` de escolha única, com um indicador que
   desliza (ver "One sliding indicator, three rails" no `CLAUDE.md`). Ele só
   aparece com **dois ou mais** combustíveis com dado. Com um só, o nome do
-  combustível vai no título dos cards.
+  combustível aparece no lugar dele. No título dos cards, que o `ChartCard`
+  põe em maiúsculas numa linha só, "SEUS ABASTECIMENTOS · GASOLINA" cortaria
+  num celular estreito.
 - Os dois gráficos são `ChartCard` na paleta `ChartPalette.azul`, a mesma do
   resto do app. Os números trocam sem transição, e a linha anima na troca de
   combustível (`ChartMotion`, "o gráfico anima a grandeza, nunca o número").
@@ -185,7 +187,10 @@ Todas puras, em `lib/Utils/priceHistory.dart`, sem Flutter e sem Firestore.
 
 ## Estados
 
-Cada gráfico tem os seus, e um não espera o outro.
+Cada gráfico tem os seus. Os dois **aparecem** juntos, porque o combustível
+que ambos mostram depende das duas leituras (quais combustíveis têm dado, qual
+foi o seu último abastecimento ali), mas a falha ou o vazio de um nunca muda o
+outro.
 
 1. **Carregando:** um espaço do tamanho do gráfico, **sem** frase. Dizer
    "ninguém relatou" antes de saber é a mentira do sol do `getWeather`.
@@ -198,6 +203,8 @@ Cada gráfico tem os seus, e um não espera o outro.
    - **Não vazio vindo do cache desenha**, com a linha "Sem conexão: pode faltar
      relato recente."
    - O carregador devolve `isFromCache` junto da lista, e a tela decide por ele.
+   - Uma série vazia vinda só do cache também é falha, mesmo com o cache tendo
+     outros combustíveis: sobre **este**, o cache não sabe nada.
 4. **Vazio:** "Ninguém relatou o preço da gasolina aqui nos últimos 12 meses." /
    "Você não abasteceu gasolina aqui nos últimos 12 meses."
 5. **Pronto:** a linha, os pontos, os três resumos e, quando houver, a frase do
@@ -205,7 +212,9 @@ Cada gráfico tem os seus, e um não espera o outro.
 
 **Posto sem dado nenhum**, em nenhum combustível e em nenhum dos dois: uma frase
 só, "Nenhum preço registrado neste posto nos últimos 12 meses.", sem seletor e
-sem gráficos.
+sem gráficos. Isso só vale quando **as duas** leituras responderam. Com uma
+falha não dá para afirmar isso, e os dois gráficos aparecem, cada um com o seu
+estado.
 
 ## Decisões
 
@@ -457,7 +466,11 @@ regras puras ──→ leituras ──→ gráfico ──→ tela ──→ bot�
   - Verificar: `flutter test test/widget/priceHistoryChart_test.dart`.
   - Arquivos: `lib/widget/priceHistoryChart.dart` e o teste.
 
-- [ ] **4. A tela**
+- [x] **4. A tela** *(2026-12-14: 16 testes; suíte inteira 2216 verdes, fora
+  `widget_test.dart`. O teste da escala comum passava **também com escalas
+  separadas** nos dados de antes: o abastecimento caía dentro da faixa dos
+  relatos. Ele agora usa um abastecimento mais antigo e mais barato, e a
+  mutação falha)*
   - Aceite: os estados de cada gráfico, o seletor, o combustível inicial, a
     escala comum entre os dois e a frase do posto sem nada.
   - Verificar: `flutter test test/widget/priceHistoryScreen_test.dart`;
