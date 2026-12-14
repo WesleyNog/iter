@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/Utils/stationsMap.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/services/overpass.dart';
+import 'package:latlong2/latlong.dart';
 
 NearbyStation _at(String id, double meters) => (
   station: FuelStation(id: id, name: '', lat: -3.73, lng: -38.52),
@@ -112,6 +113,46 @@ void main() {
       expect(markerKindFor(13.99), StationMarkerKind.dot);
       expect(markerKindFor(14), StationMarkerKind.logo);
       expect(markerKindFor(17), StationMarkerKind.logo);
+    });
+  });
+
+  group('perto do motorista', () {
+    const me = LatLng(-3.7319, -38.5267);
+
+    NearbyStation posto(String id, double lat, double lng, double meters) => (
+      station: FuelStation(id: id, name: '', lat: lat, lng: lng),
+      meters: meters,
+    );
+
+    // `CameraFit` centra no meio do retângulo: o motorista tem de ser ele.
+    test('o motorista fica no centro do enquadramento', () {
+      final frame = nearbyFrame(me, [
+        posto('a', -3.7400, -38.5000, 3100),
+        posto('b', -3.7250, -38.5400, 1700),
+      ]);
+
+      // 1e-5° é um metro: o centro do `LatLngBounds` é o da esfera, e não a
+      // média dos graus, e difere dela em centímetros.
+      final center = LatLngBounds.fromPoints(frame).center;
+      expect(center.latitude, closeTo(me.latitude, 1e-5));
+      expect(center.longitude, closeTo(me.longitude, 1e-5));
+    });
+
+    test('só os três mais perto, em qualquer ordem de chegada', () {
+      final frame = nearbyFrame(me, [
+        posto('longe', -3.80, -38.60, 9000),
+        posto('perto', -3.7330, -38.5270, 150),
+        posto('médio', -3.7400, -38.5300, 900),
+        posto('meio', -3.7360, -38.5200, 600),
+      ]);
+
+      expect(frame, hasLength(1 + 3 * 2));
+      expect(frame, isNot(contains(const LatLng(-3.80, -38.60))));
+      expect(frame, contains(const LatLng(-3.7330, -38.5270)));
+    });
+
+    test('sem posto, só o motorista', () {
+      expect(nearbyFrame(me, const []), [me]);
     });
   });
 

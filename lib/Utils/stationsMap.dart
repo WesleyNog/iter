@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/services/overpass.dart';
+import 'package:latlong2/latlong.dart';
 
 /// O raio do mapa, em metros.
 ///
@@ -108,6 +109,49 @@ const logoZoom = 14.0;
 
 StationMarkerKind markerKindFor(double zoom) =>
     zoom < logoZoom ? StationMarkerKind.dot : StationMarkerKind.logo;
+
+// ------------------------------------------------------ Perto do motorista
+
+/// Quantos postos o mapa enquadra quando a busca volta.
+///
+/// Três dão escolha sem afastar a câmera até o bairro vizinho. Com um só, o
+/// mapa abriria em cima de um posto que pode estar fechado.
+const nearbyFrameCount = 3;
+
+/// O zoom mais perto a que o mapa chega sozinho: o de rua, o dos apps de
+/// navegação. Mais perto que isso, o motorista vê o quarteirão e nenhum posto.
+const nearbyMaxZoom = 16.0;
+
+/// Quanto dura a descida da câmera até o motorista.
+const nearbyFlight = Duration(milliseconds: 800);
+
+/// Os pontos que a câmera enquadra quando os postos chegam: o motorista, os
+/// [count] postos mais perto dele e o **reflexo** de cada um através dele.
+///
+/// O reflexo é o que põe o motorista no centro. `CameraFit` centra no meio do
+/// retângulo dos pontos, e com cada posto espelhado o retângulo fica simétrico
+/// em volta dele — sem isso, o ponto azul abriria encostado na borda, do lado
+/// oposto aos postos. Sem posto, só o motorista: quem chama não aproxima.
+///
+/// Ordena uma cópia: [stations] chega ordenada da busca, mas a regra não
+/// depende disso.
+List<LatLng> nearbyFrame(
+  LatLng me,
+  List<NearbyStation> stations, {
+  int count = nearbyFrameCount,
+}) {
+  final nearest = [...stations]..sort((a, b) => a.meters.compareTo(b.meters));
+  return [
+    me,
+    for (final nearby in nearest.take(count)) ...[
+      LatLng(nearby.station.lat, nearby.station.lng),
+      LatLng(
+        2 * me.latitude - nearby.station.lat,
+        2 * me.longitude - nearby.station.lng,
+      ),
+    ],
+  ];
+}
 
 // ------------------------------------------------------------ Como chegar
 

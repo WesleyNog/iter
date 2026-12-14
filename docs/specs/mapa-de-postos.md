@@ -199,6 +199,15 @@ Tocar num posto abre uma folha por baixo com o **mesmo `StationCard`** da lista:
   ~52 px de largura, e o `@apelido` já corta com reticências.
 - **Câmera inicial:** enquadra o círculo de 10 km inteiro (zoom ~11), porque o
   raio é o que foi pedido.
+- **Quando os postos chegam** (pedido do dono em 14/12/2026, "igual em mapas de
+  navegação"): a câmera desce em 800 ms até o motorista, que fica no centro,
+  enquadrando os **3 postos mais perto** (`nearbyFrame`) e parando no **zoom
+  16**, o de rua (`nearbyMaxZoom`). Os três evitam o mapa aberto numa rua sem
+  posto nenhum à vista, e o teto evita o quarteirão quando o posto é vizinho.
+  Três exceções, todas com teste: quem já arrastou ou deu zoom fica onde está
+  (com a Overpass, a busca leva ~30 s); sem posto, o mapa fica no círculo, que
+  é a resposta; e a descida acontece uma vez por abertura. Com "Remover
+  animações" ligado no sistema, a câmera vai direto, sem voar.
 - **Densidade (227 postos):** enquadrando 20 km de diâmetro, os logos se
   sobrepõem no Centro. Abaixo do zoom 14 cada posto é um **ponto** de 10 px. Do
   14 para cima, o `StationLogo` de 32 px. Fica sem plugin de agrupamento, porque

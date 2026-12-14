@@ -361,7 +361,15 @@ gave up before the ~30 s answers arrived — the search "failing a lot" that
 testers reported. Outside the core, the direct query waits 40 s and still
 skips `overpassComplete`, the one debt left there.
 
-The map draws before Overpass answers. Stations are dots below zoom 14 and
+The map draws before Overpass answers, framing the whole 10 km circle; when the
+stations arrive the camera flies to the driver — centred, framing the three
+nearest stations (`nearbyFrame`, which mirrors each one through the driver so
+`CameraFit` centres on them), capped at street zoom 16. Never after the driver
+has touched the map, never with zero stations, once per opening. It runs from
+`onMapReady` through a **microtask**: flutter_map calls `onMapReady` in a
+post-frame callback registered *before* the one that applies
+`initialCameraFit`, so at that instant the camera is still its default (Kyiv,
+zoom 13) and the flight started from there. Stations are dots below zoom 14 and
 logos from 14 up: two prebuilt marker lists that `_ZoomedMarkers` picks
 between, because it rebuilds on every frame of a drag. "Como chegar" tries
 `geo:` first (the Android chooser, Waze included) and then the Google Maps URL

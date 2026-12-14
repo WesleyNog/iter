@@ -68,8 +68,24 @@ class StationsMapScreen extends StatefulWidget {
   State<StationsMapScreen> createState() => _StationsMapScreenState();
 }
 
-class _StationsMapScreenState extends State<StationsMapScreen> {
+class _StationsMapScreenState extends State<StationsMapScreen>
+    with SingleTickerProviderStateMixin {
   final _map = MapController();
+
+  /// O mapa já está na árvore e o controller responde. Antes disso,
+  /// `_map.camera` lança.
+  bool _mapReady = false;
+
+  /// O motorista arrastou ou deu zoom. Daí em diante a câmera é dele: a busca
+  /// que voltar depois não a move.
+  bool _touched = false;
+
+  /// A descida até o motorista acontece uma vez por abertura da tela — um
+  /// "Tentar de novo" que volta não puxa a câmera outra vez.
+  bool _framedNearby = false;
+
+  /// A animação da descida. Criada só quando há descida.
+  AnimationController? _flight;
 
   /// Criada uma vez: cada `osmTileLayer()` abre um cliente HTTP.
   late final TileLayer? _tiles = widget.showTiles ? osmTileLayer() : null;
@@ -125,6 +141,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   @override
   void dispose() {
     _favorites?.cancel();
+    _flight?.dispose();
     _map.dispose();
     super.dispose();
   }
@@ -168,7 +185,66 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       _selected = null;
     });
 
+    _frameNearby();
     if (stations.isNotEmpty) _loadPrices(generation, stations);
+  }
+
+  /// Desce a câmera do círculo de 10 km até o motorista, como num app de
+  /// navegação, enquadrando os postos mais perto dele (`nearbyFrame`) e
+  /// parando no zoom de rua (`nearbyMaxZoom`).
+  ///
+  /// Espera as duas coisas — o mapa pronto e os postos — porque qualquer uma
+  /// chega primeiro: do arquivo, os postos voltam antes do primeiro quadro do
+  /// mapa; da Overpass, ~30 s depois. Sem posto não desce: "nenhum posto num
+  /// raio de 10 km" é o círculo inteiro vazio, e é ele que responde.
+  void _frameNearby() {
+    final lat = _location?.lat;
+    final lng = _location?.lng;
+    final stations = _result?.stations;
+    if (_framedNearby || _touched || !_mapReady) return;
+    if (lat == null || lng == null || stations == null || stations.isEmpty) {
+      return;
+    }
+    _framedNearby = true;
+
+    final target = CameraFit.coordinates(
+      coordinates: nearbyFrame(LatLng(lat, lng), stations),
+      // Folga para o logo do posto da borda e para o botão de recentrar.
+      padding: const EdgeInsets.all(48),
+      maxZoom: nearbyMaxZoom,
+    ).fit(_map.camera);
+
+    if (MediaQuery.of(context).disableAnimations) {
+      _map.move(target.center, target.zoom);
+      return;
+    }
+    _flyTo(target.center, target.zoom);
+  }
+
+  void _flyTo(LatLng center, double zoom) {
+    final start = _map.camera;
+    final flight = _flight = AnimationController(
+      vsync: this,
+      duration: nearbyFlight,
+    );
+    final t = CurvedAnimation(parent: flight, curve: Curves.easeInOutCubic);
+    final lat = Tween(begin: start.center.latitude, end: center.latitude);
+    final lng = Tween(begin: start.center.longitude, end: center.longitude);
+    final z = Tween(begin: start.zoom, end: zoom);
+
+    flight.addListener(
+      () => _map.move(LatLng(lat.evaluate(t), lng.evaluate(t)), z.evaluate(t)),
+    );
+    flight.forward();
+  }
+
+  /// O primeiro gesto do motorista para a descida no meio e desliga as
+  /// próximas. Os `move` da própria descida chegam aqui com `hasGesture`
+  /// falso, e não contam.
+  void _onCameraMoved(MapCamera camera, bool hasGesture) {
+    if (!hasGesture || _touched) return;
+    _touched = true;
+    _flight?.stop();
   }
 
   /// Uma leitura para a lista inteira, em blocos de 30 — a mesma de "Postos da
@@ -187,6 +263,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   // -------------------------------------------------------------- Ações
 
   void _retryLocation() {
+    // Sem localização o mapa sai da árvore; o próximo avisa quando estiver
+    // pronto.
+    _mapReady = false;
     setState(() => _location = null);
     _locate();
   }
@@ -323,6 +402,16 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         ),
         minZoom: 9,
         maxZoom: 18,
+        // O flutter_map chama `onMapReady` num post-frame registrado antes do
+        // que aplica o `initialCameraFit`: aqui a câmera ainda é a padrão dele
+        // (Kiev, zoom 13), e a descida partiria de lá. A microtask só roda
+        // depois do quadro inteiro, com o círculo já enquadrado.
+        onMapReady: () => scheduleMicrotask(() {
+          if (!mounted) return;
+          _mapReady = true;
+          _frameNearby();
+        }),
+        onPositionChanged: _onCameraMoved,
         interactionOptions: const InteractionOptions(
           // Mapa girado é o mapa de outra cidade para quem olha de relance.
           flags: InteractiveFlag.all & ~InteractiveFlag.rotate,

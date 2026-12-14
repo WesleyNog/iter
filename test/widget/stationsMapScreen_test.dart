@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iter/Utils/stationsMap.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/screens/stationsMapScreen.dart';
@@ -208,6 +209,7 @@ void main() {
             (stations: _postos, staleFrom: DateTime(2026, 10, 12)),
       );
 
+      // ignore: avoid_print
       expect(
         find.text('Lista de 12/10 · não foi possível atualizar'),
         findsOneWidget,
@@ -237,7 +239,8 @@ void main() {
       expect(find.byKey(const Key('map-empty')), findsNothing);
     });
 
-    // Enquadrando os 10 km o zoom fica perto de 11: logos ali se sobrepõem.
+    // Enquadrando os 10 km — antes de a câmera descer até o motorista — o zoom
+    // fica perto de 11: logos ali se sobrepõem.
     testWidgets('ao abrir, os postos são pontos e não logos', (tester) async {
       await _open(tester);
 
@@ -291,6 +294,107 @@ void main() {
 
       expect(calls.locate, 1);
       expect(calls.around, 1);
+    });
+  });
+
+  // Como nos apps de navegação: a tela abre no círculo de 10 km, que é o que
+  // ela promete, e quando os postos chegam a câmera desce até o motorista.
+  group('quando os postos chegam', () {
+    MapCamera camera(WidgetTester tester) =>
+        MapCamera.of(tester.element(find.byKey(const Key('map-me'))));
+
+    const vizinho = FuelStation(
+      id: 'node-9',
+      name: 'Posto Vizinho',
+      brand: 'Shell',
+      lat: -3.7326,
+      lng: -38.5262,
+    );
+
+    testWidgets('a câmera desce até o motorista, com os postos mais perto na '
+        'tela', (tester) async {
+      final busca = Completer<MapStations>();
+      await _open(tester, around: () => busca.future);
+      final circulo = camera(tester).zoom;
+
+      busca.complete(_ok(_postos));
+      await tester.pumpAndSettle();
+
+      final depois = camera(tester);
+      expect(depois.zoom, greaterThan(circulo + 1));
+      expect(depois.zoom, lessThanOrEqualTo(nearbyMaxZoom));
+      expect(depois.center.latitude, closeTo(_centro.lat!, 1e-4));
+      expect(depois.center.longitude, closeTo(_centro.lng!, 1e-4));
+
+      // Mais perto que isso deixaria de fora o posto que o motorista procura.
+      final tela = tester.getRect(find.byType(FlutterMap));
+      for (final id in ['way-2', 'node-3']) {
+        final posto = tester.getCenter(find.byKey(Key('map-station-$id')));
+        expect(tela.contains(posto), isTrue, reason: id);
+      }
+    });
+
+    testWidgets('com posto do lado, para no zoom de rua, já com logos', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        around: () async => _ok([(station: vizinho, meters: 90)]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(camera(tester).zoom, closeTo(nearbyMaxZoom, 1e-9));
+      expect(find.byType(StationLogo), findsOneWidget);
+    });
+
+    // A busca leva ~30 s sem o arquivo: quem já arrastou o mapa nesse tempo
+    // está olhando outro lugar, e puxá-lo de volta seria tirar o mapa da mão.
+    testWidgets('quem mexeu no mapa antes fica onde está', (tester) async {
+      final busca = Completer<MapStations>();
+      await _open(tester, around: () => busca.future);
+
+      await tester.drag(find.byType(FlutterMap), const Offset(-120, 80));
+      // A inércia do arrasto termina antes de a busca voltar.
+      await tester.pump(const Duration(seconds: 2));
+      final mexido = camera(tester);
+
+      busca.complete(_ok(_postos));
+      await tester.pumpAndSettle();
+
+      expect(camera(tester).zoom, mexido.zoom);
+      expect(camera(tester).center, mexido.center);
+    });
+
+    // "Nenhum posto num raio de 10 km" é o círculo inteiro vazio: aproximar
+    // mostraria só a rua, e esconderia a resposta.
+    testWidgets('sem posto, o mapa fica no círculo', (tester) async {
+      final busca = Completer<MapStations>();
+      await _open(tester, around: () => busca.future);
+      final circulo = camera(tester).zoom;
+
+      busca.complete(_ok(const []));
+      await tester.pumpAndSettle();
+
+      expect(camera(tester).zoom, circulo);
+    });
+
+    testWidgets('com animações desligadas no sistema, chega sem voar', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+
+      final busca = Completer<MapStations>();
+      await _open(tester, around: () => busca.future);
+      final circulo = camera(tester).zoom;
+
+      busca.complete(_ok(_postos));
+      await tester.pump();
+
+      expect(camera(tester).zoom, greaterThan(circulo + 1));
     });
   });
 
