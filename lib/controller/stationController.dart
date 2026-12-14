@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:iter/Utils/priceHistory.dart';
+import 'package:iter/model/priceReport.dart';
 import 'package:iter/model/stationPrices.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/services/firebase.dart';
@@ -61,6 +63,36 @@ class StationController {
       };
     } catch (e) {
       debugPrint('gastop: não foi possível ler os preços: $e');
+      return null;
+    }
+  }
+
+  /// Os relatos de preço do posto desde [since], para o histórico, ou `null`
+  /// quando a leitura falhou.
+  ///
+  /// Um intervalo em `at` e nada mais, para servir o índice automático: o
+  /// combustível é filtrado no app (`priceHistory.dart`), porque `fuel ==` junto
+  /// do intervalo pediria um índice composto e um deploy antes do app. `at` é
+  /// texto ISO desde o primeiro relato, então a comparação de texto é a de data.
+  ///
+  /// Devolve `fromCache` junto: offline, o `get()` responde do cache sem erro,
+  /// e quem decide o que isso significa é `sourceOf`.
+  static Future<HistoryRead<PriceReport>?> reportsSince(
+    String stationId,
+    DateTime since,
+  ) async {
+    try {
+      final snapshot = await _collection
+          .doc(stationId)
+          .collection('precos')
+          .where('at', isGreaterThanOrEqualTo: since.toIso8601String())
+          .get();
+      return (
+        items: parsePriceReports(snapshot.docs.map((doc) => doc.data())),
+        fromCache: snapshot.metadata.isFromCache,
+      );
+    } catch (e) {
+      debugPrint('precos: não foi possível ler o histórico: $e');
       return null;
     }
   }

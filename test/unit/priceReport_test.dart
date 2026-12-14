@@ -75,4 +75,16 @@ void main() {
       expect(report, isNull);
     });
   });
+
+  group('parsePriceReports', () {
+    test('descarta os malformados e mantém os bons, na ordem', () {
+      final reports = parsePriceReports([
+        {'price': 6.29, 'fuel': 'gasolina', 'at': '2026-12-10T08:00:00.000'},
+        {'price': 'x', 'fuel': 'gasolina', 'at': '2026-12-11T08:00:00.000'},
+        {'price': 4.59, 'fuel': 'etanol', 'at': '2026-12-12T08:00:00.000'},
+      ]);
+
+      expect(reports.map((r) => r.price), [6.29, 4.59]);
+    });
+  });
 }

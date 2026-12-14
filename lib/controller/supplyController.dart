@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:iter/Utils/dated.dart';
+import 'package:iter/Utils/priceHistory.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/services/firebase.dart';
 
@@ -8,7 +9,10 @@ import 'package:iter/services/firebase.dart';
 /// `routes` e `vehicles`.
 class SupplyController {
   static CollectionReference<Map<String, dynamic>> collectionOf(String uid) =>
-      FirestoreService.instance.collection('iter').doc(uid).collection('supply');
+      FirestoreService.instance
+          .collection('iter')
+          .doc(uid)
+          .collection('supply');
 
   /// Acompanha os abastecimentos, do mais recente para o mais antigo.
   static Stream<List<Supply>> watchAll(String uid) {
@@ -18,6 +22,30 @@ class SupplyController {
   /// Leitura única, para quando não faz sentido manter o listener aberto.
   static Future<List<Supply>> fetchAll(String uid) async {
     return _parseAll(await collectionOf(uid).get());
+  }
+
+  /// Os abastecimentos num posto, para o histórico de preços, ou `null` quando
+  /// a leitura falhou.
+  ///
+  /// Uma igualdade no campo aninhado `station.id`, que tem índice automático; a
+  /// janela e o combustível ficam para `priceHistory.dart`. Devolve
+  /// `fromCache` pela mesma razão de `StationController.reportsSince`.
+  static Future<HistoryRead<Supply>?> forStation(
+    String uid,
+    String stationId,
+  ) async {
+    try {
+      final snapshot = await collectionOf(
+        uid,
+      ).where('station.id', isEqualTo: stationId).get();
+      return (
+        items: _parseAll(snapshot),
+        fromCache: snapshot.metadata.isFromCache,
+      );
+    } catch (e) {
+      debugPrint('Abastecimentos do posto: não foi possível ler: $e');
+      return null;
+    }
   }
 
   /// Cria ou substitui. Mesmo `id` = edição, `id` novo = cadastro.

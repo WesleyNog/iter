@@ -436,7 +436,9 @@ regras puras ──→ leituras ──→ gráfico ──→ tela ──→ bot�
   - Arquivos: `lib/model/priceReport.dart`, `lib/Utils/priceHistory.dart` e os
     dois testes.
 
-- [ ] **2. As leituras**
+- [x] **2. As leituras** *(2026-12-14: as duas devolvem `HistoryRead`, a
+  lista e o `fromCache`; o que isso significa é `sourceOf`, puro e testado.
+  A conversão dos relatos é `parsePriceReports`)*
   - Aceite: `StationController.reportsSince` e `SupplyController.forStation`
     devolvem a lista e o `isFromCache`, ou `null` na falha; a conversão do
     snapshot é uma função pura, testada sem Firestore.

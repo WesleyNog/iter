@@ -52,3 +52,8 @@ class PriceReport {
     return PriceReport(price: price, fuel: fuel, at: at);
   }
 }
+
+/// Os relatos de uma lista de documentos, sem os malformados, na mesma ordem.
+List<PriceReport> parsePriceReports(Iterable<Map<String, dynamic>> maps) => [
+  for (final map in maps) ?PriceReport.fromMap(map),
+];

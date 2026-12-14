@@ -36,6 +36,33 @@ typedef HistoryScale = ({
   double maxY,
 });
 
+// ----------------------------------------------------------------- Leitura
+
+/// O que uma leitura do Firestore trouxe: a lista e se ela veio **só** do cache.
+typedef HistoryRead<T> = ({List<T> items, bool fromCache});
+
+/// O que a tela pode afirmar a partir de uma leitura.
+enum HistorySource {
+  /// Não sei: a leitura falhou, ou o cache sem servidor estava vazio.
+  failed,
+
+  /// Sem servidor, mas o cache tinha algo: desenha, avisando que pode faltar.
+  cacheOnly,
+
+  /// O servidor respondeu. Vazio aqui é "não há", e não "não sei".
+  ready,
+}
+
+/// A regra do `getWeather` aplicada ao `get()` do Firestore.
+///
+/// Offline, o `get()` responde do cache **sem erro**, e o cache pode estar
+/// vazio. Ler isso como "ninguém relatou" seria afirmar o que não se sabe.
+HistorySource sourceOf<T>(HistoryRead<T>? read) {
+  if (read == null) return HistorySource.failed;
+  if (!read.fromCache) return HistorySource.ready;
+  return read.items.isEmpty ? HistorySource.failed : HistorySource.cacheOnly;
+}
+
 // ------------------------------------------------------------------ Janela
 
 /// O começo da janela: o mesmo dia, um ano antes.

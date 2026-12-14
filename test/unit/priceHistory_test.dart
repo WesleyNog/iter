@@ -324,6 +324,27 @@ void main() {
     });
   });
 
+  group('o que a leitura respondeu', () {
+    test('null é falha', () {
+      expect(sourceOf<int>(null), HistorySource.failed);
+    });
+
+    // Offline, o `get()` responde do cache sem erro, e o cache pode estar
+    // vazio: "não sei", e não "ninguém relatou".
+    test('vazio vindo só do cache é falha', () {
+      expect(sourceOf((items: <int>[], fromCache: true)), HistorySource.failed);
+    });
+
+    test('com algo vindo só do cache desenha, avisando', () {
+      expect(sourceOf((items: [1], fromCache: true)), HistorySource.cacheOnly);
+    });
+
+    test('do servidor, vazio ou não, é resposta', () {
+      expect(sourceOf((items: <int>[], fromCache: false)), HistorySource.ready);
+      expect(sourceOf((items: [1], fromCache: false)), HistorySource.ready);
+    });
+  });
+
   group('o posto inteiro', () {
     test('só os combustíveis da bomba com dado, na ordem da bomba', () {
       final history = stationHistory(
