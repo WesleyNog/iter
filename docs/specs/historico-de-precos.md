@@ -1,7 +1,6 @@
 # Spec: Histórico de preços do posto
 
-Status: **aprovada em 2026-12-14, implementada; falta o ponto de verificação no
-aparelho** · Evolui
+Status: **concluída em 2026-12-14** · Evolui
 `docs/specs/postos-da-regiao.md`, `docs/specs/mapa-de-postos.md` e
 `docs/specs/postos-favoritos.md`
 
@@ -491,8 +490,11 @@ regras puras ──→ leituras ──→ gráfico ──→ tela ──→ bot�
     `favoriteStationsScreen.dart`, `stationsScreen.dart`, `addSupply.dart`
     (mais os testes).
 
-- [ ] **6. Documentação e aparelho** *(2026-12-14: seção no `CLAUDE.md` e status
-  feitos; falta o aparelho)*
+- [x] **6. Documentação e aparelho** *(2026-12-14: seção no `CLAUDE.md`; no
+  iPhone, build de release, o dono abriu o histórico e confirmou que
+  funciona. O S21 ficou de fora: está com o iter da Play para o teste de
+  anúncio. O build de depuração não chegou a abrir: o Xcode 27 não conectou
+  o depurador em três tentativas, com o Mac em 18 GB de swap)*
   - Aceite: seção no `CLAUDE.md` com o que não é óbvio (a fonte do "você", a
     escala comum, o estado "só cache"); status desta spec; o ponto de
     verificação no aparelho feito.
