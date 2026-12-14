@@ -213,6 +213,37 @@ and it throws before any `errorBuilder` runs, so one corrupt document would take
 down the whole list. iOS needs `NSCameraUsageDescription` and
 `NSPhotoLibraryUsageDescription` in `Info.plist` or it kills the app on open.
 
+### The form: the Tipo comes from the year, and units never carry over
+
+`AddVehicle` uses the fuel-up form's pieces (blue head with the cost per km,
+white cards, `FormSectionLabel`); see `docs/specs/redesenho-cadastro-veiculo.md`.
+Three rules live there, all in `_setFuel`:
+
+- **The FIPE year code ends in the fuel** (`fuelFromFipeYear`: `-1` gasolina,
+  `-2` álcool, `-3` diesel, `-4` elétrico, `-5` flex, `-6` híbrido →
+  gasolina). The code beats the model name: "Dolphin Mini GL" is `-4` with no
+  "Elétrico" in it. It is applied **only when a year is picked**, never on
+  reopening a saved vehicle, and an unknown suffix leaves the Tipo alone. The
+  "Pela tabela FIPE" hint is derived on screen and never stored.
+- **Crossing between liquid and electric clears price and consumption.**
+  R$ 7,00 a litre is not the price of a kWh, and 10 km/l is not km/kWh; the
+  old dropdown carried them over silently, which miscosts every later route.
+  Between two liquids nothing clears.
+- **A new electric vehicle has no Óleo** (`Vehicle.defaultParts(type, fuel:)`).
+  Crossing the boundary in a **new** vehicle swaps the parts only while
+  `Vehicle.hasDefaultParts` is true — anything the driver typed survives, and a
+  saved vehicle's parts never change on their own.
+
+`PartsEditor` rebuilds its rows in `didUpdateWidget` when the parent hands it a
+**different list instance** (Carro ↔ Moto, the electric swap). Before, it built
+them once in `initState`: the cost followed the new parts while the list kept
+the old ones, and the next edit sent the old ones back. The check is identity,
+never value — a saved part that does not round-trip through the text fields
+exactly (a trailing space, three decimals) would otherwise rebuild the rows on
+every parent rebuild. Removed rows' controllers are disposed with the editor,
+not on removal: the sheet of a removed part is still animating out with its
+fields mounted.
+
 ## Expenses are a statement, never a deduction
 
 `iter/{uid}/supply` (fuel-ups) and `iter/{uid}/maintenance` record **money that
@@ -1201,6 +1232,18 @@ Two changes arrived with Xcode 27.1, and neither is a project bug:
   and VS Code offers no "Start iOS Simulator". `flutter devices` only shows a
   simulator that is already booted: boot one with `xcrun simctl boot <UDID>`
   (`xcrun simctl list devices` for the ids) or from DeviceHub, then run.
+
+## Portrait only
+
+The app is locked to portrait natively: `ios/Runner/Info.plist` lists only
+`UIInterfaceOrientationPortrait` for iPhone, and the activity in
+`AndroidManifest.xml` has `screenOrientation="portrait"`. Not
+`SystemChrome.setPreferredOrientations` in Dart — the native declaration also
+covers the launch, so the app never opens sideways for a frame, and a Dart call
+on top would be a second place to disagree. The iPad key keeps all four,
+because iOS multitasking requires it. Android Lint warns about a locked
+orientation (the warning is about tablets and ChromeOS); the release build
+passes with it.
 
 ## Android release signing
 
