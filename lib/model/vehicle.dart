@@ -25,6 +25,10 @@ enum FuelType {
     FuelType.diesel => 'Diesel',
     FuelType.eletrico => 'Elétrico',
   };
+
+  /// Energia, e não combustível de bomba: o preço é do kWh e o consumo é
+  /// km/kWh. Os números de um lado não valem do outro.
+  bool get isElectric => this == FuelType.eletrico;
 }
 
 /// Uma peça e o que ela custa por quilômetro rodado.
@@ -81,6 +85,20 @@ class MaintenancePart {
       fixedRate: clearFixedRate ? null : (fixedRate ?? this.fixedRate),
     );
   }
+
+  /// Igualdade por valor: é o que diz se a lista de peças ainda é a padrão
+  /// ([Vehicle.hasDefaultParts]).
+  @override
+  bool operator ==(Object other) =>
+      other is MaintenancePart &&
+      other.name == name &&
+      other.price == price &&
+      other.lifeKm == lifeKm &&
+      other.quantity == quantity &&
+      other.fixedRate == fixedRate;
+
+  @override
+  int get hashCode => Object.hash(name, price, lifeKm, quantity, fixedRate);
 
   Map<String, dynamic> toMap() => {
     'name': name,
@@ -278,12 +296,20 @@ class Vehicle {
   /// Cadastrar um veículo sem tocar em nada reproduz exatamente o bloco
   /// `V8:Z15` de `Entregas.xlsx` — R$ 0,1193/km de peças. Tudo é editável, e o
   /// formulário deixa somar peça nova (correia, embreagem) sem mudar o modelo.
-  static List<MaintenancePart> defaultParts(VehicleType type) {
+  ///
+  /// O elétrico vem **sem o Óleo**: não há troca de óleo, e os R$ 0,02 por km
+  /// iriam para um gasto que não existe. Ver
+  /// `docs/specs/redesenho-cadastro-veiculo.md`, regra 4.
+  static List<MaintenancePart> defaultParts(
+    VehicleType type, {
+    FuelType fuel = FuelType.flex,
+  }) {
     // Moto tem duas rodas: dois pneus e dois jogos de freio por troca.
     final wheels = type == VehicleType.moto ? 2 : 4;
 
     return [
-      const MaintenancePart(name: 'Óleo', price: 200, lifeKm: 10000),
+      if (!fuel.isElectric)
+        const MaintenancePart(name: 'Óleo', price: 200, lifeKm: 10000),
       MaintenancePart(
         name: 'Pneu',
         price: 500,
@@ -300,5 +326,24 @@ class Vehicle {
       // A folga da planilha para o que não vale a pena detalhar.
       const MaintenancePart(name: 'Geral', fixedRate: 0.03),
     ];
+  }
+
+  /// Se [parts] ainda é **exatamente** a lista de [defaultParts] para esse
+  /// tipo e combustível: mesmas peças, mesmos números, mesma ordem.
+  ///
+  /// Num cadastro novo, trocar o Tipo de um lado para o outro do elétrico só
+  /// refaz as peças quando isto é verdade. Se o motorista já mexeu numa peça,
+  /// a troca nunca apaga o que ele digitou.
+  static bool hasDefaultParts(
+    List<MaintenancePart> parts,
+    VehicleType type, {
+    FuelType fuel = FuelType.flex,
+  }) {
+    final defaults = defaultParts(type, fuel: fuel);
+    if (parts.length != defaults.length) return false;
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] != defaults[i]) return false;
+    }
+    return true;
   }
 }

@@ -107,4 +107,39 @@ void main() {
       expect(fipePath(VehicleType.moto), contains('/motos'));
     });
   });
+
+  // Conferidos na API em 2026-12-14: Civic (-1), Hilux (-3), Dolphin Plus
+  // (-4), Fit (-5), Song Plus (-6). Ver docs/specs/redesenho-cadastro-veiculo.md.
+  group('fuelFromFipeYear — o combustível no código do ano', () {
+    test('cada final conhecido', () {
+      expect(fuelFromFipeYear('1995-1'), FuelType.gasolina);
+      expect(fuelFromFipeYear('1996-3'), FuelType.diesel);
+      expect(fuelFromFipeYear('2025-4'), FuelType.eletrico);
+      expect(fuelFromFipeYear('2012-5'), FuelType.flex);
+    });
+
+    // A convenção da FIPE, sem exemplo conferido na API.
+    test('o -2 é Álcool, que no app é etanol', () {
+      expect(fuelFromFipeYear('1990-2'), FuelType.etanol);
+    });
+
+    // Abastece na bomba, e o app não tem um tipo Híbrido.
+    test('híbrido vira gasolina', () {
+      expect(fuelFromFipeYear('2024-6'), FuelType.gasolina);
+    });
+
+    // O "0 km" da FIPE é o ano 32000, e o final continua valendo.
+    test('o ano zero-quilômetro também', () {
+      expect(fuelFromFipeYear('32000-4'), FuelType.eletrico);
+    });
+
+    // `null` deixa o Tipo como está: a tela não inventa um combustível.
+    test('final desconhecido, sem hífen ou ausente devolve null', () {
+      expect(fuelFromFipeYear('2025-9'), isNull);
+      expect(fuelFromFipeYear('2025'), isNull);
+      expect(fuelFromFipeYear('2025-'), isNull);
+      expect(fuelFromFipeYear(''), isNull);
+      expect(fuelFromFipeYear(null), isNull);
+    });
+  });
 }

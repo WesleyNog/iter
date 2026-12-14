@@ -353,7 +353,10 @@ os quadros e o aparelho julgam o resto.
 
 ## Tarefas
 
-- [ ] **1. As regras**
+- [x] **1. As regras** *(2026-12-14: 16 testes, suíte inteira 2332 verdes
+  fora `widget_test.dart`. Ganhou `Vehicle.hasDefaultParts`, que a regra 4
+  usa na tarefa 4, e por ele o `MaintenancePart` passou a ter igualdade por
+  valor)*
   - Aceite: `fuelFromFipeYear` com a tabela da regra 1;
     `Vehicle.defaultParts(type, fuel:)` sem Óleo no elétrico;
     `FuelType.isElectric`.

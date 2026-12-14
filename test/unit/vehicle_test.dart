@@ -199,5 +199,164 @@ void main() {
       expect(byName['Freio']!.quantity, 2);
       expect(byName['Óleo']!.quantity, 1);
     });
+
+    // Elétrico não troca óleo: com ele, R$ 0,02 por km iria para um gasto que
+    // não existe.
+    test('o elétrico vem sem o Óleo, e o resto igual', () {
+      final names = [
+        for (final p in Vehicle.defaultParts(
+          VehicleType.carro,
+          fuel: FuelType.eletrico,
+        ))
+          p.name,
+      ];
+
+      expect(names, ['Pneu', 'Bateria', 'Freio', 'Geral']);
+    });
+
+    test('moto elétrica também, com as duas rodas', () {
+      final byName = {
+        for (final p in Vehicle.defaultParts(
+          VehicleType.moto,
+          fuel: FuelType.eletrico,
+        ))
+          p.name: p,
+      };
+
+      expect(byName.containsKey('Óleo'), isFalse);
+      expect(byName['Pneu']!.quantity, 2);
+    });
+
+    test('todo combustível líquido mantém o Óleo', () {
+      for (final fuel in FuelType.values.where((f) => !f.isElectric)) {
+        expect(
+          Vehicle.defaultParts(VehicleType.carro, fuel: fuel).first.name,
+          'Óleo',
+          reason: fuel.name,
+        );
+      }
+    });
+  });
+
+  // A troca de Tipo num cadastro novo só refaz as peças se o motorista ainda
+  // não mexeu nelas.
+  group('Vehicle.hasDefaultParts — as peças ainda são as padrão?', () {
+    test('a lista padrão, recém-criada, é padrão', () {
+      expect(
+        Vehicle.hasDefaultParts(
+          Vehicle.defaultParts(VehicleType.carro),
+          VehicleType.carro,
+        ),
+        isTrue,
+      );
+      expect(
+        Vehicle.hasDefaultParts(
+          Vehicle.defaultParts(VehicleType.carro, fuel: FuelType.eletrico),
+          VehicleType.carro,
+          fuel: FuelType.eletrico,
+        ),
+        isTrue,
+      );
+    });
+
+    test('um preço mexido já não é', () {
+      final parts = [
+        ...Vehicle.defaultParts(VehicleType.carro).take(4),
+        const MaintenancePart(name: 'Geral', fixedRate: 0.05),
+      ];
+
+      expect(Vehicle.hasDefaultParts(parts, VehicleType.carro), isFalse);
+    });
+
+    test('uma peça a mais ou a menos já não é', () {
+      final padrao = Vehicle.defaultParts(VehicleType.carro);
+
+      expect(
+        Vehicle.hasDefaultParts(padrao.skip(1).toList(), VehicleType.carro),
+        isFalse,
+      );
+      expect(
+        Vehicle.hasDefaultParts([
+          ...padrao,
+          const MaintenancePart(name: 'Correia'),
+        ], VehicleType.carro),
+        isFalse,
+      );
+    });
+
+    test('compara com o padrão do tipo e do combustível pedidos', () {
+      final carro = Vehicle.defaultParts(VehicleType.carro);
+
+      expect(Vehicle.hasDefaultParts(carro, VehicleType.moto), isFalse);
+      expect(
+        Vehicle.hasDefaultParts(
+          carro,
+          VehicleType.carro,
+          fuel: FuelType.eletrico,
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  group('MaintenancePart — igualdade por valor', () {
+    test('mesmos campos são iguais', () {
+      expect(
+        const MaintenancePart(
+          name: 'Pneu',
+          price: 500,
+          lifeKm: 50000,
+          quantity: 4,
+        ),
+        const MaintenancePart(
+          name: 'Pneu',
+          price: 500,
+          lifeKm: 50000,
+          quantity: 4,
+        ),
+      );
+    });
+
+    test('qualquer campo diferente separa', () {
+      const pneu = MaintenancePart(name: 'Pneu', price: 500, lifeKm: 50000);
+
+      expect(
+        pneu,
+        isNot(const MaintenancePart(name: 'Pneu', price: 501, lifeKm: 50000)),
+      );
+      expect(
+        pneu,
+        isNot(const MaintenancePart(name: 'Pneu', price: 500, lifeKm: 40000)),
+      );
+      expect(
+        pneu,
+        isNot(
+          const MaintenancePart(
+            name: 'Pneu',
+            price: 500,
+            lifeKm: 50000,
+            quantity: 2,
+          ),
+        ),
+      );
+      expect(
+        pneu,
+        isNot(const MaintenancePart(name: 'Pneus', price: 500, lifeKm: 50000)),
+      );
+      expect(
+        const MaintenancePart(name: 'Geral', fixedRate: 0.03),
+        isNot(const MaintenancePart(name: 'Geral', fixedRate: 0.04)),
+      );
+    });
+  });
+
+  test('FuelType.isElectric só no elétrico', () {
+    expect(
+      [
+        for (final f in FuelType.values)
+          if (f.isElectric) f,
+      ],
+      [FuelType.eletrico],
+    );
   });
 }

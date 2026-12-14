@@ -16,6 +16,34 @@ import 'package:iter/model/vehicle.dart';
 const _base = 'https://parallelum.com.br/fipe/api/v1';
 
 /// Carro e moto são coleções diferentes na FIPE.
+/// O combustível que a FIPE põe no **final do código do ano**: `2025-4` é
+/// elétrico, `2012-5` é flex.
+///
+/// O código é mais confiável que o nome do modelo: o "Dolphin Mini GL" não
+/// tem "Elétrico" no nome e vem com `-4`. Conferidos na API em 2026-12-14:
+/// `-1` (Civic), `-3` (Hilux), `-4` (Dolphin Plus), `-5` (Fit) e `-6` (Song
+/// Plus). O `-2` é o Álcool da convenção da FIPE, sem exemplo conferido.
+///
+/// Híbrido vira gasolina: abastece na bomba, e o app não tem um tipo Híbrido.
+/// `null` é "a tabela não diz": a tela deixa o Tipo como está, em vez de
+/// inventar um combustível. Ver `docs/specs/redesenho-cadastro-veiculo.md`.
+FuelType? fuelFromFipeYear(String? yearCode) {
+  if (yearCode == null) return null;
+
+  final dash = yearCode.lastIndexOf('-');
+  if (dash < 0) return null;
+
+  return switch (yearCode.substring(dash + 1)) {
+    '1' => FuelType.gasolina,
+    '2' => FuelType.etanol,
+    '3' => FuelType.diesel,
+    '4' => FuelType.eletrico,
+    '5' => FuelType.flex,
+    '6' => FuelType.gasolina,
+    _ => null,
+  };
+}
+
 String fipePath(VehicleType type) =>
     type == VehicleType.moto ? '$_base/motos' : '$_base/carros';
 
