@@ -195,7 +195,7 @@ class PackageCounterBar extends StatelessWidget {
           key: ValueKey('chip-${packageTypeLetter(type)}'),
           letter: packageTypeLetter(type),
           count: session.count(type),
-          emphasis: emphasisOf(type),
+          emphasis: counterEmphasis(type, session.count(type)),
           onTap: () => onOpenList(_filterOf[type]!),
         ),
       // Só aparece quando existe: um "? 0" fixo ensinaria a ignorar o chip

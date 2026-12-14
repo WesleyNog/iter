@@ -59,6 +59,27 @@ PackageEntry _manual() {
 }
 
 void main() {
+  group('counterEmphasis', () {
+    test('o zero não acende, em nenhum tipo', () {
+      // O "A 0" em vermelho cheio, visto no iPhone no checkpoint C.
+      for (final type in PackageType.values) {
+        expect(counterEmphasis(type, 0), ChipEmphasis.normal, reason: '$type');
+      }
+    });
+
+    test('a partir de 1, o destaque é o do tipo', () {
+      for (final type in PackageType.values) {
+        for (final count in [1, 2, 100]) {
+          expect(
+            counterEmphasis(type, count),
+            emphasisOf(type),
+            reason: '$type $count',
+          );
+        }
+      }
+    });
+  });
+
   group('chipColors', () {
     // O painel preto saiu com a tarefa 13, e com ele o `ReaderSurface.dark`:
     // o chip só existe no painel, que agora é vidro.

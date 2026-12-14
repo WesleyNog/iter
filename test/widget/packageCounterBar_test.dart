@@ -103,11 +103,37 @@ void main() {
   ) async {
     // A causa, não o pixel: qual nível cada chip recebe. Como o nível vira
     // cor e tamanho é coisa de aparelho.
-    await _pump(tester, PackageSession()..add(_read('1', null)));
+    await _pump(
+      tester,
+      PackageSession()
+        ..add(_read('1', PackageType.residencial))
+        ..add(_read('2', PackageType.comercial))
+        ..add(_read('3', PackageType.agencia)),
+    );
 
     expect(_chip(tester, 'A').emphasis, ChipEmphasis.forte);
     expect(_chip(tester, 'C').emphasis, ChipEmphasis.alerta);
     expect(_chip(tester, 'R').emphasis, ChipEmphasis.normal);
+  });
+
+  testWidgets('o zero não acende, e o primeiro acende no lugar', (
+    tester,
+  ) async {
+    // O "A 0" em vermelho cheio, visto no iPhone: atenção para o que não
+    // existe. Sem A nem C, os dois ficam como o R — no mesmo retângulo.
+    final session = PackageSession()..add(_read('1', PackageType.residencial));
+    await _pump(tester, session);
+
+    expect(_chip(tester, 'A').emphasis, ChipEmphasis.normal);
+    expect(_chip(tester, 'C').emphasis, ChipEmphasis.normal);
+    final before = tester.getRect(find.byKey(const ValueKey('chip-A')));
+
+    session.add(_read('2', PackageType.agencia));
+    await _pump(tester, session);
+
+    expect(_chip(tester, 'A').emphasis, ChipEmphasis.forte);
+    expect(_chip(tester, 'C').emphasis, ChipEmphasis.normal);
+    expect(tester.getRect(find.byKey(const ValueKey('chip-A'))), before);
   });
 
   testWidgets('R, C, A e "?" têm o mesmo tamanho, na mesma linha', (
@@ -419,8 +445,15 @@ void main() {
 
   testWidgets('o chip usa as cores do vidro claro', (tester) async {
     // O que o widget declara, nunca a cor do pixel: o painel preto saiu, e
-    // o chip de hoje some sobre o vidro.
-    await _pump(tester, PackageSession()..add(_read('1', PackageType.agencia)));
+    // o chip de hoje some sobre o vidro. Um de cada tipo, porque o zero não
+    // acende.
+    await _pump(
+      tester,
+      PackageSession()
+        ..add(_read('1', PackageType.residencial))
+        ..add(_read('2', PackageType.comercial))
+        ..add(_read('3', PackageType.agencia)),
+    );
 
     for (final (letter, emphasis) in [
       ('R', ChipEmphasis.normal),

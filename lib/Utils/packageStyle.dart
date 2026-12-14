@@ -33,6 +33,16 @@ ChipEmphasis emphasisOf(PackageType type) {
   }
 }
 
+/// O destaque do contador de [type] no painel, com [count] pacotes.
+///
+/// O zero não acende: "A 0" em vermelho cheio, visto no iPhone, pede atenção
+/// para o que não existe — e um vermelho que acende sempre ensina a ignorá-lo
+/// no dia em que ele importasse, o mesmo motivo de o "?" só aparecer quando
+/// existe. Só a cor muda: o chip mantém o tamanho e o lugar, e a linha não
+/// pula quando o primeiro A chega.
+ChipEmphasis counterEmphasis(PackageType type, int count) =>
+    count > 0 ? emphasisOf(type) : ChipEmphasis.normal;
+
 /// Todas as cores do leitor.
 ///
 /// As da câmera, da lista e da revisão são as de hoje, com o valor escrito
