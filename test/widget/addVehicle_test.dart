@@ -21,8 +21,16 @@ Future<void> _pump(WidgetTester tester, {Vehicle? vehicle}) async {
   await tester.pump();
 }
 
-String _text(WidgetTester tester, String key) =>
-    tester.widget<Text>(find.byKey(Key(key))).data!;
+/// O texto de um `Text` ou `Text.rich`: o custo da cabeça é um `Text.rich`,
+/// com o "/km" menor ao lado do número.
+String _text(WidgetTester tester, String key) {
+  final text = tester.widget<Text>(find.byKey(Key(key)));
+  return text.data ?? text.textSpan!.toPlainText();
+}
+
+/// Dentro da cabeça azul.
+Finder _inHead(Finder finder) =>
+    find.descendant(of: find.byKey(const Key('form-head')), matching: finder);
 
 void main() {
   testWidgets('abre com os números da planilha: R\$ 0,8193/km', (tester) async {
@@ -30,7 +38,7 @@ void main() {
 
     // O critério de aceite da spec inteira: cadastrar um carro sem tocar em
     // nada tem de reproduzir o custo que ele calcula hoje no Excel.
-    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,8193 / km');
+    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,8193/km');
   });
 
   testWidgets('mostra a taxa do combustível separada', (tester) async {
@@ -51,7 +59,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('vehicle-consumption')), '20');
     await tester.pump();
 
-    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,4693 / km');
+    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,4693/km');
   });
 
   testWidgets('consumo vazio vira — em vez de mostrar só as peças', (
@@ -73,7 +81,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Peças de moto: 0,02 + 0,02 + 0,0133 + 0,008 + 0,03 = 0,0913 (+0,70).
-    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7913 / km');
+    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7913/km');
   });
 
   testWidgets('peça sem dado é denunciada em vez de sumir da conta', (
@@ -86,7 +94,7 @@ void main() {
 
     expect(_text(tester, 'vehicle-missing-parts'), contains('Óleo'));
     // E o total cai só o que a peça valia, sem fingir que ela entrou.
-    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7993 / km');
+    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7993/km');
   });
 
   testWidgets('editar um veículo preenche os campos gravados', (tester) async {
@@ -119,7 +127,7 @@ void main() {
       'Fiorino do trabalho',
     );
     // 8,00 / 12 = 0,6667 + 0,1193 = 0,786
-    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7860 / km');
+    expect(_text(tester, 'vehicle-total-rate'), 'R\$ 0,7860/km');
   });
 
   testWidgets('modelo e ano só abrem depois da marca', (tester) async {
@@ -139,6 +147,111 @@ void main() {
       tester.widget<InkWell>(find.byKey(const Key('vehicle-brand'))).onTap,
       isNotNull,
     );
+  });
+
+  // docs/specs/redesenho-cadastro-veiculo.md: o carro e quanto ele custa por
+  // km, no topo.
+  group('a cabeça azul', () {
+    testWidgets('custo por km e rota de 50 km ficam na cabeça', (tester) async {
+      await _pump(tester);
+
+      expect(
+        _inHead(find.byKey(const Key('vehicle-total-rate'))),
+        findsOneWidget,
+      );
+      // 0,819333… × 50 = 40,97: a conta que ele faz de cabeça antes de aceitar.
+      expect(_text(tester, 'vehicle-route-50'), 'R\$ 40,97');
+      expect(
+        _inHead(find.byKey(const Key('vehicle-route-50'))),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('sem consumo, a rota de 50 km também vira —', (tester) async {
+      await _pump(tester);
+
+      await tester.enterText(find.byKey(const Key('vehicle-consumption')), '');
+      await tester.pump();
+
+      expect(_text(tester, 'vehicle-route-50'), '—');
+    });
+
+    testWidgets('a peça fora da conta é avisada dentro da cabeça', (
+      tester,
+    ) async {
+      await _pump(tester);
+      expect(find.byKey(const Key('vehicle-missing-parts')), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('part-life-0')), '');
+      await tester.pump();
+
+      expect(
+        _inHead(find.byKey(const Key('vehicle-missing-parts'))),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Carro e Moto ficam na cabeça', (tester) async {
+      await _pump(tester);
+
+      expect(
+        _inHead(find.byKey(const Key('vehicle-type-carro'))),
+        findsOneWidget,
+      );
+      expect(
+        _inHead(find.byKey(const Key('vehicle-type-moto'))),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('sem modelo, pede a marca e o modelo', (tester) async {
+      await _pump(tester);
+
+      expect(_inHead(find.text('Escolha a marca e o modelo')), findsOneWidget);
+      expect(find.byKey(const Key('vehicle-head-name')), findsNothing);
+    });
+
+    testWidgets('com modelo, o nome e a linha da FIPE', (tester) async {
+      await _pump(tester, vehicle: _sandero().copyWith(nickname: 'Stepway'));
+
+      expect(_text(tester, 'vehicle-head-name'), 'Stepway');
+      expect(
+        _inHead(find.text('Renault SANDERO STEPWAY Zen Flex 1.6 16V 5p')),
+        findsOneWidget,
+      );
+      expect(find.text('Escolha a marca e o modelo'), findsNothing);
+    });
+
+    testWidgets('a pergunta pendente troca a pílula da foto pelas duas '
+        'respostas', (tester) async {
+      await _pumpForImage(
+        tester,
+        vehicle: _sandero(),
+        hasImage: true,
+        saver: _Gravacao().call,
+      );
+      expect(_inHead(find.byKey(const Key('vehicle-photo'))), findsOneWidget);
+
+      await _pickModel(tester, _stepway.name);
+
+      expect(_inHead(find.text('É esse o seu carro?')), findsOneWidget);
+      expect(
+        _inHead(find.byKey(const Key('vehicle-image-confirm'))),
+        findsOneWidget,
+      );
+      expect(
+        _inHead(find.byKey(const Key('vehicle-image-photo'))),
+        findsOneWidget,
+      );
+      // Duas "Usar minha foto" na mesma cabeça seriam a mesma ação duas vezes.
+      expect(find.byKey(const Key('vehicle-photo')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('vehicle-image-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('É esse o seu carro?'), findsNothing);
+      expect(find.byKey(const Key('vehicle-photo')), findsOneWidget);
+    });
   });
 
   // A imagem que sumia: o render aparecia no cadastro e não na miniatura.

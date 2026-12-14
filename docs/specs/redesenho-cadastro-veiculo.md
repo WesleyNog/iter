@@ -362,7 +362,11 @@ os quadros e o aparelho julgam o resto.
     `FuelType.isElectric`.
   - Verificar: `fipe_test.dart`, `vehicle_test.dart`.
   - Arquivos: `fipe.dart`, `vehicle.dart`, os dois testes.
-- [ ] **2. A cabeça azul**
+- [x] **2. A cabeça azul** *(2026-12-14: 7 testes novos, suíte 2339 verdes
+  fora `widget_test.dart`. O total virou `Text.rich` com o "/km" menor, e o
+  leitor de texto dos testes passou a ler os dois; o número não mudou, só
+  o espaço antes de "/km". No quadro a 2×, "Usar minha foto" cortava em
+  "Usar min…": as pílulas quebram em duas linhas e ficam da mesma altura)*
   - Aceite: imagem com a pílula, a pergunta pendente, nome, Carro/Moto,
     custo, rota de 50 km e peça fora da conta dentro da cabeça; o card do
     total some.
