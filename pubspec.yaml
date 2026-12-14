@@ -91,7 +91,7 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/Icon/ITER.ico"
+  image_path: "assets/Icon/ITER.png"
   remove_alpha_ios: true
 
 # The following section is specific to Flutter packages.
