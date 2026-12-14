@@ -446,7 +446,11 @@ regras puras ──→ leituras ──→ gráfico ──→ tela ──→ bot�
   - Arquivos: `lib/controller/stationController.dart`,
     `lib/controller/supplyController.dart` e os testes.
 
-- [ ] **3. O gráfico**
+- [x] **3. O gráfico** *(2026-12-14: 8 testes. A linha é **reta** entre os
+  pontos: entre dois relatos ninguém pagou nada, e a curva desenharia preços
+  que não existiram. Os rótulos do eixo de preço andam em degraus de R$ 0,10,
+  e um dia só abre um dia de folga para cada lado, para o eixo não ter largura
+  zero)*
   - Aceite: `PriceHistoryChart` desenha uma série de pontos com X em dias e
     recebe os limites de fora; tooltip com a data e o preço ("· 3 relatos" em
     "todos"); `ChartStat` com Último, Menor e Maior.
