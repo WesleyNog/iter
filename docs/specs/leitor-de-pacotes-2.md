@@ -1700,6 +1700,13 @@ O CEP Aberto chama de "Parque Santa Maria" CEPs de Fortaleza que os Correios imp
     - a revisão mostra o crédito.
   - Depois do deploy, `https://iter-mn.web.app/dados/ceps_rmf.tsv` serve o arquivo.
 
+  **Rodado em 2026-12-14, a parte que não precisa de aparelho:**
+  - `flutter test` (2140 verdes, só o `widget_test.dart` de sempre) e `flutter analyze` sem erro nem aviso.
+  - Critério 5: o diff de `routeController` desde `d993051` vem vazio.
+  - Critério 6: o grep não imprime nada.
+  - `https://iter-mn.web.app/dados/ceps_rmf.tsv` responde 200 e é idêntico ao asset (`cmp`).
+  - **Falta o iPhone em modo avião** (endereço tapado → "pelo CEP · sem confirmação"; destapado → "etiqueta e CEP · confirmado"; o crédito na revisão). Vai junto com a 25.
+
 - [ ] **25. Carga real no CD, iPhone e S21**
   A carga real decide os limiares e mede o critério 7.
   - Aceite:
