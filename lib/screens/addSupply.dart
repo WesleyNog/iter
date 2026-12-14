@@ -118,6 +118,14 @@ class _AddSupplyState extends State<AddSupply> {
   /// Na edição: o posto foi trocado, e a posição gravada deixou de valer.
   bool _stationChanged = false;
 
+  /// Recarga grátis: o valor é R$ 0, e os kWh passam a ser obrigatórios.
+  /// Só vale na recarga — ver [_isFree].
+  bool _free = false;
+
+  /// Recarga em casa. Uma recarga **nova** começa aqui: é onde acontece a
+  /// maioria delas, e é justamente onde a lista de postos não ajuda.
+  bool _atHome = true;
+
   bool _saving = false;
 
   @override
@@ -131,7 +139,13 @@ class _AddSupplyState extends State<AddSupply> {
 
   /// Os campos como estavam, no formato em que se digitam.
   void _fillFrom(Supply supply) {
-    _value.text = CurrencyFormatterHelper.formatDoubleToMoney(supply.value);
+    final recharge = supply.fuel.isEnergy;
+    // A recarga grátis reabre grátis, e o valor em branco: desligar o
+    // interruptor pede um valor, em vez de mostrar um R$ 0,00 que não salva.
+    _free = recharge && supply.value <= 0;
+    if (!_free) {
+      _value.text = CurrencyFormatterHelper.formatDoubleToMoney(supply.value);
+    }
     final liters = supply.liters;
     if (liters != null) _liters.text = _litersText(liters);
     final odometer = supply.odometer;
@@ -140,7 +154,10 @@ class _AddSupplyState extends State<AddSupply> {
     _date = DateTime.tryParse(supply.date)?.toLocal() ?? _date;
 
     final station = supply.station;
-    if (station != null) {
+    // Recarga sem local reabre "Fora de casa", sem local: reabrir "Em casa"
+    // gravaria um lugar que ninguém escolheu.
+    _atHome = recharge && station != null && _isHome(station);
+    if (station != null && !_atHome) {
       // Sem `lat/lng` é que veio de "Outra localização" — ver [_draft].
       final nearMe = supply.lat != null;
       _choice = station.id.isEmpty
@@ -148,6 +165,10 @@ class _AddSupplyState extends State<AddSupply> {
           : StationChoice.picked(station, nearMe: nearMe);
     }
   }
+
+  /// O "Em casa" da recarga: o posto digitado com esse nome, sem id.
+  static bool _isHome(FuelStation station) =>
+      station.id.isEmpty && station.name == homeStationName;
 
   /// `39,75` e não `39,750`: o campo reabre como alguém digitaria.
   static String _litersText(double liters) {
@@ -276,6 +297,19 @@ class _AddSupplyState extends State<AddSupply> {
     return value / liters;
   }
 
+  /// Recarga do carro elétrico. O modo vem do combustível, e o combustível
+  /// do veículo: não há seletor "Combustível/Energia". Ver
+  /// `docs/specs/recarga-eletrica.md`.
+  bool get _isRecharge => _fuel.isEnergy;
+
+  bool get _isFree => _isRecharge && _free;
+
+  /// O que vai para o rascunho: na recarga em casa, o posto digitado "Em
+  /// casa", o mesmo caminho do "Outro / não listado", que nunca relata preço.
+  StationChoice? get _station => _isRecharge && _atHome
+      ? const StationChoice.typed(homeStationName, nearMe: true)
+      : _choice;
+
   bool get _askFuel => _vehicle == null
       ? false
       : SupplyFuel.fromVehicle(_vehicle!.fuel) == null;
@@ -288,7 +322,8 @@ class _AddSupplyState extends State<AddSupply> {
 
     // Em "Outra localização" o GPS é a casa de quem registra, não o lugar do
     // abastecimento — e o posto escolhido já carrega as próprias coordenadas.
-    final nearMe = _choice?.nearMe ?? true;
+    final choice = _station;
+    final nearMe = choice?.nearMe ?? true;
     final original = widget.supply;
     final keepPlace = original != null && !_stationChanged;
     // Na edição, o GPS de agora nunca é o lugar do abastecimento — ver
@@ -299,12 +334,14 @@ class _AddSupplyState extends State<AddSupply> {
     final lng = keepPlace
         ? original.lng
         : (nearMe && original == null ? _gpsLng : null);
-    final typed = _choice?.typedName;
+    final typed = choice?.typedName;
 
     return Supply(
       id: original?.id ?? const Uuid().v4(),
       vehicleId: _vehicle?.id,
-      value: _valueOf ?? 0,
+      // Grátis é R$ 0 mesmo com um valor digitado antes de ligar o
+      // interruptor.
+      value: _isFree ? 0 : (_valueOf ?? 0),
       liters: _litersOf,
       fuel: _fuel,
       odometer: parseKm(_odometer.text),
@@ -312,7 +349,7 @@ class _AddSupplyState extends State<AddSupply> {
       // `StationController` de sujar a coleção global com ele.
       station: keepPlace
           ? original.station
-          : _choice?.station ??
+          : choice?.station ??
                 (typed == null
                     ? null
                     : FuelStation(
@@ -348,7 +385,9 @@ class _AddSupplyState extends State<AddSupply> {
     final supply = _draft();
 
     setState(() => _saving = true);
-    EasyLoading.show(status: 'Salvando abastecimento...').ignore();
+    EasyLoading.show(
+      status: _isRecharge ? 'Salvando recarga...' : 'Salvando abastecimento...',
+    ).ignore();
 
     try {
       // Editar grava e **só**: o relato de preço ao posto é do cadastro.
@@ -366,9 +405,12 @@ class _AddSupplyState extends State<AddSupply> {
       showNotification(
         context: context,
         type: 'success',
-        msg: widget.isEditing
-            ? 'Abastecimento atualizado!'
-            : 'Abastecimento registrado!',
+        msg: switch ((_isRecharge, widget.isEditing)) {
+          (true, true) => 'Recarga atualizada!',
+          (true, false) => 'Recarga registrada!',
+          (false, true) => 'Abastecimento atualizado!',
+          (false, false) => 'Abastecimento registrado!',
+        },
       );
       // Devolve o que foi gravado: o extrato troca a linha sem reler o banco.
       Navigator.of(context).pop(supply);
@@ -550,7 +592,12 @@ class _AddSupplyState extends State<AddSupply> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isEditing ? 'Editar abastecimento' : 'Abastecimento'),
+        title: Text(switch ((_isRecharge, widget.isEditing)) {
+          (true, true) => 'Editar recarga',
+          (true, false) => 'Recarga',
+          (false, true) => 'Editar abastecimento',
+          (false, false) => 'Abastecimento',
+        }),
       ),
       body: Form(
         key: _formKey,
@@ -564,7 +611,18 @@ class _AddSupplyState extends State<AddSupply> {
               key: const Key('supply-details'),
               rows: [
                 _dateRow(),
-                StationField(choice: _choice, onTap: _pickStation),
+                if (_isRecharge) ...[
+                  _localRow(),
+                  if (!_atHome)
+                    StationField(
+                      choice: _choice,
+                      onTap: _pickStation,
+                      label: 'Carregador',
+                      icon: Icons.ev_station,
+                      placeholder: 'Escolher local',
+                    ),
+                ] else
+                  StationField(choice: _choice, onTap: _pickStation),
                 _odometerRow(),
               ],
             ),
@@ -573,7 +631,9 @@ class _AddSupplyState extends State<AddSupply> {
               key: const Key('supply-save'),
               label: widget.isEditing
                   ? 'SALVAR ALTERAÇÕES'
-                  : 'REGISTRAR ABASTECIMENTO',
+                  : (_isRecharge
+                        ? 'REGISTRAR RECARGA'
+                        : 'REGISTRAR ABASTECIMENTO'),
               onPressed: _saving ? null : _save,
             ),
           ],
@@ -626,9 +686,10 @@ class _AddSupplyState extends State<AddSupply> {
             const SizedBox(height: 14),
           ],
           if (_askFuel) ...[_fuelSelector(), const SizedBox(height: 18)],
+          if (_isRecharge) ...[_freeSwitch(), const SizedBox(height: 18)],
           const FormHeadLabel('Valor'),
           const SizedBox(height: 2),
-          _valueField(),
+          if (_isFree) _freeValue() else _valueField(),
           const SizedBox(height: 14),
           Container(height: 1, color: Colors.white24),
           const SizedBox(height: 14),
@@ -645,8 +706,95 @@ class _AddSupplyState extends State<AddSupply> {
               Expanded(child: _priceText()),
             ],
           ),
+          if (_isRecharge) ...[
+            const SizedBox(height: 12),
+            // Decisão 6 da spec: entre a tomada e a bateria se perdem 10 a
+            // 15%, e essa perda é custo por quilômetro.
+            Text(
+              'Anote os kWh que o carregador cobrou, e não os do painel do '
+              'carro.',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.8),
+                fontSize: 11.5,
+              ),
+            ),
+          ],
+          _kwhRequired(),
         ],
       ),
+    );
+  }
+
+  /// O interruptor da recarga grátis, no lugar onde o flex tem o trilho do
+  /// combustível. A linha inteira recebe o toque.
+  Widget _freeSwitch() {
+    void toggle(bool on) => setState(() => _free = on);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => toggle(!_free),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 2, 6, 2),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.redeem, color: Colors.white, size: 18),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Recarga grátis',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Switch(
+              key: const Key('supply-free'),
+              value: _free,
+              onChanged: toggle,
+              activeThumbColor: Colors.white,
+              activeTrackColor: Colors.white38,
+              inactiveThumbColor: Colors.white,
+              inactiveTrackColor: Colors.white24,
+              trackOutlineColor: const WidgetStatePropertyAll(
+                Colors.transparent,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// "Grátis" no lugar do valor: não há o que digitar.
+  Widget _freeValue() {
+    return Text(
+      'Grátis',
+      key: const Key('supply-value-free'),
+      style: _headNumberStyle(
+        _valueFontSize,
+      ).copyWith(color: Colors.white.withValues(alpha: 0.7)),
+    );
+  }
+
+  /// Uma recarga de R$ 0 sem kWh não registra nada que alguma conta use.
+  ///
+  /// Um `FormField` à parte, e não o validador do campo dos kWh: o campo tem
+  /// a largura do próprio texto (ver [_litersField]), e o aviso embaixo dele
+  /// ficaria espremido nela. O aviso some assim que deixa de valer — kWh
+  /// digitado, ou interruptor desligado —, sem esperar o próximo salvar.
+  Widget _kwhRequired() {
+    return FormField<void>(
+      validator: (_) => _isFree && _litersOf == null
+          ? 'Informe os kWh da recarga grátis'
+          : null,
+      builder: (state) => state.hasError && _isFree && _litersOf == null
+          ? _HeadError(state.errorText!)
+          : const SizedBox.shrink(),
     );
   }
 
@@ -787,8 +935,12 @@ class _AddSupplyState extends State<AddSupply> {
 
     if (picked == null || !mounted) return;
     setState(() {
+      final wasRecharge = _isRecharge;
       _vehicle = picked;
       _fuel = SupplyFuel.fromVehicle(picked.fuel) ?? _fuel;
+      // Entrar ou sair da recarga troca o local ("Em casa" ou o posto), e a
+      // posição gravada deixa de valer — ver [_draft].
+      if (wasRecharge != _isRecharge) _stationChanged = true;
     });
   }
 
@@ -900,7 +1052,7 @@ class _AddSupplyState extends State<AddSupply> {
 
   /// Campo da cabeça: sem borda, sem preenchimento, colado no rótulo.
   static InputDecoration _headDecoration({
-    required String hint,
+    required String? hint,
     required TextStyle hintStyle,
     String? suffix,
   }) => InputDecoration(
@@ -935,7 +1087,7 @@ class _AddSupplyState extends State<AddSupply> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const FormHeadLabel('Litros'),
+          FormHeadLabel(_isRecharge ? 'kWh' : 'Litros'),
           const SizedBox(height: 4),
           IntrinsicWidth(
             child: TextFormField(
@@ -951,12 +1103,17 @@ class _AddSupplyState extends State<AddSupply> {
               cursorColor: Colors.white,
               style: style,
               decoration: _headDecoration(
-                hint: 'opcional',
+                // Só com o campo vazio: o campo tem a largura do texto, e a
+                // dica, mesmo escondida, conta nessa largura e afasta a
+                // unidade do número ("32    kWh").
+                hint: _liters.text.isNotEmpty
+                    ? null
+                    : (_isFree ? 'obrigatório' : 'opcional'),
                 hintStyle: style.copyWith(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
                 ),
-                suffix: 'L',
+                suffix: _fuel.unit,
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -977,7 +1134,7 @@ class _AddSupplyState extends State<AddSupply> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const FormHeadLabel('Preço do litro'),
+        FormHeadLabel(_isRecharge ? 'Preço do kWh' : 'Preço do litro'),
         const SizedBox(height: 4),
         // Texto, e por isso cabe num `FittedBox`: com a fonte do sistema
         // aumentada, encolhe numa linha em vez de quebrar "R$" de "6,2578".
@@ -994,7 +1151,7 @@ class _AddSupplyState extends State<AddSupply> {
                   style: _headNumberStyle(22),
                 ),
                 if (price != null)
-                  const TextSpan(text: '/L', style: _unitStyle),
+                  TextSpan(text: '/${_fuel.unit}', style: _unitStyle),
               ],
             ),
           ),
@@ -1027,13 +1184,37 @@ class _AddSupplyState extends State<AddSupply> {
     );
   }
 
+  /// Em casa ou fora. Em casa não abre lista nenhuma: em casa, a lista em
+  /// volta do GPS é a lista em volta de casa.
+  Widget _localRow() {
+    return FormDetailRow(
+      icon: Icons.place,
+      child: SegmentedSelector<bool>(
+        key: const Key('supply-local'),
+        keyPrefix: 'supply-local',
+        segments: const [
+          SegmentOption(value: true, label: 'Em casa', keySuffix: 'casa'),
+          SegmentOption(value: false, label: 'Fora de casa', keySuffix: 'fora'),
+        ],
+        selected: _atHome,
+        onChanged: (home) => setState(() {
+          if (home == _atHome) return;
+          _atHome = home;
+          _stationChanged = true;
+        }),
+      ),
+    );
+  }
+
   /// O KM do painel: um campo dentro da linha, sem caixa, no estilo do valor
   /// das outras linhas.
   Widget _odometerRow() {
     return FormDetailRow(
       icon: Icons.speed,
       label: 'KM do painel',
-      hint: 'Com dois abastecimentos seguidos, sai o consumo real',
+      hint: _isRecharge
+          ? 'Com duas recargas seguidas, sai o consumo real'
+          : 'Com dois abastecimentos seguidos, sai o consumo real',
       child: TextFormField(
         key: const Key('supply-odometer'),
         controller: _odometer,

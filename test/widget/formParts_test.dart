@@ -116,6 +116,19 @@ void main() {
     });
   });
 
+  group('FormDetailRow sem rótulo', () {
+    // O "Em casa | Fora de casa" da recarga já diz o que é.
+    testWidgets('mostra só o filho ao lado do ícone', (tester) async {
+      await _pump(
+        tester,
+        const FormDetailRow(icon: Icons.place, child: Text('Em casa')),
+      );
+
+      expect(find.text('Em casa'), findsOneWidget);
+      expect(find.byType(Text), findsOneWidget);
+    });
+  });
+
   group('FormDetailCard', () {
     testWidgets('divisória entre as linhas, e não depois da última', (
       tester,

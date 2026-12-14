@@ -589,6 +589,27 @@ void main() {
       expect(campo.focusNode.hasFocus, isTrue);
     });
 
+    // O campo tem a largura do texto, e a dica conta nessa largura mesmo
+    // escondida: com ela, "32" ficava longe do "kWh".
+    testWidgets('a dica dos litros some quando há número', (tester) async {
+      await _pump(tester);
+
+      String? hint() => tester
+          .widget<TextField>(
+            find.descendant(
+              of: find.byKey(const Key('supply-liters')),
+              matching: find.byType(TextField),
+            ),
+          )
+          .decoration!
+          .hintText;
+
+      expect(hint(), 'opcional');
+      await tester.enterText(find.byKey(const Key('supply-liters')), '32');
+      await tester.pump();
+      expect(hint(), isNull);
+    });
+
     // A causa, e não o sintoma: com a fonte do sistema aumentada, o preço
     // encolhe numa linha em vez de quebrar "R$" de "6,2578". Se cabe, quem
     // julga é o aparelho.
@@ -715,6 +736,252 @@ void main() {
       await _save(tester);
 
       expect(gravacao.supply!.odometer, 128800);
+    });
+  });
+
+  // Ver docs/specs/recarga-eletrica.md. O modo vem do combustível, e o
+  // combustível do veículo.
+  group('recarga', () {
+    final dolphin = _vehicle(
+      id: 'ev',
+      nickname: 'Dolphin',
+      fuel: FuelType.eletrico,
+    );
+
+    Future<void> tapSave(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('supply-save')));
+      await tester.pumpAndSettle();
+      // O toast de sucesso some sozinho; sem isto o timer dele fica pendente.
+      await tester.pump(const Duration(seconds: 10));
+    }
+
+    Supply recarga({
+      double value = 38.40,
+      double? kwh = 32,
+      FuelStation? station = const FuelStation(
+        id: '',
+        name: homeStationName,
+        lat: -3.70,
+        lng: -38.50,
+      ),
+    }) {
+      final today = _today();
+      return Supply(
+        id: 'rec-1',
+        vehicleId: 'ev',
+        value: value,
+        liters: kwh,
+        fuel: SupplyFuel.eletrico,
+        station: station,
+        lat: -3.70,
+        lng: -38.50,
+        date: DateTime(
+          today.year,
+          today.month,
+          today.day,
+          21,
+        ).toIso8601String(),
+        createdAt: '2026-12-01T08:00:00.000',
+      );
+    }
+
+    testWidgets('com veículo elétrico, a tela inteira é de recarga', (
+      tester,
+    ) async {
+      await _pump(tester, vehicles: [dolphin], active: dolphin);
+
+      expect(find.text('Recarga'), findsOneWidget);
+      expect(_inHead(find.text('KWH')), findsOneWidget);
+      expect(_inHead(find.text('PREÇO DO KWH')), findsOneWidget);
+      expect(find.text('REGISTRAR RECARGA'), findsOneWidget);
+      expect(find.byKey(const Key('supply-fuel')), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('supply-value')), '3840');
+      await tester.enterText(find.byKey(const Key('supply-liters')), '32');
+      await tester.pump();
+
+      expect(_price(tester), 'R\$ 1,2000/kWh');
+    });
+
+    testWidgets('a gasolina não vê nada da recarga', (tester) async {
+      final fit = _vehicle();
+      await _pump(tester, vehicles: [fit], active: fit);
+
+      expect(find.text('Abastecimento'), findsOneWidget);
+      expect(find.byKey(const Key('supply-free')), findsNothing);
+      expect(find.byKey(const Key('supply-local')), findsNothing);
+      expect(_inHead(find.text('LITROS')), findsOneWidget);
+    });
+
+    // Uma recarga de R$ 0 sem kWh não registra nada que alguma conta use.
+    testWidgets('grátis sem kWh não salva, e diz por quê', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(
+        tester,
+        vehicles: [dolphin],
+        active: dolphin,
+        saver: gravacao.call,
+      );
+
+      await tester.tap(find.byKey(const Key('supply-free')));
+      await tester.pump();
+      expect(find.byKey(const Key('supply-value')), findsNothing);
+      expect(_inHead(find.text('Grátis')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('supply-save')));
+      await tester.pump();
+
+      expect(
+        _inHead(find.text('Informe os kWh da recarga grátis')),
+        findsOneWidget,
+      );
+      expect(find.text('Informe o valor'), findsNothing);
+      expect(gravacao.chamadas, 0);
+
+      // O aviso some quando deixa de valer, sem esperar o próximo salvar.
+      await tester.enterText(find.byKey(const Key('supply-liters')), '15');
+      await tester.pump();
+      expect(find.text('Informe os kWh da recarga grátis'), findsNothing);
+    });
+
+    testWidgets('grátis com kWh grava R\$ 0, mesmo com valor digitado antes', (
+      tester,
+    ) async {
+      final gravacao = _Gravacao();
+      await _pump(
+        tester,
+        vehicles: [dolphin],
+        active: dolphin,
+        saver: gravacao.call,
+      );
+
+      await tester.enterText(find.byKey(const Key('supply-value')), '3840');
+      await tester.tap(find.byKey(const Key('supply-free')));
+      await tester.pump();
+      await tester.enterText(find.byKey(const Key('supply-liters')), '15');
+      await tapSave(tester);
+
+      final saved = gravacao.supply!;
+      expect(saved.value, 0);
+      expect(saved.liters, 15);
+      expect(saved.fuel, SupplyFuel.eletrico);
+    });
+
+    testWidgets('nova vem "Em casa", grava "Em casa" sem id e não abre lista', (
+      tester,
+    ) async {
+      var aberturas = 0;
+      final gravacao = _Gravacao();
+      await _pump(
+        tester,
+        vehicles: [dolphin],
+        active: dolphin,
+        saver: gravacao.call,
+        stationPicker: (_, _) async {
+          aberturas++;
+          return null;
+        },
+      );
+
+      expect(find.byKey(const Key('station-field')), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('supply-value')), '3840');
+      await tapSave(tester);
+
+      final station = gravacao.supply!.station!;
+      expect(station.id, isEmpty);
+      expect(station.name, homeStationName);
+      expect(aberturas, 0);
+    });
+
+    testWidgets('"Fora de casa" mostra o carregador, e ele abre a lista', (
+      tester,
+    ) async {
+      final gravacao = _Gravacao();
+      await _pump(
+        tester,
+        vehicles: [dolphin],
+        active: dolphin,
+        saver: gravacao.call,
+        stationPicker: (_, _) async =>
+            const StationChoice.picked(_station, nearMe: true),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('supply-local-fora')));
+      await tester.pumpAndSettle();
+      expect(find.text('Carregador'), findsOneWidget);
+      expect(find.text('Escolher local'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('station-field')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('supply-value')), '7500');
+      await tapSave(tester);
+
+      expect(gravacao.supply!.station!.id, 'way-1');
+    });
+
+    testWidgets('editar uma recarga em casa reabre em casa', (tester) async {
+      final edicao = _Gravacao();
+      await _pump(
+        tester,
+        supply: recarga(),
+        vehicles: [dolphin],
+        active: dolphin,
+        updater: edicao.call,
+      );
+
+      expect(find.text('Editar recarga'), findsOneWidget);
+      expect(find.byKey(const Key('station-field')), findsNothing);
+
+      await tapSave(tester);
+      expect(edicao.supply!.station!.name, homeStationName);
+      // Nada mudou no local: a posição gravada fica.
+      expect(edicao.supply!.lat, -3.70);
+    });
+
+    testWidgets('editar uma recarga grátis reabre grátis', (tester) async {
+      await _pump(
+        tester,
+        supply: recarga(value: 0, kwh: 15),
+        vehicles: [dolphin],
+        active: dolphin,
+      );
+
+      expect(find.byKey(const Key('supply-value-free')), findsOneWidget);
+      expect(find.byKey(const Key('supply-value')), findsNothing);
+    });
+
+    testWidgets('editar uma recarga num posto reabre fora de casa, com ele', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        supply: recarga(station: _station),
+        vehicles: [dolphin],
+        active: dolphin,
+      );
+
+      expect(find.text('Carregador'), findsOneWidget);
+      expect(find.text('Posto Apiguana'), findsOneWidget);
+    });
+
+    // Reabrir "Em casa" gravaria um lugar que ninguém escolheu.
+    testWidgets('recarga sem local reabre fora de casa, e salva sem local', (
+      tester,
+    ) async {
+      final edicao = _Gravacao();
+      await _pump(
+        tester,
+        supply: recarga(station: null),
+        vehicles: [dolphin],
+        active: dolphin,
+        updater: edicao.call,
+      );
+
+      expect(find.text('Escolher local'), findsOneWidget);
+
+      await tapSave(tester);
+      expect(edicao.supply!.station, isNull);
     });
   });
 

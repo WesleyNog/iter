@@ -21,11 +21,26 @@ import 'package:iter/widget/stationCard.dart';
 /// - **escolhido:** o logo da bandeira e [stationTitle], com o bairro
 ///   embaixo, como o card da lista mostrava. Sem distância — depois de
 ///   escolhido, "2,8 km" de onde? — e sem preços.
+///
+/// Na recarga fora de casa, a mesma linha é o "Carregador": muito carregador
+/// fica dentro de posto, e "Outro / não listado" digita o do shopping.
 class StationField extends StatelessWidget {
-  const StationField({super.key, required this.choice, required this.onTap});
+  const StationField({
+    super.key,
+    required this.choice,
+    required this.onTap,
+    this.label = 'Posto',
+    this.icon = Icons.local_gas_station,
+    this.placeholder = 'Escolher posto',
+  });
 
   final StationChoice? choice;
   final VoidCallback onTap;
+  final String label;
+  final IconData icon;
+
+  /// O convite, em cinza, enquanto nada foi escolhido.
+  final String placeholder;
 
   @override
   Widget build(BuildContext context) {
@@ -35,8 +50,8 @@ class StationField extends StatelessWidget {
     if (station != null) {
       return FormDetailRow(
         key: const Key('station-field'),
-        icon: Icons.local_gas_station,
-        label: 'Posto',
+        icon: icon,
+        label: label,
         hint: station.suburb,
         onTap: onTap,
         child: Row(
@@ -58,9 +73,9 @@ class StationField extends StatelessWidget {
 
     return FormDetailRow(
       key: const Key('station-field'),
-      icon: Icons.local_gas_station,
-      label: 'Posto',
-      value: typed ?? 'Escolher posto',
+      icon: icon,
+      label: label,
+      value: typed ?? placeholder,
       muted: typed == null,
       hint: typed == null ? null : 'Outro / não listado',
       onTap: onTap,

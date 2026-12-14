@@ -330,7 +330,18 @@ recomendação:
   - Verificar: testes unitários.
   - Arquivos: `supply.dart`, `stationController.dart`, `expenseSummary.dart`,
     `expenseRules.dart`, `fuelEconomy.dart`.
-- [ ] **2. O formulário em modo recarga**
+- [x] **2. O formulário em modo recarga** *(2026-12-14: 10 testes da
+  recarga, mais 1 da dica dos litros e 1 das peças; montado no desenho de
+  `redesenho-abastecimento.md`, igual ao quadro aprovado. A dica da decisão 6
+  virou uma linha na cabeça azul ("Anote os kWh que o carregador cobrou…"),
+  porque a dica do campo é "opcional". O aviso dos kWh obrigatórios é um
+  `FormField` à parte, embaixo da linha, que some assim que deixa de valer.
+  Recarga gravada sem local reabre "Fora de casa": reabrir "Em casa"
+  gravaria um lugar que ninguém escolheu. Trocar de um veículo elétrico para
+  outro tipo, ou o contrário, conta como trocar o local. A linha "Em casa |
+  Fora de casa" não tem rótulo, como no quadro, e `FormDetailRow.label`
+  ficou opcional. Até a tarefa 3, a oferta ao veículo ainda é a desta
+  recarga)*
   - Aceite: rótulos e título pela unidade; recarga grátis; Em casa/Fora de
     casa; editar reabre como estava.
   - Verificar: `addSupply_test.dart`, os testes de hoje inclusos.

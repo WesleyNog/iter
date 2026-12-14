@@ -127,13 +127,16 @@ class FormDetailCard extends StatelessWidget {
 /// pequeno e, embaixo, o [value] em texto ou um [child] (um campo, o logo do
 /// posto).
 ///
+/// Sem [label], o [child] fica sozinho ao lado do ícone, como o "Em casa |
+/// Fora de casa" da recarga, que já diz o que é.
+///
 /// A **seta só aparece com [onTap]**: ela promete que a linha abre alguma
 /// coisa, e numa linha com campo seria mentira.
 class FormDetailRow extends StatelessWidget {
   const FormDetailRow({
     super.key,
     required this.icon,
-    required this.label,
+    this.label,
     this.value,
     this.child,
     this.hint,
@@ -142,7 +145,7 @@ class FormDetailRow extends StatelessWidget {
   }) : assert(value == null || child == null, 'value ou child, não os dois');
 
   final IconData icon;
-  final String label;
+  final String? label;
   final String? value;
   final Widget? child;
 
@@ -181,11 +184,13 @@ class FormDetailRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                ),
-                const SizedBox(height: 2),
+                if (label != null) ...[
+                  Text(
+                    label!,
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 2),
+                ],
                 ?child,
                 if (value != null)
                   Text(
