@@ -1,6 +1,7 @@
 # Spec: Redesenho do formulário de manutenção
 
-Status: **aprovada em 2026-12-14**, com os quadros e as quatro
+Status: **concluída em 2026-12-14**, conferida no iPhone pelo dono ("tudo
+funcionando") · Aprovada no mesmo dia, com os quadros e as quatro
 recomendações · Depois de
 `docs/specs/redesenho-cadastro-veiculo.md` · Usa as peças de
 `docs/specs/redesenho-abastecimento.md` · A lista "Meus veículos" vem na
@@ -257,7 +258,15 @@ test/widget/addMaintenance_test.dart
     cartão, o KM sem a promessa.
   - Verificar: testes da data e da edição; mutações; quadros.
   - Arquivos: `addMaintenance.dart`, `addMaintenance_test.dart`.
-- [ ] **4. Quadros, aparelho e documentação**
+- [x] **4. Quadros, aparelho e documentação** *(2026-12-14: quadros a 1×,
+  1,3× e 2×, a folha dos itens, a roleta e uma edição. Pedido do dono na
+  tarefa 2: a 2×, a linha do veículo cortava "Flex" com reticências, no
+  abastecimento e aqui. A linha e o subtítulo da folha ficaram sem limite
+  de linhas, com um teste que mede `didExceedMaxLines` a 2× e falha nos
+  dois lugares se o limite voltar. No iPhone, build de release: o dono
+  conferiu a manutenção nova, a data de outro dia no cartão de gastos e a
+  edição. `CLAUDE.md`: a seção dos formulários ganhou as peças que mudaram
+  de casa, o botão de altura mínima e as regras da manutenção)*
   - Aceite: quadros a 1×, 1,3× e 2×; o iPhone; o `CLAUDE.md` (a data da
     manutenção, as peças em `formParts.dart`, o botão que cresce); status
     desta spec.
