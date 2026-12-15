@@ -58,6 +58,42 @@ Future<void> _pump(
 String _text(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data!;
 
+/// O texto de um `Text` ou de um `Text.rich`.
+String _plain(WidgetTester tester, String key) {
+  final text = tester.widget<Text>(find.byKey(Key(key)));
+  return text.data ?? text.textSpan!.toPlainText();
+}
+
+/// O carro de sempre com o Pneu sem preço: R$ 0,04/km fora da conta.
+List<MaintenancePart> _tyreWithoutPrice() => [
+  for (final part in Vehicle.defaultParts(VehicleType.carro))
+    part.name == 'Pneu'
+        ? const MaintenancePart(name: 'Pneu', lifeKm: 50000, quantity: 4)
+        : part,
+];
+
+Map<SupplyFuel, EconomyResult> _measured(double kmPerLiter) => {
+  SupplyFuel.gasolina: (
+    economy: (
+      fuel: SupplyFuel.gasolina,
+      kmPerLiter: kmPerLiter,
+      km: 800,
+      liters: 800 / kmPerLiter,
+      fills: 3,
+    ),
+    gap: null,
+    missing: 0,
+  ),
+};
+
+Future<void> _pumpPiece(WidgetTester tester, Widget piece) {
+  return tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(body: ListView(children: [piece])),
+    ),
+  );
+}
+
 void main() {
   testWidgets('mostra apelido, ficha e taxa', (tester) async {
     await _pump(tester, _vehicle());
@@ -412,5 +448,248 @@ void main() {
     );
 
     expect(find.byKey(const Key('vehicle-card-consumption')), findsNothing);
+  });
+
+  group('VehicleCostSummary — o custo e o que ficou fora dele', () {
+    testWidgets('o custo por km e a rota de 50 km', (tester) async {
+      await _pumpPiece(tester, VehicleCostSummary(vehicle: _vehicle()));
+
+      expect(_plain(tester, 'vehicle-total-rate'), 'R\$ 0,8193/km');
+      expect(_plain(tester, 'vehicle-route-50'), 'R\$ 40,97');
+    });
+
+    // Sem consumo, só as peças dariam R$ 0,1193: um sétimo do custo real.
+    testWidgets('sem consumo, traço nos dois', (tester) async {
+      await _pumpPiece(
+        tester,
+        VehicleCostSummary(vehicle: _vehicle(consumption: null)),
+      );
+
+      expect(_plain(tester, 'vehicle-total-rate'), '—');
+      expect(_plain(tester, 'vehicle-route-50'), '—');
+    });
+
+    testWidgets('peça sem preço: o custo menor vem com o aviso', (
+      tester,
+    ) async {
+      await _pumpPiece(
+        tester,
+        VehicleCostSummary(vehicle: _vehicle(parts: _tyreWithoutPrice())),
+      );
+
+      expect(_plain(tester, 'vehicle-total-rate'), 'R\$ 0,7793/km');
+      expect(
+        _plain(tester, 'vehicle-missing-parts'),
+        'Fora da conta, faltam dados: Pneu',
+      );
+    });
+
+    testWidgets('tudo preenchido, nenhum aviso', (tester) async {
+      await _pumpPiece(tester, VehicleCostSummary(vehicle: _vehicle()));
+
+      expect(find.byKey(const Key('vehicle-missing-parts')), findsNothing);
+    });
+
+    testWidgets('o detalhe fica entre o custo e o aviso', (tester) async {
+      await _pumpPiece(
+        tester,
+        VehicleCostSummary(
+          vehicle: _vehicle(parts: _tyreWithoutPrice()),
+          detail: const Text('detalhe', key: Key('detalhe')),
+        ),
+      );
+
+      final rate = tester.getTopLeft(
+        find.byKey(const Key('vehicle-total-rate')),
+      );
+      final detail = tester.getTopLeft(find.byKey(const Key('detalhe')));
+      final warning = tester.getTopLeft(
+        find.byKey(const Key('vehicle-missing-parts')),
+      );
+      expect(detail.dy, greaterThan(rate.dy));
+      expect(warning.dy, greaterThan(detail.dy));
+    });
+  });
+
+  group('VehicleHeadCard — o veículo em uso', () {
+    testWidgets('em uso, apelido, ficha com o combustível e o custo', (
+      tester,
+    ) async {
+      await _pumpPiece(tester, VehicleHeadCard(vehicle: _vehicle()));
+
+      expect(find.byKey(const Key('vehicle-card-active')), findsOneWidget);
+      expect(find.text('EM USO'), findsOneWidget);
+      expect(_text(tester, 'vehicle-card-name'), 'Fiorino do trabalho');
+      expect(
+        _text(tester, 'vehicle-card-subtitle'),
+        'Fiat Fiorino Endurance 1.3 · 2020 · Flex',
+      );
+      expect(_plain(tester, 'vehicle-total-rate'), 'R\$ 0,8193/km');
+      expect(_plain(tester, 'vehicle-route-50'), 'R\$ 40,97');
+    });
+
+    testWidgets('"Editar" só aparece com quem abrir, e tocar abre', (
+      tester,
+    ) async {
+      await _pumpPiece(tester, VehicleHeadCard(vehicle: _vehicle()));
+      expect(find.byKey(const Key('vehicle-head-edit')), findsNothing);
+
+      var edits = 0;
+      await _pumpPiece(
+        tester,
+        VehicleHeadCard(vehicle: _vehicle(), onEdit: () => edits++),
+      );
+      await tester.tap(find.byKey(const Key('vehicle-head-edit')));
+
+      expect(edits, 1);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('vehicle-head-edit')),
+          matching: find.text('Editar'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('peça sem preço: a cabeça avisa', (tester) async {
+      await _pumpPiece(
+        tester,
+        VehicleHeadCard(vehicle: _vehicle(parts: _tyreWithoutPrice())),
+      );
+
+      expect(_plain(tester, 'vehicle-total-rate'), 'R\$ 0,7793/km');
+      expect(
+        _plain(tester, 'vehicle-missing-parts'),
+        'Fora da conta, faltam dados: Pneu',
+      );
+    });
+
+    testWidgets('o consumo cadastrado e o medido', (tester) async {
+      await _pumpPiece(
+        tester,
+        VehicleHeadCard(vehicle: _vehicle(), economy: _measured(10.96)),
+      );
+
+      expect(
+        _text(tester, 'vehicle-card-consumption'),
+        '10,00 km/l no cadastro · 10,96 medido',
+      );
+    });
+
+    // Testar a causa: o combustível vem no fim da ficha, a parte que as
+    // reticências cortam. Ver "Widget tests cannot tell you whether text fits".
+    testWidgets('nome e ficha sem limite de linhas', (tester) async {
+      await _pumpPiece(tester, VehicleHeadCard(vehicle: _vehicle()));
+
+      for (final key in ['vehicle-card-name', 'vehicle-card-subtitle']) {
+        final text = tester.widget<Text>(find.byKey(Key(key)));
+        expect(text.maxLines, isNull, reason: key);
+        expect(text.overflow, isNull, reason: key);
+      }
+    });
+  });
+
+  group('VehicleRow — um dos outros veículos', () {
+    testWidgets('apelido, taxa colada no /km e ficha com o combustível', (
+      tester,
+    ) async {
+      await _pumpPiece(tester, VehicleRow(vehicle: _vehicle()));
+
+      expect(_text(tester, 'vehicle-card-name'), 'Fiorino do trabalho');
+      expect(_plain(tester, 'vehicle-card-rate'), 'R\$ 0,8193/km');
+      expect(
+        _text(tester, 'vehicle-card-subtitle'),
+        'Fiat Fiorino Endurance 1.3 · 2020 · Flex',
+      );
+      expect(find.byKey(const Key('vehicle-card-active')), findsNothing);
+    });
+
+    testWidgets('sem consumo, traço e nenhum /km', (tester) async {
+      await _pumpPiece(
+        tester,
+        VehicleRow(vehicle: _vehicle(consumption: null)),
+      );
+
+      expect(_plain(tester, 'vehicle-card-rate'), '—');
+    });
+
+    // Trocar para este veículo é quando importa: a taxa ao lado é menor do
+    // que o carro custa.
+    testWidgets('peça sem preço: aviso curto na linha', (tester) async {
+      await _pumpPiece(
+        tester,
+        VehicleRow(vehicle: _vehicle(parts: _tyreWithoutPrice())),
+      );
+
+      expect(_plain(tester, 'vehicle-card-rate'), 'R\$ 0,7793/km');
+      expect(_text(tester, 'vehicle-row-missing'), 'Fora da conta: Pneu');
+    });
+
+    testWidgets('tudo preenchido, nenhum aviso', (tester) async {
+      await _pumpPiece(tester, VehicleRow(vehicle: _vehicle()));
+
+      expect(find.byKey(const Key('vehicle-row-missing')), findsNothing);
+    });
+
+    testWidgets('o consumo cadastrado e o medido', (tester) async {
+      await _pumpPiece(
+        tester,
+        VehicleRow(vehicle: _vehicle(), economy: _measured(10.96)),
+      );
+
+      expect(
+        _text(tester, 'vehicle-card-consumption'),
+        '10,00 km/l no cadastro · 10,96 medido',
+      );
+    });
+
+    testWidgets('tocar põe em uso', (tester) async {
+      var taps = 0;
+      await _pumpPiece(
+        tester,
+        VehicleRow(vehicle: _vehicle(), onTap: () => taps++),
+      );
+
+      await tester.tap(find.byKey(const Key('vehicle-card-name')));
+
+      expect(taps, 1);
+    });
+
+    // A causa, não o "cabe": num `Wrap`, a taxa desce para baixo do nome
+    // quando não cabe ao lado, em vez de espremer o nome até quebrar a
+    // palavra no meio.
+    testWidgets('nome e taxa no mesmo Wrap', (tester) async {
+      await _pumpPiece(tester, VehicleRow(vehicle: _vehicle()));
+
+      final title = find.byKey(const Key('vehicle-row-title'));
+      expect(tester.widget(title), isA<Wrap>());
+      for (final key in ['vehicle-card-name', 'vehicle-card-rate']) {
+        expect(
+          find.descendant(of: title, matching: find.byKey(Key(key))),
+          findsOneWidget,
+          reason: key,
+        );
+      }
+    });
+
+    testWidgets('ficha sem limite de linhas', (tester) async {
+      await _pumpPiece(tester, VehicleRow(vehicle: _vehicle()));
+
+      final text = tester.widget<Text>(
+        find.byKey(const Key('vehicle-card-subtitle')),
+      );
+      expect(text.maxLines, isNull);
+    });
+
+    // A divisória do cartão da lista recua até onde o texto começa.
+    testWidgets('textInset é onde o nome começa', (tester) async {
+      await _pumpPiece(tester, VehicleRow(vehicle: _vehicle()));
+
+      final row = tester.getTopLeft(find.byType(VehicleRow));
+      final name = tester.getTopLeft(
+        find.byKey(const Key('vehicle-card-name')),
+      );
+      expect(name.dx - row.dx, VehicleRow.textInset);
+    });
   });
 }

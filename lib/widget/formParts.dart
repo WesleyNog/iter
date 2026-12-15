@@ -368,6 +368,79 @@ class FormVehicleRow extends StatelessWidget {
   }
 }
 
+/// O tom de uma [FormHeadPill]: branca com texto azul (a resposta principal),
+/// branca translúcida (a outra, e o "Editar"), ou azul sobre o painel branco
+/// da imagem.
+enum FormHeadPillTone { white, translucent, blue }
+
+/// Uma pílula da cabeça azul: "Sim, é ele" e "Usar minha foto" no cadastro do
+/// veículo, "Editar" na lista de veículos.
+class FormHeadPill extends StatelessWidget {
+  const FormHeadPill({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.tone = FormHeadPillTone.translucent,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final FormHeadPillTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final azul = ChartPalette.azul.gradient.first;
+    final (background, foreground) = switch (tone) {
+      FormHeadPillTone.white => (Colors.white, azul),
+      FormHeadPillTone.translucent => (
+        Colors.white.withValues(alpha: 0.18),
+        Colors.white,
+      ),
+      FormHeadPillTone.blue => (azul, Colors.white),
+    };
+    final radius = BorderRadius.circular(20);
+
+    return Material(
+      color: background,
+      borderRadius: radius,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: foreground),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                // Com a fonte grande, quebra em duas linhas em vez de cortar
+                // "Usar minha foto" em "Usar min…".
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: foreground,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A folha com os veículos, o atual marcado. `null` quando ela fecha sem
 /// escolha.
 Future<Vehicle?> pickFormVehicle(

@@ -11,12 +11,12 @@ import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/services/fipe.dart';
 import 'package:iter/services/imagin.dart';
-import 'package:iter/widget/chartCard.dart';
 import 'package:iter/widget/fipePicker.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/partsEditor.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/segmentedSelector.dart';
+import 'package:iter/widget/vehicleCard.dart' show VehicleCostSummary;
 import 'package:iter/widget/vehicleThumb.dart' show decodePhoto;
 import 'package:uuid/uuid.dart';
 
@@ -780,8 +780,6 @@ class _AddVehicleState extends State<AddVehicle> {
   /// fica no topo; quem edita as peças lá embaixo vê a taxa de cada uma.
   Widget _head() {
     final draft = _draft;
-    final total = totalRatePerKm(draft);
-    final missing = unpricedParts(draft);
     final pending = _pendingImageUrl;
     final soft = Colors.white.withValues(alpha: 0.8);
 
@@ -807,10 +805,10 @@ class _AddVehicleState extends State<AddVehicle> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                    child: _HeadPill(
+                    child: FormHeadPill(
                       key: const Key('vehicle-image-confirm'),
                       label: 'Sim, é ele',
-                      tone: _PillTone.white,
+                      tone: FormHeadPillTone.white,
                       onTap: () => setState(() {
                         _imageUrl = pending;
                         _pendingImageUrl = null;
@@ -819,7 +817,7 @@ class _AddVehicleState extends State<AddVehicle> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: _HeadPill(
+                    child: FormHeadPill(
                       key: const Key('vehicle-image-photo'),
                       label: 'Usar minha foto',
                       onTap: _pickPhoto,
@@ -864,66 +862,7 @@ class _AddVehicleState extends State<AddVehicle> {
           const SizedBox(height: 16),
           Container(height: 1, color: Colors.white24),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _costPair(
-                  'Custo por km',
-                  // Sem consumo o total é `null`, e mostrar só as peças diria
-                  // R$ 0,119/km de um carro que gasta R$ 0,819.
-                  total == null ? '—' : formatRate(total),
-                  total == null ? '' : '/km',
-                  key: const Key('vehicle-total-rate'),
-                ),
-              ),
-              Container(width: 1, height: 40, color: Colors.white24),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _costPair(
-                  'Rota de 50 km',
-                  total == null
-                      ? '—'
-                      : CurrencyFormatterHelper.formatMoney(total * 50),
-                  '',
-                  key: const Key('vehicle-route-50'),
-                ),
-              ),
-            ],
-          ),
-          if (missing.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.warning_amber_rounded,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      // Peça descartada em silêncio é custo que ele acha que
-                      // provisionou e não provisionou.
-                      'Fora da conta, faltam dados: ${missing.join(', ')}',
-                      key: const Key('vehicle-missing-parts'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          VehicleCostSummary(vehicle: draft),
         ],
       ),
     );
@@ -948,11 +887,11 @@ class _AddVehicleState extends State<AddVehicle> {
           Positioned(
             right: 8,
             bottom: 8,
-            child: _HeadPill(
+            child: FormHeadPill(
               key: const Key('vehicle-photo'),
               icon: Icons.photo_camera_outlined,
               label: _photoBase64 == null ? 'Usar minha foto' : 'Trocar a foto',
-              tone: _PillTone.blue,
+              tone: FormHeadPillTone.blue,
               onTap: _pickPhoto,
             ),
           ),
@@ -962,44 +901,6 @@ class _AddVehicleState extends State<AddVehicle> {
 
   /// Rótulo pequeno e número grande, como "LITROS" e "PREÇO DO LITRO" no
   /// abastecimento. O número encolhe antes de cortar com a fonte grande.
-  Widget _costPair(String caption, String number, String unit, {Key? key}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        FormHeadLabel(caption),
-        const SizedBox(height: 4),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text.rich(
-            key: key,
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: number,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if (unit.isNotEmpty)
-                  TextSpan(
-                    text: unit,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white70,
-                    ),
-                  ),
-              ],
-            ),
-            style: const TextStyle(color: Colors.white),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _imageContent(String? pending) {
     if (_checkingImage) {
       return const Center(child: CircularProgressIndicator());
@@ -1073,77 +974,6 @@ class _AddVehicleState extends State<AddVehicle> {
           _parts = Vehicle.defaultParts(type, fuel: _fuel);
         });
       },
-    );
-  }
-}
-
-/// O tom de uma [_HeadPill]: branca com texto azul (a resposta principal),
-/// branca translúcida (a outra), ou azul sobre o painel branco da imagem.
-enum _PillTone { white, translucent, blue }
-
-/// Uma pílula da cabeça azul: "Sim, é ele", "Usar minha foto".
-class _HeadPill extends StatelessWidget {
-  const _HeadPill({
-    super.key,
-    required this.label,
-    required this.onTap,
-    this.icon,
-    this.tone = _PillTone.translucent,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final IconData? icon;
-  final _PillTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final azul = ChartPalette.azul.gradient.first;
-    final (background, foreground) = switch (tone) {
-      _PillTone.white => (Colors.white, azul),
-      _PillTone.translucent => (
-        Colors.white.withValues(alpha: 0.18),
-        Colors.white,
-      ),
-      _PillTone.blue => (azul, Colors.white),
-    };
-    final radius = BorderRadius.circular(20);
-
-    return Material(
-      color: background,
-      borderRadius: radius,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: radius,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 16, color: foreground),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                // Com a fonte grande, quebra em duas linhas em vez de cortar
-                // "Usar minha foto" em "Usar min…".
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: foreground,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12.5,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

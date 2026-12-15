@@ -143,6 +143,8 @@ lib/screens/vehiclesScreen.dart      a tela; ganha pontos de injeção para test
 lib/widget/vehicleCard.dart          VehicleHeadCard, VehicleRow,
                                      VehicleCostSummary, consumptionLine
 lib/screens/addVehicle.dart          passa a usar o VehicleCostSummary
+lib/widget/formParts.dart            ganha a FormHeadPill, que era a _HeadPill
+                                     do cadastro: o "Editar" é a mesma peça
 test/widget/vehiclesScreen_test.dart novo: a tela não tem teste hoje
 test/widget/vehicleCard_test.dart    os testes do card viram os da cabeça e
                                      da linha; os da miniatura e do consumo
@@ -206,12 +208,24 @@ test/widget/vehicleCard_test.dart    os testes do card viram os da cabeça e
     17 testes. Quatro mutações quebraram o seu: tocar no em uso gravando,
     em uso sem `activeFrom`, excluir sem perguntar, sem o medido. O aviso é
     um `RichText`: o teste o acha com `findRichText: true`.
-- [ ] **2. As peças: a cabeça, a linha e o custo**
+- [x] **2. As peças: a cabeça, a linha e o custo**
   - Aceite: `VehicleCostSummary` saído do cadastro, que passa a usá-lo;
     `VehicleHeadCard` e `VehicleRow` com o aviso de peça sem dado.
   - Verificar: `addVehicle_test` intacto e verde; testes novos das peças;
     quadros.
-  - Arquivos: `vehicleCard.dart`, `addVehicle.dart`, `vehicleCard_test.dart`.
+  - Arquivos: `vehicleCard.dart`, `addVehicle.dart`, `vehicleCard_test.dart`
+    e `formParts.dart` (a pílula).
+  - Feito: o par do custo e o aviso saíram do cadastro sem mudar um pixel —
+    18 quadros dele, renderizados antes e depois, idênticos, um deles com o
+    Pneu sem preço. A `_HeadPill` virou `FormHeadPill` em `formParts`, e o
+    "Editar" é ela. `vehicleListLine` é a ficha da lista (com o ano, ao
+    contrário de `FormVehicleRow.lineOf`); `VehicleRow.textInset` (70) é
+    onde a divisória do cartão vai recuar. O aviso da linha usa
+    `ChartPalette.alerta` (#BF360C, 5,6:1 no branco). Chaves novas:
+    `vehicle-head-edit`, `vehicle-row-title`, `vehicle-row-missing`. 19
+    testes; quatro mutações quebraram o seu (tirar o aviso do resumo quebra
+    também dois do cadastro). O `VehicleCard` fica até a tarefa 3, que
+    troca a tela.
 - [ ] **3. A tela no desenho novo**
   - Aceite: a cabeça, o cartão "Outros veículos", o deslizar em todos e a
     pílula "Editar".
