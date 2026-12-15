@@ -1,7 +1,7 @@
 # Spec: Redesenho de "Meus veículos"
 
-Status: **aprovada em 2026-12-14**, com os quadros e as quatro
-recomendações · Depois de
+Status: **concluída em 2026-12-14**, conferida no iPhone · Aprovada no
+mesmo dia, com os quadros e as quatro recomendações · Depois de
 `docs/specs/redesenho-manutencao.md` · Usa as peças de
 `docs/specs/redesenho-abastecimento.md` e a cabeça de
 `docs/specs/redesenho-cadastro-veiculo.md`
@@ -244,8 +244,12 @@ test/widget/vehicleCard_test.dart    os testes do card viram os da cabeça e
     dentro da `VehicleRow`. 6 testes novos na tela; quatro mutações
     quebraram o seu: a cabeça sem deslizar, o "Editar" abrindo o cadastro
     vazio, o em uso repetido no cartão, a divisória no recuo padrão.
-- [ ] **4. Quadros, aparelho e documentação**
+- [x] **4. Quadros, aparelho e documentação**
   - Aceite: quadros a 1×, 1,3× e 2×; o iPhone; o `CLAUDE.md`; status desta
     spec.
   - Verificar: leitura; no iPhone.
   - Arquivos: `CLAUDE.md`, esta spec.
+  - Feito: os quadros da tela real (três veículos, um só, a cabeça e uma
+    linha deslizadas, 1,3× e 2×) saíram na tarefa 3. Build de release no
+    iPhone 13; o dono conferiu: "Ficou perfeito". O `CLAUDE.md` ganhou o
+    parágrafo de `VehiclesScreen` na seção dos formulários.

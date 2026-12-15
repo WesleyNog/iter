@@ -1032,6 +1032,30 @@ part (`matchingPart`), never from the item alone: an electric car without
 price as the cadastro the question never comes. The part is named in quotes
 because "o preço do Bateria" is not Portuguese.
 
+`VehiclesScreen` ("Meus veículos") is the first list on these pieces; see
+`docs/specs/redesenho-meus-veiculos.md`. The vehicle in use is a
+`VehicleHeadCard` (blue head), the others are `VehicleRow`s in a
+`FormDetailCard`, and the old `VehicleCard` is gone.
+
+- **A cost never appears without its missing parts.** `VehicleCostSummary`
+  (the "Custo por km | Rota de 50 km" pair plus "Fora da conta, faltam
+  dados") is **one** piece used by the vehicle form and the list's head,
+  and `VehicleRow` repeats the warning in short form. Before, the list
+  showed a Fit with an unpriced tyre at R$ 0,7793/km instead of R$ 0,8193,
+  with no word — and the list is where the vehicle is chosen.
+- **Every vehicle slides, the head included**: that is how the vehicle in
+  use is deleted. The "Editar" pill is only the visible shortcut for the
+  most common reason to open the screen. Switching stays one tap, without
+  confirmation — it is undone by another tap and the past is frozen.
+- **The screen is injectable** (`vehicles`, `activeVehicleId`,
+  `suppliesLoader`, `activator`, `deleter`, `formOpener`), each falling
+  back to Firestore. Its tests were written against the old layout and
+  passed unchanged on the new one, which is what they were for. The toast
+  is a `RichText`: find it with `find.text(msg, findRichText: true)`.
+- `FormHeadPill` (was `_HeadPill` in the vehicle form) and
+  `FormDetailCard.indent` (default 64, `VehicleRow.textInset` = 70 for the
+  larger thumbnail) moved into `formParts.dart` for this screen.
+
 ## Leitor de pacotes: the QR counts, the OCR reads, nothing about the recipient stays
 
 Swiping an **Agendada Mercado Livre** route — and only that,
