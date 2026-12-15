@@ -307,12 +307,13 @@ class FormVehicleRow extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              // Duas linhas, e não reticências: num veículo que não é flex o
-              // combustível só aparece aqui, e ele vem no fim da linha.
+              // Sem limite de linhas: num veículo que não é flex o
+              // combustível só aparece aqui, e ele vem no **fim** da linha —
+              // a parte que as reticências cortam. Com duas linhas e a fonte
+              // a 2×, "Honda Fit EXL 1.5 Flex 16V 5p Mec · Flex" virava
+              // "Honda Fit EXL 1.5 Fle…".
               Text(
                 vehicle == null ? emptyLine : lineOf(vehicle),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white70, fontSize: 12.5),
               ),
             ],
@@ -399,11 +400,9 @@ Future<Vehicle?> pickFormVehicle(
                 vehicle.displayName,
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              subtitle: Text(
-                FormVehicleRow.lineOf(vehicle),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              // Inteira, pelo mesmo motivo da linha da cabeça: o combustível
+              // vem no fim.
+              subtitle: Text(FormVehicleRow.lineOf(vehicle)),
               trailing: vehicle.id == selected?.id
                   ? Icon(Icons.check_circle, color: Colors.blue.shade700)
                   : null,

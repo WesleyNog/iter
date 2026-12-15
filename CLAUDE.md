@@ -1000,7 +1000,37 @@ recharge reuse them instead of copying the gradient. See
   and there `FittedBox(scaleDown)` works.
 - The vehicle row only offers "Trocar" with two or more vehicles. It also
   offers "Escolher" when an edited fuel-up's vehicle was deleted, because
-  the old dropdown allowed that.
+  the old dropdown allowed that. Its second line has **no line limit**: the
+  fuel comes last ("… Mec · Flex"), which is the part an ellipsis cuts, and
+  for a vehicle that is not flex that line is the only place it appears.
+- **Pieces move, they are not copied.** `FormHeadMoneyField`,
+  `FormHeadError`, `FormHeadText`, `FormVehicleRow`/`pickFormVehicle` and
+  `FormDetailRow.inputDecoration` live in `formParts.dart`;
+  `expenseDayLabel` and `storedOnDay` in `Utils/dated.dart`. The fuel-up,
+  the maintenance and the vehicle forms all use them. What a screen does
+  when the vehicle changes stays in the screen (`onPicked`).
+- **`FormPrimaryButton` has a minimum height of 54, never a fixed one.**
+  At 2× system font "REGISTRAR ABASTECIMENTO" takes two lines, and a fixed
+  54 px cut the second. The button grows; shrinking the text would undo
+  the font size the driver asked for, exactly on the button.
+
+`AddMaintenance` is the second form on these pieces; see
+`docs/specs/redesenho-manutencao.md`. Two rules came with it:
+
+- **It has a Data row, with the fuel-up's rules**: today stores now,
+  another day stores noon (`expenseDateFor`), never the future, and an
+  edit that keeps the day keeps the stored date, hour included. Before, it
+  stored the moment of the tap, so a tyre change registered at home a week
+  later landed in the wrong period of the expense card.
+- **The KM do painel is stored and read by nothing.** There is no reminder,
+  so no text may promise one; the number waits for the spec that builds it.
+
+The line under Reparo | Substituição says what saving may do ("pode
+atualizar o preço da peça …"), only when **this** vehicle has the item's
+part (`matchingPart`), never from the item alone: an electric car without
+Óleo promises nothing on "Óleo do motor". "Pode", not "vai" — with the same
+price as the cadastro the question never comes. The part is named in quotes
+because "o preço do Bateria" is not Portuguese.
 
 ## Leitor de pacotes: the QR counts, the OCR reads, nothing about the recipient stays
 

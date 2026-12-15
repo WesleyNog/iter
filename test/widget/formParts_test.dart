@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/widget/chartCard.dart';
@@ -459,6 +460,63 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(picked, isEmpty);
+    });
+
+    // A 2×, "Honda Fit EXL 1.5 Flex 16V 5p Mec · Flex" passava de duas
+    // linhas, e as reticências cortavam justamente o fim — o combustível, que
+    // num veículo que não é flex só aparece ali. A linha cresce em vez de
+    // cortar, na cabeça e na folha.
+    testWidgets('com a fonte grande, o combustível nunca é cortado', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final longo = vehicle(
+        'v1',
+        'Fit',
+      ).copyWith(modelName: 'Fit EXL 1.5 Flex 16V 5p Mec');
+      final line = FormVehicleRow.lineOf(longo);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 1400),
+              textScaler: TextScaler.linear(2),
+            ),
+            child: Scaffold(
+              body: FormHeadCard(
+                child: FormVehicleRow(
+                  vehicles: [longo, moto],
+                  selected: longo,
+                  emptyLine: 'Escolha o veículo',
+                  keyPrefix: 'teste-vehicle',
+                  onPicked: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      bool cut(Finder finder) =>
+          tester.renderObject<RenderParagraph>(finder).didExceedMaxLines;
+
+      expect(cut(find.text(line)), isFalse);
+
+      await tester.tap(find.byKey(const Key('teste-vehicle')));
+      await tester.pumpAndSettle();
+
+      expect(
+        cut(
+          find.descendant(
+            of: find.byKey(const ValueKey('teste-vehicle-v1')),
+            matching: find.text(line),
+          ),
+        ),
+        isFalse,
+      );
     });
   });
 
