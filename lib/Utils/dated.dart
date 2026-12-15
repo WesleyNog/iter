@@ -93,14 +93,52 @@ String expenseDateFor(DateTime picked, {required DateTime now}) {
 String expenseDayLabel(DateTime date, {required DateTime now}) {
   final day = DateTime(date.year, date.month, date.day);
   final today = DateTime(now.year, now.month, now.day);
-  final text =
-      '${date.day.toString().padLeft(2, '0')}/'
-      '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  final text = _dayText(date);
 
   if (day == today) return '$text · hoje';
   if (day == DateTime(now.year, now.month, now.day - 1)) return '$text · ontem';
   return text;
 }
+
+/// `12/12/2026 · sábado`: o dia na linha Data da rota.
+///
+/// Sempre com um nome, ao contrário de [expenseDayLabel]: hoje, ontem e
+/// **amanhã** — a rota se agenda, o gasto não — e os outros dias pelo dia da
+/// semana, que substitui o ícone de calendário que a tela tinha. É também o
+/// que pega na hora o dia errado no seletor: "sábado" diz mais que "12/12".
+///
+/// Contas pelo construtor de `DateTime`, nunca por `Duration`: ver o
+/// `CLAUDE.md`, sobre semanas.
+String routeDayLabel(DateTime date, {required DateTime now}) {
+  final day = DateTime(date.year, date.month, date.day);
+
+  final String name;
+  if (day == DateTime(now.year, now.month, now.day)) {
+    name = 'hoje';
+  } else if (day == DateTime(now.year, now.month, now.day - 1)) {
+    name = 'ontem';
+  } else if (day == DateTime(now.year, now.month, now.day + 1)) {
+    name = 'amanhã';
+  } else {
+    name = _weekdays[date.weekday - 1];
+  }
+  return '${_dayText(date)} · $name';
+}
+
+/// Na ordem de [DateTime.weekday], que começa na segunda.
+const _weekdays = [
+  'segunda',
+  'terça',
+  'quarta',
+  'quinta',
+  'sexta',
+  'sábado',
+  'domingo',
+];
+
+String _dayText(DateTime date) =>
+    '${date.day.toString().padLeft(2, '0')}/'
+    '${date.month.toString().padLeft(2, '0')}/${date.year}';
 
 /// Se a data gravada [stored] cai no dia [day].
 ///

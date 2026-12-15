@@ -175,7 +175,10 @@ flutter analyze lib/screens/addIter.dart lib/widget/formParts.dart lib/Utils/dat
 ```
 lib/screens/addIter.dart        a tela; ganha chaves e o tempo injetável
 lib/Utils/dated.dart            routeDayLabel (hoje/ontem/amanhã ou o dia da
-                                semana) e a duração da rota, se não houver já
+                                semana); a duração já existia, em
+                                RouteTime.formatDuration
+lib/Utils/calendar.dart         apagado: getWeekdayIcon só servia a esta tela
+                                (as imagens SEG…DOM ficam em assets/images)
 lib/Utils/routeStyle.dart       statusMeaning: a linha de cada status, na
                                 faixa e na folha
 lib/widget/formParts.dart       FormHeadError.textKey, para a linha da Sem
@@ -246,12 +249,12 @@ test/widget/addIter_test.dart   achadores por chave; testes do que não tem
   - Verificar: testes; mutações; quadros.
   - Arquivos: `addIter.dart`, `addIter_test.dart`, `routeStyle.dart`,
     `formParts.dart`, `formParts_test.dart`.
-- [ ] **3. O cartão "Quando"**
+- [x] **3. O cartão "Quando"**
   - Aceite: a data com o dia, o horário com a duração e a virada do dia, o
     tempo como linha.
   - Verificar: testes; mutações; quadros.
   - Arquivos: `addIter.dart`, `addIter_test.dart`, `dated.dart`,
-    `dated_test.dart`.
+    `dated_test.dart`, `calendar.dart` (apagado).
 - [ ] **4. O cartão "Para os gráficos"**
   - Aceite: o KM sem ".0" e os KM rodados, pacotes e paradas, bairros, o
     contador único de insucesso, a distribuição, e a Sem Rota escondendo o

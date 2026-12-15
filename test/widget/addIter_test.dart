@@ -1096,4 +1096,168 @@ void main() {
       expect(_line(tester), contains('paga 40%'));
     });
   });
+
+  group('quando', () {
+    NewRouteModal timed(DateTime start, DateTime? end, {String? weather}) =>
+        NewRouteModal(
+          id: 'r1',
+          company: Company.amazon,
+          dateRoute:
+              '${start.day.toString().padLeft(2, '0')}/'
+              '${start.month.toString().padLeft(2, '0')}/${start.year}',
+          weekday: start.weekday,
+          status: StatusRoute.concluido,
+          value: 180,
+          weather: weather,
+          startAt: start,
+          endAt: end,
+          createdAt: '2026-06-15T08:00:00.000',
+        );
+
+    String? duration(WidgetTester tester) {
+      final found = _key('route-duration');
+      return found.evaluate().isEmpty ? null : tester.widget<Text>(found).data;
+    }
+
+    String weatherText(WidgetTester tester) =>
+        tester.widget<Text>(_key('route-weather-label')).data!;
+
+    testWidgets('a data diz o dia da semana', (tester) async {
+      await _pump(tester, route: _concluida());
+
+      expect(
+        find.descendant(
+          of: _key('route-date'),
+          matching: find.text('15/06/2026 · segunda'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a rota nova começa hoje, e diz isso', (tester) async {
+      await _pump(tester);
+
+      expect(
+        find.descendant(
+          of: _key('route-date'),
+          matching: find.textContaining(' · hoje'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a duração sai do início e do fim', (tester) async {
+      await _pump(
+        tester,
+        route: timed(DateTime(2026, 6, 15, 8), DateTime(2026, 6, 15, 14, 30)),
+      );
+
+      expect(duration(tester), '6h30 de rota');
+    });
+
+    // A mesma conta do save: 22:00 → 02:00 é uma rota de 4h, não de -20h.
+    testWidgets('o fim que vira o dia avisa que termina no dia seguinte', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        route: timed(DateTime(2026, 6, 15, 22), DateTime(2026, 6, 16, 2)),
+      );
+
+      expect(duration(tester), '4h de rota · termina no dia seguinte');
+    });
+
+    // A caixa do início tem meia largura, e o erro numa linha só saía
+    // "Informe a hora …". O texto inteiro existe no widget mesmo cortado, então
+    // o que se testa é a causa: o erro pode quebrar.
+    testWidgets('o erro da hora de início pode quebrar a linha', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      final field = tester.widget<TextField>(
+        find.descendant(
+          of: _key('route-start'),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(field.decoration!.errorMaxLines, greaterThan(1));
+    });
+
+    testWidgets('sem fim, não há duração a dizer', (tester) async {
+      await _pump(tester, route: _concluida());
+
+      expect(duration(tester), isNull);
+    });
+
+    testWidgets('a busca traz o céu, e diz que é o de agora', (tester) async {
+      await _pump(
+        tester,
+        weatherLoader: () async => const CurrentWeather(type: WeatherType.rain),
+      );
+
+      expect(weatherText(tester), 'Chuva');
+      expect(find.text('Consultado agora, no horário da rota'), findsOneWidget);
+    });
+
+    // "Não deu para saber" e "céu limpo" desenhando o mesmo sol foi o que
+    // escondeu uma busca quebrada por meses.
+    testWidgets('a busca sem resposta não deu para saber, nunca sol', (
+      tester,
+    ) async {
+      await _pump(tester, weatherLoader: () async => null);
+
+      expect(weatherText(tester), 'Não deu para saber');
+      expect(find.text('Sol'), findsNothing);
+    });
+
+    testWidgets('enquanto a busca não volta, está consultando', (tester) async {
+      final busca = Completer<CurrentWeather?>();
+      await _pump(tester, weatherLoader: () => busca.future);
+
+      expect(weatherText(tester), 'Consultando…');
+
+      busca.complete(null);
+      await tester.pumpAndSettle();
+
+      expect(weatherText(tester), 'Não deu para saber');
+    });
+
+    testWidgets('sem informar é uma escolha, não uma falha', (tester) async {
+      await _pump(
+        tester,
+        weatherLoader: () async =>
+            const CurrentWeather(type: WeatherType.clear),
+      );
+
+      await tester.ensureVisible(_key('route-weather'));
+      await tester.tap(_key('route-weather'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sem informar'));
+      await tester.pumpAndSettle();
+
+      expect(weatherText(tester), 'Sem informar');
+      expect(find.text('Consultado agora, no horário da rota'), findsNothing);
+    });
+
+    testWidgets('editar mostra o tempo gravado, sem a dica da busca', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        route: timed(DateTime(2026, 6, 15, 8), null, weather: 'clouds'),
+      );
+
+      expect(weatherText(tester), 'Nublado');
+      expect(find.text('Consultado agora, no horário da rota'), findsNothing);
+    });
+
+    testWidgets('editar uma rota gravada sem tempo diz que não há', (
+      tester,
+    ) async {
+      await _pump(tester, route: _concluida());
+
+      expect(weatherText(tester), 'Não registrado');
+    });
+  });
 }

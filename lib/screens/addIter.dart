@@ -3,9 +3,9 @@ import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
-import 'package:iter/Utils/calendar.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:iter/Utils/currencyFormat.dart';
+import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/insucessoBairro.dart';
 import 'package:iter/Utils/routeTime.dart';
 import 'package:iter/Utils/bairros.dart';
@@ -123,6 +123,11 @@ class _AddIterState extends State<AddIter> {
   /// Escolha manual manda. Sem isto, a consulta de rede — que pode voltar
   /// depois de o usuário já ter escolhido — desfaria a escolha dele.
   bool _weatherChosenByUser = false;
+
+  /// Se a busca do tempo já voltou — com um céu ou sem saber. Separa
+  /// "Consultando…" de "Não deu para saber", que sem isto seriam o mesmo
+  /// `null`.
+  bool _weatherAnswered = false;
 
   /// O que a busca automática trouxe, guardado **inteiro**.
   ///
@@ -338,6 +343,7 @@ class _AddIterState extends State<AddIter> {
     if (!mounted || _weatherChosenByUser) return;
 
     setState(() {
+      _weatherAnswered = true;
       _fetched = weather;
       currentWeather = weather?.at(_routeStart);
     });
@@ -385,7 +391,13 @@ class _AddIterState extends State<AddIter> {
   /// Fim é opcional, porque só se sabe ao terminar.
   Widget _timeField({required bool isStart}) {
     final controller = isStart ? hrInicioController : hrFimController;
-    final label = isStart ? 'Hr Início' : 'Hr Fim';
+    // `UnderlineInputBorder` sem linha, e não `OutlineInputBorder`: com o
+    // contorno, o rótulo flutua **em cima** da borda, metade para fora da
+    // caixa cinza.
+    final box = UnderlineInputBorder(
+      borderSide: BorderSide.none,
+      borderRadius: BorderRadius.circular(10),
+    );
 
     return TextFormField(
       key: Key(isStart ? 'route-start' : 'route-end'),
@@ -393,10 +405,29 @@ class _AddIterState extends State<AddIter> {
       readOnly: true,
       showCursor: false,
       onTap: () => _pickTime(isStart: isStart),
+      style: FormDetailRow.valueStyle,
       decoration: InputDecoration(
-        labelText: isStart ? '$label *' : label,
-        prefixIcon: Icon(Icons.access_time, color: Colors.amber.shade300),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(50)),
+        labelText: isStart ? 'Início *' : 'Fim',
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        labelStyle: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+        // O fim é opcional porque só se sabe ao terminar: o campo vazio diz
+        // isso, em vez de um traço que parece esquecimento.
+        hintText: isStart ? '—' : 'ao terminar',
+        hintStyle: FormDetailRow.valueStyle.copyWith(
+          color: Colors.grey.shade500,
+        ),
+        // A caixa é meia largura: em uma linha só, "Informe a hora de início"
+        // saía "Informe a hora …".
+        errorMaxLines: 3,
+        filled: true,
+        fillColor: Colors.grey.shade100,
+        isDense: true,
+        contentPadding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+        border: box,
+        enabledBorder: box,
+        focusedBorder: box,
+        errorBorder: box,
+        focusedErrorBorder: box,
       ),
       validator: (value) => isStart && (value == null || value.isEmpty)
           ? 'Informe a hora de início'
@@ -475,6 +506,11 @@ class _AddIterState extends State<AddIter> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _head(),
+              const FormSectionLabel('Quando'),
+              FormDetailCard(
+                key: const Key('route-when'),
+                rows: [_dateRow(), _timeRow(), _weatherRow()],
+              ),
               const SizedBox(height: 16),
               _buildContent(),
               const SizedBox(height: 24),
@@ -736,86 +772,135 @@ class _AddIterState extends State<AddIter> {
     if (chosen == StatusRoute.semRota) _loadNoRouteRule();
   }
 
-  /// O que ainda está no desenho antigo: a data, as horas e os opcionais.
+  /// A data com o nome do dia: hoje, ontem e amanhã, ou o dia da semana.
+  Widget _dateRow() {
+    return FormDetailRow(
+      key: const Key('route-date'),
+      icon: Icons.calendar_today_outlined,
+      label: 'Data',
+      value: routeDayLabel(selectedDate, now: DateTime.now()),
+      onTap: () => showCupertinoDatePicker(context, selectedDate, (newDate) {
+        setState(() => selectedDate = newDate);
+        // A data mudou: o dia da rota pode ter deixado de ser o da consulta, e
+        // com ele o nascer e o pôr do sol que decidem se aquele horário é
+        // noite.
+        _syncWeatherWithTime();
+      }),
+    );
+  }
+
+  /// Início e fim numa linha, e embaixo o que eles dão.
+  Widget _timeRow() {
+    return FormDetailRow(
+      icon: Icons.schedule,
+      label: 'Horário',
+      hint: _durationHint,
+      hintKey: const Key('route-duration'),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _timeField(isStart: true)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 16, 6, 0),
+            child: Icon(
+              Icons.arrow_forward,
+              size: 16,
+              color: Colors.grey.shade400,
+            ),
+          ),
+          Expanded(child: _timeField(isStart: false)),
+        ],
+      ),
+    );
+  }
+
+  /// "6h30 de rota", e "termina no dia seguinte" quando o fim vira o dia.
+  ///
+  /// É `RouteTime.resolveEnd` tornada visível — a **mesma** conta que o save
+  /// faz, e não uma segunda: um 22:00 → 02:00 é uma rota de 4h, e um fim às
+  /// 02:00 que era 14:00 aparece aqui antes de ser gravado. Sem início ou sem
+  /// fim, não há duração a dizer.
+  String? get _durationHint {
+    final start = RouteTime.combine(selectedDate, hrInicioController.text);
+    if (start == null) return null;
+
+    final end = RouteTime.resolveEnd(start, hrFimController.text);
+    final length = RouteTime.formatDuration(start, end);
+    if (end == null || length == null) return null;
+
+    return DateUtils.isSameDay(start, end)
+        ? '$length de rota'
+        : '$length de rota · termina no dia seguinte';
+  }
+
+  /// O tempo como uma linha que diz o que é, tocando para trocar.
+  Widget _weatherRow() {
+    final line = _weatherLine;
+
+    return FormDetailRow(
+      key: const Key('route-weather'),
+      icon: Icons.filter_drama_outlined,
+      label: 'Tempo',
+      hint: line.hint,
+      onTap: _pickWeather,
+      child: Row(
+        children: [
+          SizedBox(width: 24, height: 24, child: weatherImage(currentWeather)),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              line.text,
+              key: const Key('route-weather-label'),
+              style: line.muted
+                  ? FormDetailRow.valueStyle.copyWith(
+                      color: Colors.grey.shade500,
+                    )
+                  : FormDetailRow.valueStyle,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// O que a linha Tempo diz.
+  ///
+  /// Cinco casos que não se fundem — a regra do `getWeather`: "não deu para
+  /// saber" nunca vira sol, e também não vira "consultando", nem "sem
+  /// informar", que foi uma escolha. A dica só aparece no tempo que a busca
+  /// trouxe, porque ele é o céu de **agora**: numa rota de semana passada, é
+  /// isso que avisa para trocar.
+  ({String text, bool muted, String? hint}) get _weatherLine {
+    final weather = currentWeather;
+    if (weather != null) {
+      final fetched = !widget.isEditing && !_weatherChosenByUser;
+      return (
+        text: weatherLabel(weather),
+        muted: false,
+        hint: fetched ? 'Consultado agora, no horário da rota' : null,
+      );
+    }
+    if (_weatherChosenByUser) {
+      return (text: 'Sem informar', muted: true, hint: null);
+    }
+    // A edição não busca: o tempo é o gravado, e esta rota não tem.
+    if (widget.isEditing) {
+      return (text: 'Não registrado', muted: true, hint: null);
+    }
+    if (!_weatherAnswered) {
+      return (text: 'Consultando…', muted: true, hint: null);
+    }
+    return (
+      text: 'Não deu para saber',
+      muted: true,
+      hint: 'Toque para escolher',
+    );
+  }
+
+  /// O que ainda está no desenho antigo: os opcionais.
   Widget _buildContent() {
     return Column(
       children: [
-        Row(
-          children: [
-            // --- SELETOR DE DATA ---
-            Expanded(
-              flex: 4, // Ajusta a proporção do espaço na linha
-              child: InkWell(
-                key: const Key('route-date'),
-                onTap: () =>
-                    showCupertinoDatePicker(context, selectedDate, (newDate) {
-                      setState(() {
-                        selectedDate = newDate;
-                      });
-                      // A data mudou: o dia da rota pode ter deixado de ser
-                      // o da consulta, e com ele o nascer e o pôr do sol que
-                      // decidem se aquele horário é noite.
-                      _syncWeatherWithTime();
-                    }),
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  height: 50,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey, width: 1.0),
-                    borderRadius: const BorderRadius.all(Radius.circular(10)),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          color: Colors.black,
-                        ),
-                      ),
-                      const Icon(
-                        Icons.calendar_today,
-                        color: Colors.blue,
-                        size: 20,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Container(
-              height: 50,
-              width: 50,
-              child: Center(
-                child: Stack(
-                  children: [
-                    getWeekdayIcon(selectedDate.weekday),
-                    Positioned(
-                      bottom: 3,
-                      right: 8,
-                      child: Text(
-                        '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}',
-                        style: TextStyle(fontSize: 10, color: Colors.blueGrey),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(child: _timeField(isStart: true)),
-            const SizedBox(width: 10),
-            Expanded(child: _timeField(isStart: false)),
-          ],
-        ),
-        SizedBox(height: 20),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -1074,35 +1159,6 @@ class _AddIterState extends State<AddIter> {
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(width: 12),
-
-                    Tooltip(
-                      message: currentWeather == null
-                          ? 'Escolher o tempo'
-                          : '${weatherLabel(currentWeather!)} — tocar para alterar',
-                      child: Material(
-                        color: CupertinoColors.tertiarySystemFill,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: InkWell(
-                          key: const Key('route-weather'),
-                          customBorder: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          onTap: _pickWeather,
-                          child: SizedBox(
-                            height: 44,
-                            width: 44,
-                            child: Padding(
-                              padding: const EdgeInsets.all(6.0),
-                              child: weatherImage(currentWeather),
-                            ),
                           ),
                         ),
                       ),

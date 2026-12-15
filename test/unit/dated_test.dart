@@ -152,6 +152,53 @@ void main() {
     });
   });
 
+  group('routeDayLabel — o dia na linha Data da rota', () {
+    final now = DateTime(2026, 12, 14, 9);
+
+    test('hoje, ontem e amanhã pelo nome', () {
+      expect(
+        routeDayLabel(DateTime(2026, 12, 14, 23), now: now),
+        '14/12/2026 · hoje',
+      );
+      expect(
+        routeDayLabel(DateTime(2026, 12, 13), now: now),
+        '13/12/2026 · ontem',
+      );
+      expect(
+        routeDayLabel(DateTime(2026, 12, 15), now: now),
+        '15/12/2026 · amanhã',
+      );
+    });
+
+    test('a virada do mês e do ano não perde o nome', () {
+      expect(
+        routeDayLabel(DateTime(2027, 1, 1), now: DateTime(2026, 12, 31, 22)),
+        '01/01/2027 · amanhã',
+      );
+      expect(
+        routeDayLabel(DateTime(2026, 11, 30), now: DateTime(2026, 12, 1)),
+        '30/11/2026 · ontem',
+      );
+    });
+
+    test('os outros dias, pelo dia da semana', () {
+      // 07/12/2026 é uma segunda; a semana inteira, longe de hoje.
+      final names = [
+        for (var d = 0; d < 7; d++)
+          routeDayLabel(DateTime(2026, 12, 7 + d), now: DateTime(2026, 8, 1)),
+      ];
+      expect(names, [
+        '07/12/2026 · segunda',
+        '08/12/2026 · terça',
+        '09/12/2026 · quarta',
+        '10/12/2026 · quinta',
+        '11/12/2026 · sexta',
+        '12/12/2026 · sábado',
+        '13/12/2026 · domingo',
+      ]);
+    });
+  });
+
   group('storedOnDay — a edição que não muda o dia', () {
     test('mesmo dia, qualquer hora', () {
       expect(
