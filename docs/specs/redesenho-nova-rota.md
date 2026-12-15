@@ -1,7 +1,7 @@
 # Spec: Redesenho da Nova Rota
 
-Status: **aprovada em 2026-12-14**, com os quadros e as cinco
-recomendações · Fecha a leva de
+Status: **concluída em 2026-12-14** (aprovada no mesmo dia, com os quadros
+e as cinco recomendações) · Fecha a leva de
 redesenhos depois de `docs/specs/redesenho-meus-veiculos.md` · Usa as peças de
 `docs/specs/redesenho-abastecimento.md`
 
@@ -267,8 +267,13 @@ test/widget/addIter_test.dart   achadores por chave; testes do que não tem
     novo. Montar duas vezes num teste reaproveitava a `State`, e o teste
     "salvar duas vezes seguidas não compõe o desconto" passava com o
     defeito que ele existe para pegar.
-- [ ] **5. Quadros, aparelho e documentação**
+- [x] **5. Quadros, aparelho e documentação**
   - Aceite: quadros a 1×, 1,3× e 2×; o iPhone; o `CLAUDE.md`; o status desta
     spec.
   - Verificar: leitura; no iPhone.
-  - Arquivos: `CLAUDE.md`, esta spec.
+  - Arquivos: `CLAUDE.md`, esta spec, `addIter.dart` e `addIter_test.dart`
+    (o erro do valor passou a dizer "Informe o valor da rota", como as
+    outras mensagens da tela).
+  - Fica como está: a 2× de fonte, a dica "ao terminar" do campo Fim quebra
+    no meio da palavra ("ao ter / minar"). É melhor que o "ao te…" de
+    antes, e a 1× e a 1,3× cabe numa linha.

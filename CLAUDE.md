@@ -1056,6 +1056,49 @@ because "o preço do Bateria" is not Portuguese.
   `FormDetailCard.indent` (default 64, `VehicleRow.textInset` = 70 for the
   larger thumbnail) moved into `formParts.dart` for this screen.
 
+`AddIter` ("Nova rota" / "Editar rota") closed the series: the last screen
+still drawn by hand from the first days of the project. See
+`docs/specs/redesenho-nova-rota.md`. The head holds the company tiles, a
+status strip that opens a sheet (each status with its `statusMeaning`) and
+the value; "Quando" holds date, time and weather; "Para os gráficos" holds
+what only feeds the charts. The button names what saving does (AGENDAR
+ROTA … REGISTRAR IDA SEM ROTA), and SALVAR ALTERAÇÕES when editing.
+
+- **The body is a `SingleChildScrollView` + `Column`, never a `ListView`.**
+  A `ListView` builds lazily and a `Form` validates only mounted fields, so
+  a required field scrolled out of view would stop being required.
+- **Sem Rota hides, it never clears.** Packages, stops, bairros and
+  failures leave the tree (the save does not write them for a trip), so
+  their validators do not run, and the controllers keep what was typed:
+  going back to Concluído brings it all back. A field on screen that the
+  save discards would be the screen promising what the save does not do.
+- **Re-picking Sem Rota re-reads the rule.** The sheet has no early return
+  for the same status, because that is how a driver retries a failed read
+  of `norouterule` (the old dropdown did the same, by accident).
+- **The weather line has four states, and none of them is a sun it did not
+  see**: "Consultando…", the sky, "Não deu para saber" (null from
+  `getWeather`) and "Sem informar" (the driver chose nothing). An edit
+  never fetches, so a route stored without weather reads "Não registrado".
+  The fetch is injectable (`weatherLoader`), like `ruleLoader` and `saver`.
+- **KM reopens exactly as stored**, without `.0` (48210, 48273,5) and never
+  rounded, so saving untouched cannot change it. Zero reopens empty: the
+  save stores `0.0` for a blank field. Only the "63 km rodados" hint
+  rounds, because the difference of two decimals carries float noise.
+- **Failures are one counter.** `isInsucessoSelected` is a getter
+  (`insucessoQnt > 0`); there is no switch to get out of step with the
+  number. A stored route with `isInsucesso: true` and no quantity reopens
+  with 1, as it did with the switch on.
+- Bairros read in full (`bairrosLine` in `Utils/routeStyle.dart`). The old
+  20-letter cut made "Distrito Industrial I" and "III" the same text.
+- `Utils/calendar.dart` (the weekday icon) is gone; the SEG…DOM images are
+  still in `assets/images`, used by nothing.
+
+The tests' `_pump` mounts a `SizedBox` before the screen. Pumping a second
+`MaterialApp` over the first **reuses the `State`**, so `initState` — which
+fills the form from the route — never runs again: the test that proves the
+Sem Rota discount does not compound across edits passed with the very bug
+it exists for. Any test that "reopens what was saved" needs that unmount.
+
 ## Leitor de pacotes: the QR counts, the OCR reads, nothing about the recipient stays
 
 Swiping an **Agendada Mercado Livre** route — and only that,
@@ -1469,7 +1512,7 @@ Two files are intentionally empty placeholders: `lib/route.dart` and
   likes/comments subcollections of a tombstoned post — that one is quota
   economy, not correctness.
 
-`AddIter._saveRoute()` **is** wired (`addIter.dart:838`) and its guard is correct
+`AddIter._saveRoute()` **is** wired and its guard is correct
 (`if (!validate()) { notify; return; }`); the save button really writes to
 Firestore. An earlier version of this file claimed otherwise — do not budget for
 fixing a save path that works.
