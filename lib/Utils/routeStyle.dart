@@ -118,6 +118,27 @@ String statusLabel(StatusRoute status) {
   }
 }
 
+/// O que o status quer dizer, numa linha: a faixa e a folha do status no
+/// formulário de rota.
+///
+/// O nome sozinho não diz o que a escolha faz. "Concluído" é o que põe a rota
+/// nos gráficos e grava o custo dela, e "Sem Rota" — que no menu de antes era
+/// só uma palavra — é a ida ao CD em que a rota não saiu.
+String statusMeaning(StatusRoute status) {
+  switch (status) {
+    case StatusRoute.agendado:
+      return 'Aceita, ainda não começou';
+    case StatusRoute.andamento:
+      return 'Saiu do CD e está entregando';
+    case StatusRoute.concluido:
+      return 'Terminou: entra nos gráficos e no custo';
+    case StatusRoute.pago:
+      return 'Terminou e a empresa já pagou';
+    case StatusRoute.semRota:
+      return 'Foi ao CD e a rota não saiu';
+  }
+}
+
 /// Cor do status no card branco da lista.
 ///
 /// Aqui a Sem Rota **não** acompanha o verde do Pago, ao contrário de

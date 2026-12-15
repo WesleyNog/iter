@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/newRouteModal.dart';
+import 'package:iter/Utils/routeStyle.dart';
 import 'package:iter/screens/addIter.dart';
+import 'package:iter/widget/formParts.dart';
 import 'package:iter/services/openWeather.dart';
 
 /// O formulário de rota, na parte que a Sem Rota acrescentou.
@@ -214,14 +216,58 @@ void main() {
 
     testWidgets('o botão ganha o verbo do status escolhido', (tester) async {
       await _pump(tester);
-      expect(find.text('Agendar Rota'), findsOneWidget);
+      expect(find.text('AGENDAR ROTA'), findsOneWidget);
 
       await _pickStatus(tester, StatusRoute.semRota);
 
       // "Desconhecido Rota" é o que apareceria com o `default` que existia no
       // switch sobre String.
-      expect(find.text('Registrar Rota'), findsOneWidget);
+      expect(find.text('REGISTRAR IDA SEM ROTA'), findsOneWidget);
       expect(find.textContaining('Desconhecido'), findsNothing);
+    });
+
+    testWidgets('editando, o botão salva, qualquer que seja o status', (
+      tester,
+    ) async {
+      await _pump(tester, route: _concluida());
+      expect(find.text('SALVAR ALTERAÇÕES'), findsOneWidget);
+
+      await _pickStatus(tester, StatusRoute.pago);
+
+      expect(find.text('SALVAR ALTERAÇÕES'), findsOneWidget);
+    });
+
+    testWidgets('a folha diz o que cada status significa, e marca o atual', (
+      tester,
+    ) async {
+      await _pump(tester, route: _concluida());
+      await _openStatus(tester);
+
+      expect(find.text('Em que pé está a rota?'), findsOneWidget);
+      for (final value in StatusRoute.values) {
+        final tile = _key('route-status-${value.name}');
+        expect(
+          find.descendant(of: tile, matching: find.text(statusMeaning(value))),
+          findsOneWidget,
+          reason: 'a folha não explica ${statusLabel(value)}',
+        );
+        expect(
+          find.descendant(of: tile, matching: find.byIcon(Icons.check)),
+          value == StatusRoute.concluido ? findsOneWidget : findsNothing,
+        );
+      }
+    });
+
+    testWidgets('escolher na folha troca a faixa', (tester) async {
+      await _pump(tester, route: _concluida());
+
+      await _pickStatus(tester, StatusRoute.pago);
+
+      expect(
+        tester.widget<Text>(_key('route-status-label')).data,
+        statusLabel(StatusRoute.pago),
+      );
+      expect(find.text('Em que pé está a rota?'), findsNothing);
     });
   });
 
@@ -672,8 +718,8 @@ void main() {
 
       await _pump(tester, route: paga);
 
-      // O campo se chama "Valor" fora da Sem Rota.
-      expect(find.text('Valor'), findsOneWidget);
+      // O campo é o valor da rota, e não o "cheio", fora da Sem Rota.
+      expect(find.text('VALOR DA ROTA'), findsOneWidget);
       expect(find.byKey(const Key('no-route-line')), findsNothing);
     });
   });
@@ -938,6 +984,116 @@ void main() {
       expect(saved.isInsucesso, isFalse);
       expect(saved.insucessoQnt, isNull);
       expect(saved.insucessoPorBairro, isEmpty);
+    });
+  });
+
+  group('a cabeça', () {
+    testWidgets('o ✓ e o leitor de tela seguem a empresa escolhida', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pump(tester);
+
+      Finder check(Company c) => find.descendant(
+        of: _key('route-company-${c.name}'),
+        matching: _key('route-company-check'),
+      );
+      expect(check(Company.mercadolivre), findsOneWidget);
+      expect(check(Company.amazon), findsNothing);
+
+      await _pickCompany(tester, Company.amazon);
+
+      expect(check(Company.mercadolivre), findsNothing);
+      expect(check(Company.amazon), findsOneWidget);
+      // O logo não diz nada ao leitor de tela: o ladrilho diz o nome, que é
+      // um botão, e se está escolhido.
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Amazon')),
+        isSemantics(
+          label: 'Amazon',
+          isButton: true,
+          isSelected: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Mercado Livre')),
+        isSemantics(label: 'Mercado Livre', isSelected: false),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('na Sem Rota o rótulo é o valor cheio', (tester) async {
+      await _pump(tester, route: _concluida());
+      expect(find.text('VALOR DA ROTA'), findsOneWidget);
+
+      await _pickStatus(tester, StatusRoute.semRota);
+      expect(find.text('VALOR CHEIO DA ROTA'), findsOneWidget);
+
+      await _pickStatus(tester, StatusRoute.concluido);
+      expect(find.text('VALOR DA ROTA'), findsOneWidget);
+    });
+
+    // O vermelho do Material sobre o azul tem contraste perto de 1:1.
+    testWidgets('valor vazio: o erro aparece branco, dentro da cabeça', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      await _tapSave(tester);
+
+      expect(
+        find.widgetWithText(FormHeadError, 'Por favor, insira um valor'),
+        findsOneWidget,
+      );
+    });
+
+    Finder lineAsError() => find.ancestor(
+      of: _key('no-route-line'),
+      matching: find.byType(FormHeadError),
+    );
+
+    // A regra que falta impede salvar: lê-se como o erro do valor.
+    testWidgets('a regra que falta é erro da cabeça', (tester) async {
+      await _pump(tester, ruleLoader: (_) async => null);
+      await tester.enterText(_value, '25000');
+      await _pickStatus(tester, StatusRoute.semRota);
+
+      expect(_line(tester), contains('Sem regra de pagamento cadastrada'));
+      expect(lineAsError(), findsOneWidget);
+    });
+
+    testWidgets('o pagamento resolvido é texto, não erro', (tester) async {
+      await _pump(tester);
+      await tester.enterText(_value, '25000');
+      await _pickStatus(tester, StatusRoute.semRota);
+
+      expect(_line(tester), contains('paga 40%'));
+      expect(lineAsError(), findsNothing);
+    });
+
+    // A linha diz "Tente de novo", e escolher Sem Rota outra vez é como se
+    // tenta sem trocar de empresa: o menu de antes já relia a regra assim.
+    testWidgets('escolher Sem Rota de novo relê a regra que falhou', (
+      tester,
+    ) async {
+      var leituras = 0;
+      await _pump(
+        tester,
+        ruleLoader: (_) async {
+          leituras++;
+          if (leituras == 1) throw Exception('sem rede');
+          return 40;
+        },
+      );
+      await tester.enterText(_value, '25000');
+      await _pickStatus(tester, StatusRoute.semRota);
+      expect(_line(tester), contains('Não foi possível ler a regra'));
+
+      await _pickStatus(tester, StatusRoute.semRota);
+
+      expect(leituras, 2);
+      expect(_line(tester), contains('paga 40%'));
     });
   });
 }

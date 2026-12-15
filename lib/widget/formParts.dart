@@ -206,10 +206,15 @@ class FormHeadMoneyField extends StatelessWidget {
 
 /// "Informe o valor" na cabeça azul: branco, peso 700, com ícone, sobre um
 /// fundo branco a 18%. O vermelho do erro do Material, ali, some no azul.
+///
+/// [textKey] vai no `Text`, para quem lê a mensagem pela chave: a linha da
+/// Sem Rota é lida como `no-route-line` tanto quando informa quanto quando
+/// vira erro.
 class FormHeadError extends StatelessWidget {
-  const FormHeadError(this.message, {super.key});
+  const FormHeadError(this.message, {super.key, this.textKey});
 
   final String message;
+  final Key? textKey;
 
   @override
   Widget build(BuildContext context) {
@@ -227,6 +232,7 @@ class FormHeadError extends StatelessWidget {
           Expanded(
             child: Text(
               message,
+              key: textKey,
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 13,

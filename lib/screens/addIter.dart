@@ -21,6 +21,7 @@ import 'package:iter/model/vehicle.dart';
 import 'package:iter/services/openWeather.dart';
 import 'package:iter/Utils/weather.dart';
 import 'package:iter/widget/dataPicker.dart';
+import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/selectAdress.dart';
 import 'package:iter/widget/selectInsucessoBairro.dart';
@@ -377,54 +378,6 @@ class _AddIterState extends State<AddIter> {
     });
   }
 
-  /// Ícone do status dentro do campo fechado.
-  ///
-  /// `switch` sobre o **enum** e sem `default`, ao contrário da versão que
-  /// existia aqui: com `default`, um status novo compilava limpo, passava no
-  /// `flutter analyze` e entregava uma interrogação cinza no dropdown.
-  ///
-  /// Os tons são mais claros que os de `statusColor` porque aqui o ícone fica
-  /// dentro do campo, sobre o cinza do formulário.
-  Widget _statusIcon(StatusRoute value) {
-    switch (value) {
-      case StatusRoute.agendado:
-        return Icon(Icons.calendar_today, color: Colors.blue.shade100);
-      case StatusRoute.andamento:
-        return Icon(Icons.directions_car, color: Colors.orange.shade100);
-      case StatusRoute.concluido:
-        return Icon(Icons.check_circle_outline, color: Colors.purple.shade100);
-      case StatusRoute.pago:
-        return Icon(
-          Icons.monetization_on_outlined,
-          color: Colors.teal.shade100,
-        );
-      case StatusRoute.semRota:
-        return Icon(
-          Icons.do_not_disturb_on_outlined,
-          color: Colors.blueGrey.shade200,
-        );
-    }
-  }
-
-  /// Cor do botão de salvar. Também exaustivo: o encadeado ternário que existia
-  /// aqui terminava em `Colors.grey` e usava aspas **duplas**, então um status
-  /// novo deixava o botão cinza sem avisar — e um `grep` pelas outras listas,
-  /// escritas com aspas simples, não achava esta cópia.
-  Color _buttonColor(StatusRoute value) {
-    switch (value) {
-      case StatusRoute.agendado:
-        return Colors.blue.shade300;
-      case StatusRoute.andamento:
-        return Colors.orange.shade300;
-      case StatusRoute.concluido:
-        return Colors.purple.shade300;
-      case StatusRoute.pago:
-        return Colors.teal.shade300;
-      case StatusRoute.semRota:
-        return Colors.blueGrey.shade300;
-    }
-  }
-
   /// Campo de hora: abre a roleta do Cupertino e nunca o teclado, então só
   /// entra valor no formato `HH:mm`.
   ///
@@ -469,22 +422,28 @@ class _AddIterState extends State<AddIter> {
     });
   }
 
-  /// O verbo do botão. Exaustivo pelo mesmo motivo: com `default`, o status novo
-  /// entregava um botão escrito "Desconhecido Rota".
-  String _getButtonName(StatusRoute value) {
-    switch (value) {
+  /// O rótulo do botão: o verbo vem do status.
+  ///
+  /// `switch` sobre o enum e sem `default`: com `default`, o status novo
+  /// entregava um botão escrito "Desconhecido Rota". A **cor** deixou de vir do
+  /// status — o botão é o azul da paleta, como nos outros formulários, e a cor
+  /// do status fica no ícone da faixa.
+  String get _buttonLabel {
+    if (widget.isEditing) return 'SALVAR ALTERAÇÕES';
+
+    switch (status) {
       case StatusRoute.agendado:
-        return 'Agendar';
+        return 'AGENDAR ROTA';
       case StatusRoute.andamento:
-        return 'Iniciar';
+        return 'INICIAR ROTA';
       case StatusRoute.concluido:
-        return 'Finalizar';
+        return 'FINALIZAR ROTA';
       case StatusRoute.pago:
-        return 'Receber';
+        return 'RECEBER ROTA';
       // A ida já aconteceu e já foi paga quando ela é cadastrada: não há o que
       // agendar, iniciar nem receber. Só registrar que houve.
       case StatusRoute.semRota:
-        return 'Registrar';
+        return 'REGISTRAR IDA SEM ROTA';
     }
   }
 
@@ -492,18 +451,38 @@ class _AddIterState extends State<AddIter> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isEditing ? 'Editar Rota' : 'Nova Rota'),
+        title: Text(widget.isEditing ? 'Editar rota' : 'Nova rota'),
       ),
-      body: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 20.0, vertical: 20.0),
-        // Sem este Form, `_formKey.currentState` é null e a validação nem roda.
-        child: Form(
-          key: _formKey,
+      // Sem este Form, `_formKey.currentState` é null e a validação nem roda.
+      body: Form(
+        key: _formKey,
+        // `SingleChildScrollView` + `Column`, e não `ListView` como nos outros
+        // formulários: o `ListView` só constrói o que está perto da tela, e o
+        // `Form` só valida o que está construído. Aqui há validação lá embaixo
+        // (o KM final, as paradas) e lá em cima (o valor, a hora de início) —
+        // com `ListView`, rolar até o fim e salvar deixaria passar a hora em
+        // branco.
+        child: SingleChildScrollView(
+          // O respiro embaixo é o que o teclado ocupa: sem ele, abrir o teclado
+          // no último campo esconderia o botão.
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            32 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _companySelector(),
-              Expanded(child: _buildContent()),
+              _head(),
+              const SizedBox(height: 16),
+              _buildContent(),
+              const SizedBox(height: 24),
+              FormPrimaryButton(
+                key: const Key('route-save'),
+                label: _buttonLabel,
+                onPressed: _saveRoute,
+              ),
             ],
           ),
         ),
@@ -511,622 +490,637 @@ class _AddIterState extends State<AddIter> {
     );
   }
 
-  Widget _companySelector() {
-    return Container(
-      width: double.infinity,
-      height: 50.0,
-      decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey.shade300),
-        borderRadius: BorderRadius.circular(5.0),
+  /// A cabeça azul: o que decide o dinheiro — de quem, em que pé e quanto.
+  Widget _head() {
+    return FormHeadCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FormHeadLabel('Empresa'),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final company in Company.values) ...[
+                if (company.index > 0) const SizedBox(width: 8),
+                Expanded(child: _companyTile(company)),
+              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          const FormHeadLabel('Status'),
+          const SizedBox(height: 6),
+          _statusStrip(),
+          const SizedBox(height: 16),
+          // Na Sem Rota o campo continua sendo o valor **cheio** — o que a rota
+          // pagaria se tivesse rodado. O que entra no bolso é a linha logo
+          // abaixo.
+          FormHeadLabel(_isNoRoute ? 'Valor cheio da rota' : 'Valor da rota'),
+          const SizedBox(height: 2),
+          FormHeadMoneyField(
+            fieldKey: const Key('route-value'),
+            controller: valueController,
+            // Sem isto a linha do valor líquido nasce certa e fica
+            // permanentemente um caractere atrás: o campo só redesenha a si
+            // mesmo, e nada reconstrói a linha enquanto se digita.
+            //
+            // `onChanged` e não `addListener`: esta `State` não tem `dispose`,
+            // e os oito controllers já vazam — não vale acrescentar o nono.
+            onChanged: (_) {
+              if (_isNoRoute) setState(() {});
+            },
+            validator: (value) {
+              if (value == null || value.isEmpty) {
+                return 'Por favor, insira um valor';
+              }
+              return null;
+            },
+          ),
+          // Emitida **sempre**, devolvendo um espaço vazio fora da Sem Rota: um
+          // `if` que acrescenta ou remove um filho muda a contagem da Column,
+          // e um campo recriado perde o foco e a mensagem de validação em
+          // exibição.
+          _noRouteLine(),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(5.0),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          spacing: 5.0,
-          children: [
-            Expanded(
-              child: GestureDetector(
-                key: const Key('route-company-mercadolivre'),
-                onTap: () => _selectCompany(0),
-                child: Container(
-                  height: 40.0,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: selectedCompanyIndex == 0
-                        ? Colors.amber.shade100
-                        : null,
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(5.0),
-                  ),
-                  child: Image.asset('assets/logo/ML.jpg'),
+    );
+  }
+
+  /// Um logo num ladrilho branco.
+  ///
+  /// O branco atrás é obrigatório: o X azul da Amazon some sobre o azul da
+  /// cabeça — o mesmo motivo da pílula branca do filtro de empresas. O
+  /// escolhido fica cheio, com sombra e um ✓; os outros, esmaecidos. O logo
+  /// não diz nada ao leitor de tela, então o ladrilho diz o nome e se está
+  /// escolhido.
+  Widget _companyTile(Company company) {
+    final selected = company == _company;
+    final radius = BorderRadius.circular(14);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: companyLabel(company),
+      child: Opacity(
+        opacity: selected ? 1 : 0.55,
+        child: Material(
+          color: Colors.white,
+          borderRadius: radius,
+          elevation: selected ? 3 : 0,
+          child: InkWell(
+            key: Key('route-company-${company.name}'),
+            borderRadius: radius,
+            onTap: () => _selectCompany(company.index),
+            child: SizedBox(
+              height: 48,
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Center(
+                      child: Image.asset(
+                        companyLogo(company),
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    if (selected)
+                      Positioned(
+                        right: -6,
+                        top: -6,
+                        child: Icon(
+                          Icons.check_circle,
+                          key: const Key('route-company-check'),
+                          size: 16,
+                          color: Colors.blue.shade700,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-            Expanded(
-              child: GestureDetector(
-                key: const Key('route-company-amazon'),
-                onTap: () => _selectCompany(1),
-                child: Container(
-                  height: 40.0,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: selectedCompanyIndex == 1
-                        ? Colors.blue.shade100
-                        : null,
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(5.0),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5.0),
-                    child: Image.asset('assets/logo/Amazon.png'),
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: GestureDetector(
-                key: const Key('route-company-shopee'),
-                onTap: () => _selectCompany(2),
-                child: Container(
-                  height: 40.0,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: selectedCompanyIndex == 2
-                        ? Colors.orange.shade100
-                        : null,
-                    border: Border.all(color: Colors.grey.shade300),
-                    borderRadius: BorderRadius.circular(5.0),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6.0),
-                    child: Image.asset('assets/logo/Shopee.png', height: 20.0),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildContent() {
-    return SingleChildScrollView(
-      // O `Expanded` que envolve isto dá altura **fixa**; sem rolagem, o
-      // conteúdo estoura em tela pequena e o botão de salvar fica embaixo da
-      // faixa listrada. Foi o que aconteceu num Android de tela menor.
-      //
-      // O respiro embaixo é o que o teclado ocupa: sem ele, abrir o teclado no
-      // último campo esconderia o botão de novo.
-      padding: EdgeInsets.only(
-        top: 10.0,
-        bottom: MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Center(
-        child: Column(
-          children: [
-            const Text(
-              'Dados da Rota',
-              style: TextStyle(fontSize: 20.0, fontWeight: FontWeight.bold),
-            ),
-            const Divider(color: Colors.grey, thickness: 1.0),
-            SizedBox(height: 10),
-            Row(
-              children: [
-                // --- SELETOR DE DATA ---
-                Expanded(
-                  flex: 4, // Ajusta a proporção do espaço na linha
-                  child: InkWell(
-                    key: const Key('route-date'),
-                    onTap: () => showCupertinoDatePicker(
-                      context,
-                      selectedDate,
-                      (newDate) {
-                        setState(() {
-                          selectedDate = newDate;
-                        });
-                        // A data mudou: o dia da rota pode ter deixado de ser
-                        // o da consulta, e com ele o nascer e o pôr do sol que
-                        // decidem se aquele horário é noite.
-                        _syncWeatherWithTime();
-                      },
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      height: 50,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey, width: 1.0),
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(10),
-                        ),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              color: Colors.black,
-                            ),
-                          ),
-                          const Icon(
-                            Icons.calendar_today,
-                            color: Colors.blue,
-                            size: 20,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  height: 50,
-                  width: 50,
-                  child: Center(
-                    child: Stack(
-                      children: [
-                        getWeekdayIcon(selectedDate.weekday),
-                        Positioned(
-                          bottom: 3,
-                          right: 8,
-                          child: Text(
-                            '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.blueGrey,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: TextFormField(
-                    key: const Key('route-value'),
-                    controller: valueController,
-                    keyboardType:
-                        CurrencyFormatterHelper.getCurrencyFormatter()
-                            .isNotEmpty
-                        ? TextInputType.number
-                        : TextInputType.text,
-                    inputFormatters:
-                        CurrencyFormatterHelper.getCurrencyFormatter(),
-                    decoration: InputDecoration(
-                      // Na Sem Rota o campo continua sendo o valor **cheio** —
-                      // o que a rota pagaria se tivesse rodado. O que entra no
-                      // bolso é a linha logo abaixo.
-                      labelText: status == StatusRoute.semRota
-                          ? 'Valor cheio'
-                          : 'Valor',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    // Sem isto a linha do valor líquido nasce certa e fica
-                    // permanentemente um caractere atrás: o controller não tem
-                    // listener e nada reconstrói a tela enquanto se digita.
-                    //
-                    // `onChanged` e não `addListener`: esta `State` não tem
-                    // `dispose`, e os oito controllers já vazam — não vale
-                    // acrescentar o nono.
-                    onChanged: (_) {
-                      if (status == StatusRoute.semRota) setState(() {});
-                    },
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Por favor, insira um valor';
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: DropdownButtonFormField<StatusRoute>(
-                    key: const Key('route-status'),
-                    value: status,
-                    // Sem isto o dropdown se dimensiona pelo **maior item do
-                    // menu** ("Concluído") em vez da largura que recebeu, e
-                    // estoura para a direita em tela estreita. Com `true` ele
-                    // preenche o espaço dado e corta com reticências.
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Status',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                    ),
-                    // As duas listas saem do **mesmo** `StatusRoute.values`, e
-                    // não de dois literais paralelos. O Flutter cruza uma com a
-                    // outra por índice: com o status novo só em `items`, o
-                    // debug estourava um assert e o **release** — onde o assert
-                    // some — desenhava o ícone do status anterior. Bug que só
-                    // existiria no build que vai para o usuário.
-                    selectedItemBuilder: (context) => [
-                      for (final value in StatusRoute.values)
-                        _statusIcon(value),
-                    ],
-                    items: [
-                      for (final value in StatusRoute.values)
-                        DropdownMenuItem(
-                          key: Key('route-status-${value.name}'),
-                          value: value,
-                          child: Text(statusLabel(value)),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
+  /// O status numa faixa que abre a folha dos cinco, como o item da
+  /// manutenção.
+  ///
+  /// Cinco nomes não cabem numa linha de pílulas (com a fonte a 2×, nem
+  /// três), e a folha diz o que cada um significa. A cor do status fica aqui,
+  /// no ícone sobre o círculo branco — `statusColor` foi escolhida para fundo
+  /// branco.
+  Widget _statusStrip() {
+    final radius = BorderRadius.circular(14);
 
-                      setState(() => status = value);
-                      // A regra só é buscada quando ela passa a valer.
-                      if (value == StatusRoute.semRota) _loadNoRouteRule();
-                    },
-                  ),
+    return Material(
+      color: Colors.white.withValues(alpha: 0.16),
+      borderRadius: radius,
+      child: InkWell(
+        key: const Key('route-status'),
+        borderRadius: radius,
+        onTap: _pickStatus,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
                 ),
-              ],
-            ),
-            // Emitido **sempre**, devolvendo um espaço vazio fora da Sem Rota.
-            // Um `if` que acrescenta ou remove um filho muda a contagem da
-            // Column e desloca todos os irmãos abaixo: o `TextFormField`
-            // recriado perde o foco e a mensagem de validação em exibição.
-            _noRouteLine(),
-            SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(child: _timeField(isStart: true)),
-                const SizedBox(width: 10),
-                Expanded(child: _timeField(isStart: false)),
-              ],
-            ),
-            SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Opcionais',
-                  style: TextStyle(fontSize: 20.0, fontWeight: FontWeight.bold),
+                child: Icon(
+                  statusIcon(status),
+                  color: statusColor(status),
+                  size: 19,
                 ),
-                Tooltip(
-                  margin: EdgeInsets.symmetric(horizontal: 20.0),
-                  message:
-                      'Informações que serviram de métricas se preenchidas corretamente!',
-                  child: Icon(
-                    Icons.info_outline_rounded,
-                    color: Colors.grey[400],
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: 10),
-            Container(
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
-                borderRadius: BorderRadius.circular(5.0),
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(15.0),
+              const SizedBox(width: 10),
+              Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const Key('route-km-start'),
-                            controller: kmInicialController,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              hintText: 'KM - Inicial',
-                              prefixIcon: Icon(
-                                Icons.speed,
-                                color: Colors.blue.shade100,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(50),
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            key: const Key('route-km-end'),
-                            controller: kmFinalController,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              hintText: 'KM - Final',
-                              prefixIcon: Icon(
-                                Icons.speed,
-                                color: Colors.blue.shade100,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(50),
-                              ),
-                            ),
-                            validator: (value) {
-                              if ((value == null || value.isEmpty) &&
-                                  kmInicialController.text.isNotEmpty) {
-                                return 'Por favor, insira o KM final';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                      ],
+                    Text(
+                      statusLabel(status),
+                      key: const Key('route-status-label'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                    SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const Key('route-packages'),
-                            controller: pctInicialController,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              hintText: 'Pacotes',
-                              prefixIcon: Icon(
-                                Icons.inventory_2_outlined,
-                                color: Colors.green.shade100,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(50),
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            key: const Key('route-stops'),
-                            controller: pctFinalController,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              hintText: 'Paradas',
-                              prefixIcon: Icon(
-                                Icons.location_on_outlined,
-                                color: Colors.red.shade100,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(50),
-                              ),
-                            ),
-                            validator: (value) {
-                              if ((value == null || value.isEmpty) &&
-                                  pctInicialController.text.isNotEmpty) {
-                                return 'Por favor, insira o PCT final';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                      ],
+                    Text(
+                      statusMeaning(status),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.8),
+                        fontSize: 12,
+                      ),
                     ),
-                    SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            key: const Key('route-bairros'),
-                            onTap: () => showBairrosMultiSelect(
-                              context,
-                              bairros,
-                              selectedBairros,
-                              searchBairroController,
-                              // Bairro retirado da rota não pode continuar com
-                              // insucesso atribuído a ele.
-                              (fn) => setState(() {
-                                fn();
-                                _syncInsucessoPorBairro();
-                              }),
-                            ),
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              height: 50,
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: Colors.grey,
-                                  width: 1.0,
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Icon(
-                                    Icons.streetview_outlined,
-                                    color: Colors.blue.shade100,
-                                  ),
-                                  Text(
-                                    selectedBairros.isEmpty
-                                        ? 'Bairros'
-                                        : selectedBairros.length > 1
-                                        ? '${selectedBairros.first.substring(0, math.min(20, selectedBairros.first.length))} + ${selectedBairros.length - 1}'
-                                        : '${selectedBairros.first}',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      color: selectedBairros.isEmpty
-                                          ? Colors.grey[600]
-                                          : Colors.black,
-                                    ),
-                                  ),
-                                  const Icon(
-                                    Icons.arrow_drop_down,
-                                    color: Colors.grey,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                  ],
+                ),
+              ),
+              const Icon(Icons.expand_more, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A folha com os cinco status, o atual marcado.
+  ///
+  /// Até 85% da tela e rolável, como a do item da manutenção: com a fonte do
+  /// sistema aumentada os cinco não cabem.
+  Future<void> _pickStatus() async {
+    final blue = Colors.blue.shade700;
+
+    final chosen = await showModalBottomSheet<StatusRoute>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (sheetContext) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+        ),
+        child: SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 8),
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Em que pé está a rota?',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              for (final value in StatusRoute.values)
+                ListTile(
+                  key: Key('route-status-${value.name}'),
+                  leading: CircleAvatar(
+                    backgroundColor: statusColor(value).withValues(alpha: 0.14),
+                    child: Icon(
+                      statusIcon(value),
+                      color: statusColor(value),
+                      size: 20,
                     ),
-                    SizedBox(height: 10),
-                    Row(
-                      children: [
-                        CupertinoSwitch(
-                          key: const Key('route-failures-switch'),
-                          value: isInsucessoSelected,
-                          onChanged: (bool value) {
-                            setState(() {
-                              isInsucessoSelected = value;
-                              _syncInsucessoPorBairro();
-                            });
-                          },
+                  ),
+                  title: Text(
+                    statusLabel(value),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(statusMeaning(value)),
+                  trailing: value == status
+                      ? Icon(Icons.check, color: blue)
+                      : null,
+                  selected: value == status,
+                  // O azul do formulário, e não o roxo do tema.
+                  selectedColor: blue,
+                  onTap: () => Navigator.pop(sheetContext, value),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+
+    setState(() => status = chosen);
+    // A regra só é buscada quando ela passa a valer. Escolher Sem Rota de novo
+    // **também** busca, como o menu de antes fazia: é o "tente de novo" da
+    // linha que diz que a leitura falhou, sem precisar trocar de empresa.
+    if (chosen == StatusRoute.semRota) _loadNoRouteRule();
+  }
+
+  /// O que ainda está no desenho antigo: a data, as horas e os opcionais.
+  Widget _buildContent() {
+    return Column(
+      children: [
+        Row(
+          children: [
+            // --- SELETOR DE DATA ---
+            Expanded(
+              flex: 4, // Ajusta a proporção do espaço na linha
+              child: InkWell(
+                key: const Key('route-date'),
+                onTap: () =>
+                    showCupertinoDatePicker(context, selectedDate, (newDate) {
+                      setState(() {
+                        selectedDate = newDate;
+                      });
+                      // A data mudou: o dia da rota pode ter deixado de ser
+                      // o da consulta, e com ele o nascer e o pôr do sol que
+                      // decidem se aquele horário é noite.
+                      _syncWeatherWithTime();
+                    }),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  height: 50,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.grey, width: 1.0),
+                    borderRadius: const BorderRadius.all(Radius.circular(10)),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: Colors.black,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Opacity(
-                            // Desativa visualmente o seletor quando o switch estiver desligado
-                            opacity: isInsucessoSelected ? 0.6 : 0.4,
-                            child: Container(
-                              height: 44, // Altura padrão de controles iOS
-                              decoration: BoxDecoration(
-                                color: CupertinoColors.tertiarySystemFill,
-                                borderRadius: BorderRadius.circular(
-                                  12,
-                                ), // Curva padrão do iOS
-                              ),
-                              child: Row(
-                                children: [
-                                  // Botão Decrementar (-)
-                                  CupertinoButton(
-                                    key: const Key('route-failures-minus'),
-                                    padding: EdgeInsets.zero,
-                                    onPressed:
-                                        (isInsucessoSelected &&
-                                            insucessoQnt > 1)
-                                        // Baixar o total corta o excesso já
-                                        // distribuído, a partir do fim.
-                                        ? () => setState(() {
-                                            insucessoQnt--;
-                                            _syncInsucessoPorBairro();
-                                          })
-                                        : null,
-                                    child: const Icon(
-                                      CupertinoIcons.minus,
-                                      size: 18,
-                                      color: CupertinoColors.label,
-                                    ),
-                                  ),
-
-                                  // Texto Central
-                                  Expanded(
-                                    child: Text(
-                                      key: const Key('route-failures-count'),
-                                      isInsucessoSelected
-                                          ? '$insucessoQnt'
-                                          : 'Insucesso',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: isInsucessoSelected
-                                            ? FontWeight.w600
-                                            : FontWeight.normal,
-                                        color: isInsucessoSelected
-                                            ? CupertinoColors.label
-                                            : CupertinoColors.secondaryLabel,
-                                      ),
-                                    ),
-                                  ),
-
-                                  // Botão Incrementar (+)
-                                  CupertinoButton(
-                                    key: const Key('route-failures-plus'),
-                                    padding: EdgeInsets.zero,
-                                    onPressed:
-                                        (isInsucessoSelected &&
-                                            insucessoQnt < 999)
-                                        ? () => setState(() => insucessoQnt++)
-                                        : null,
-                                    child: const Icon(
-                                      CupertinoIcons.plus,
-                                      size: 18,
-                                      color: CupertinoColors.label,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(width: 12),
-
-                        Tooltip(
-                          message: currentWeather == null
-                              ? 'Escolher o tempo'
-                              : '${weatherLabel(currentWeather!)} — tocar para alterar',
-                          child: Material(
-                            color: CupertinoColors.tertiarySystemFill,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: InkWell(
-                              key: const Key('route-weather'),
-                              customBorder: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              onTap: _pickWeather,
-                              child: SizedBox(
-                                height: 44,
-                                width: 44,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(6.0),
-                                  child: weatherImage(currentWeather),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    // Com 0 ou 1 bairro não há distribuição a fazer: sem
-                    // bairro não há onde atribuir, e com um só o save já
-                    // atribui tudo a ele.
-                    if (isInsucessoSelected && selectedBairros.length > 1) ...[
-                      SizedBox(height: 10),
-                      _insucessoBairroField(),
+                      ),
+                      const Icon(
+                        Icons.calendar_today,
+                        color: Colors.blue,
+                        size: 20,
+                      ),
                     ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              height: 50,
+              width: 50,
+              child: Center(
+                child: Stack(
+                  children: [
+                    getWeekdayIcon(selectedDate.weekday),
+                    Positioned(
+                      bottom: 3,
+                      right: 8,
+                      child: Text(
+                        '${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}',
+                        style: TextStyle(fontSize: 10, color: Colors.blueGrey),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
-            SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: CupertinoButton(
-                key: const Key('route-save'),
-                onPressed: () => _saveRoute(),
-                child: Text(
-                  widget.isEditing
-                      ? 'Salvar alterações'
-                      : '${_getButtonName(status)} Rota',
-                  style: TextStyle(fontSize: 16, color: Colors.white),
-                ),
-                color: _buttonColor(status),
-              ),
+          ],
+        ),
+        SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: _timeField(isStart: true)),
+            const SizedBox(width: 10),
+            Expanded(child: _timeField(isStart: false)),
+          ],
+        ),
+        SizedBox(height: 20),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Opcionais',
+              style: TextStyle(fontSize: 20.0, fontWeight: FontWeight.bold),
+            ),
+            Tooltip(
+              margin: EdgeInsets.symmetric(horizontal: 20.0),
+              message:
+                  'Informações que serviram de métricas se preenchidas corretamente!',
+              child: Icon(Icons.info_outline_rounded, color: Colors.grey[400]),
             ),
           ],
         ),
-      ),
+        SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(
+            border: Border.all(color: Colors.grey.shade300),
+            borderRadius: BorderRadius.circular(5.0),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(15.0),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('route-km-start'),
+                        controller: kmInicialController,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          hintText: 'KM - Inicial',
+                          prefixIcon: Icon(
+                            Icons.speed,
+                            color: Colors.blue.shade100,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(50),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('route-km-end'),
+                        controller: kmFinalController,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          hintText: 'KM - Final',
+                          prefixIcon: Icon(
+                            Icons.speed,
+                            color: Colors.blue.shade100,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(50),
+                          ),
+                        ),
+                        validator: (value) {
+                          if ((value == null || value.isEmpty) &&
+                              kmInicialController.text.isNotEmpty) {
+                            return 'Por favor, insira o KM final';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('route-packages'),
+                        controller: pctInicialController,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          hintText: 'Pacotes',
+                          prefixIcon: Icon(
+                            Icons.inventory_2_outlined,
+                            color: Colors.green.shade100,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(50),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('route-stops'),
+                        controller: pctFinalController,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          hintText: 'Paradas',
+                          prefixIcon: Icon(
+                            Icons.location_on_outlined,
+                            color: Colors.red.shade100,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(50),
+                          ),
+                        ),
+                        validator: (value) {
+                          if ((value == null || value.isEmpty) &&
+                              pctInicialController.text.isNotEmpty) {
+                            return 'Por favor, insira o PCT final';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        key: const Key('route-bairros'),
+                        onTap: () => showBairrosMultiSelect(
+                          context,
+                          bairros,
+                          selectedBairros,
+                          searchBairroController,
+                          // Bairro retirado da rota não pode continuar com
+                          // insucesso atribuído a ele.
+                          (fn) => setState(() {
+                            fn();
+                            _syncInsucessoPorBairro();
+                          }),
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          height: 50,
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.grey, width: 1.0),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Icon(
+                                Icons.streetview_outlined,
+                                color: Colors.blue.shade100,
+                              ),
+                              Text(
+                                selectedBairros.isEmpty
+                                    ? 'Bairros'
+                                    : selectedBairros.length > 1
+                                    ? '${selectedBairros.first.substring(0, math.min(20, selectedBairros.first.length))} + ${selectedBairros.length - 1}'
+                                    : '${selectedBairros.first}',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  color: selectedBairros.isEmpty
+                                      ? Colors.grey[600]
+                                      : Colors.black,
+                                ),
+                              ),
+                              const Icon(
+                                Icons.arrow_drop_down,
+                                color: Colors.grey,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 10),
+                Row(
+                  children: [
+                    CupertinoSwitch(
+                      key: const Key('route-failures-switch'),
+                      value: isInsucessoSelected,
+                      onChanged: (bool value) {
+                        setState(() {
+                          isInsucessoSelected = value;
+                          _syncInsucessoPorBairro();
+                        });
+                      },
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Opacity(
+                        // Desativa visualmente o seletor quando o switch estiver desligado
+                        opacity: isInsucessoSelected ? 0.6 : 0.4,
+                        child: Container(
+                          height: 44, // Altura padrão de controles iOS
+                          decoration: BoxDecoration(
+                            color: CupertinoColors.tertiarySystemFill,
+                            borderRadius: BorderRadius.circular(
+                              12,
+                            ), // Curva padrão do iOS
+                          ),
+                          child: Row(
+                            children: [
+                              // Botão Decrementar (-)
+                              CupertinoButton(
+                                key: const Key('route-failures-minus'),
+                                padding: EdgeInsets.zero,
+                                onPressed:
+                                    (isInsucessoSelected && insucessoQnt > 1)
+                                    // Baixar o total corta o excesso já
+                                    // distribuído, a partir do fim.
+                                    ? () => setState(() {
+                                        insucessoQnt--;
+                                        _syncInsucessoPorBairro();
+                                      })
+                                    : null,
+                                child: const Icon(
+                                  CupertinoIcons.minus,
+                                  size: 18,
+                                  color: CupertinoColors.label,
+                                ),
+                              ),
+
+                              // Texto Central
+                              Expanded(
+                                child: Text(
+                                  key: const Key('route-failures-count'),
+                                  isInsucessoSelected
+                                      ? '$insucessoQnt'
+                                      : 'Insucesso',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: isInsucessoSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                    color: isInsucessoSelected
+                                        ? CupertinoColors.label
+                                        : CupertinoColors.secondaryLabel,
+                                  ),
+                                ),
+                              ),
+
+                              // Botão Incrementar (+)
+                              CupertinoButton(
+                                key: const Key('route-failures-plus'),
+                                padding: EdgeInsets.zero,
+                                onPressed:
+                                    (isInsucessoSelected && insucessoQnt < 999)
+                                    ? () => setState(() => insucessoQnt++)
+                                    : null,
+                                child: const Icon(
+                                  CupertinoIcons.plus,
+                                  size: 18,
+                                  color: CupertinoColors.label,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(width: 12),
+
+                    Tooltip(
+                      message: currentWeather == null
+                          ? 'Escolher o tempo'
+                          : '${weatherLabel(currentWeather!)} — tocar para alterar',
+                      child: Material(
+                        color: CupertinoColors.tertiarySystemFill,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: InkWell(
+                          key: const Key('route-weather'),
+                          customBorder: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          onTap: _pickWeather,
+                          child: SizedBox(
+                            height: 44,
+                            width: 44,
+                            child: Padding(
+                              padding: const EdgeInsets.all(6.0),
+                              child: weatherImage(currentWeather),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                // Com 0 ou 1 bairro não há distribuição a fazer: sem
+                // bairro não há onde atribuir, e com um só o save já
+                // atribui tudo a ele.
+                if (isInsucessoSelected && selectedBairros.length > 1) ...[
+                  SizedBox(height: 10),
+                  _insucessoBairroField(),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1168,24 +1162,31 @@ class _AddIterState extends State<AddIter> {
       ),
     };
 
+    // O problema impede salvar, então se lê como o erro do valor: o vermelho
+    // do Material, sobre o azul, tem contraste perto de 1:1.
+    if (isProblem) {
+      return FormHeadError(message, textKey: const Key('no-route-line'));
+    }
+
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            isProblem ? Icons.error_outline : Icons.do_not_disturb_on_outlined,
-            size: 15,
-            color: isProblem ? Colors.red.shade600 : Colors.blueGrey.shade400,
+            Icons.do_not_disturb_on_outlined,
+            size: 16,
+            color: Colors.white.withValues(alpha: 0.8),
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               message,
               key: const Key('no-route-line'),
-              style: TextStyle(
-                fontSize: 12,
-                color: isProblem ? Colors.red.shade700 : Colors.blueGrey,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),

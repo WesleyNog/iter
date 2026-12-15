@@ -244,6 +244,18 @@ void main() {
       expect(text.style!.color, Colors.white);
       expect(find.byIcon(Icons.error_outline), findsOneWidget);
     });
+
+    testWidgets('a chave do texto fica no Text', (tester) async {
+      await _pump(
+        tester,
+        const FormHeadError('Sem regra', textKey: Key('linha')),
+      );
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('linha'))).data,
+        'Sem regra',
+      );
+    });
   });
 
   group('FormHeadMoneyField', () {

@@ -176,7 +176,11 @@ flutter analyze lib/screens/addIter.dart lib/widget/formParts.dart lib/Utils/dat
 lib/screens/addIter.dart        a tela; ganha chaves e o tempo injetável
 lib/Utils/dated.dart            routeDayLabel (hoje/ontem/amanhã ou o dia da
                                 semana) e a duração da rota, se não houver já
-lib/widget/formParts.dart       só se uma peça precisar se mudar para cá
+lib/Utils/routeStyle.dart       statusMeaning: a linha de cada status, na
+                                faixa e na folha
+lib/widget/formParts.dart       FormHeadError.textKey, para a linha da Sem
+                                Rota continuar sendo `no-route-line` quando
+                                vira erro
 test/widget/addIter_test.dart   achadores por chave; testes do que não tem
 ```
 
@@ -236,11 +240,12 @@ test/widget/addIter_test.dart   achadores por chave; testes do que não tem
     achadores do `addIter_test` por chave; testes do que não tem teste.
   - Verificar: `addIter_test` verde sem mudar o desenho; mutações.
   - Arquivos: `addIter.dart`, `addIter_test.dart`.
-- [ ] **2. A cabeça azul e o botão**
+- [x] **2. A cabeça azul e o botão**
   - Aceite: os ladrilhos das empresas, a faixa e a folha do status, o valor
     com o erro na cabeça, a linha da Sem Rota e o `FormPrimaryButton`.
   - Verificar: testes; mutações; quadros.
-  - Arquivos: `addIter.dart`, `addIter_test.dart`.
+  - Arquivos: `addIter.dart`, `addIter_test.dart`, `routeStyle.dart`,
+    `formParts.dart`, `formParts_test.dart`.
 - [ ] **3. O cartão "Quando"**
   - Aceite: a data com o dia, o horário com a duração e a virada do dia, o
     tempo como linha.
