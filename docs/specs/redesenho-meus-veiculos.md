@@ -195,11 +195,17 @@ test/widget/vehicleCard_test.dart    os testes do card viram os da cabeça e
 
 ## Tarefas
 
-- [ ] **1. A tela ganha testes como ela é hoje**
+- [x] **1. A tela ganha testes como ela é hoje**
   - Aceite: `VehiclesScreen` com os streams, os abastecimentos, o "usar" e o
     "excluir" injetáveis; testes do comportamento de hoje.
   - Verificar: `vehiclesScreen_test` verde sem mudar o desenho.
   - Arquivos: `vehiclesScreen.dart`, `vehiclesScreen_test.dart`.
+  - Feito: seis pontos de injeção (`vehicles`, `activeVehicleId`,
+    `suppliesLoader`, `activator`, `deleter`, `formOpener`), todos caindo no
+    Firestore quando ausentes; o perfil entra como `Stream<String?>` do id.
+    17 testes. Quatro mutações quebraram o seu: tocar no em uso gravando,
+    em uso sem `activeFrom`, excluir sem perguntar, sem o medido. O aviso é
+    um `RichText`: o teste o acha com `findRichText: true`.
 - [ ] **2. As peças: a cabeça, a linha e o custo**
   - Aceite: `VehicleCostSummary` saído do cadastro, que passa a usá-lo;
     `VehicleHeadCard` e `VehicleRow` com o aviso de peça sem dado.

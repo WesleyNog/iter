@@ -6,7 +6,6 @@ import 'package:iter/controller/supplyController.dart';
 import 'package:iter/controller/userController.dart';
 import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/supply.dart';
-import 'package:iter/model/users.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/addVehicle.dart';
 import 'package:iter/widget/glassNavBar.dart' show GlassCircleButton;
@@ -19,10 +18,43 @@ import 'package:iter/widget/vehicleCard.dart';
 /// O veículo em uso é o que entra na conta da provisão de toda rota concluída,
 /// então trocar aqui muda o custo das rotas **daqui para a frente** — as já
 /// concluídas guardam o valor em reais e não se mexem.
+///
+/// As fontes e as ações são injetáveis para o teste montar a tela sem
+/// Firestore — a costura de `AddMaintenance` e do extrato de gastos.
 class VehiclesScreen extends StatefulWidget {
-  const VehiclesScreen({super.key, required this.uid});
+  const VehiclesScreen({
+    super.key,
+    required this.uid,
+    this.vehicles,
+    this.activeVehicleId,
+    this.suppliesLoader,
+    this.activator,
+    this.deleter,
+    this.formOpener,
+  });
 
   final String uid;
+
+  /// Os veículos. Em produção, `VehicleController.watchAll`.
+  final Stream<List<Vehicle>>? vehicles;
+
+  /// O id gravado em `user/{uid}.activeVehicleId`. Em produção, o perfil de
+  /// `UserController.watch`.
+  final Stream<String?>? activeVehicleId;
+
+  /// Os abastecimentos, para o consumo medido. Em produção,
+  /// `SupplyController.fetchAll`.
+  final Future<List<Supply>> Function()? suppliesLoader;
+
+  /// Põe o veículo em uso. Em produção, `VehicleController.setActive`.
+  final Future<void> Function(String uid, String vehicleId)? activator;
+
+  /// Exclui. Em produção, `VehicleController.delete`, que promove outro
+  /// veículo se este era o em uso.
+  final Future<void> Function(String uid, String vehicleId)? deleter;
+
+  /// Abre o cadastro: `null` é veículo novo. Em produção, `AddVehicle`.
+  final Future<void> Function(Vehicle? vehicle)? formOpener;
 
   @override
   State<VehiclesScreen> createState() => _VehiclesScreenState();
@@ -31,20 +63,23 @@ class VehiclesScreen extends StatefulWidget {
 class _VehiclesScreenState extends State<VehiclesScreen> {
   /// Criados uma vez: montar o stream dentro do build reinscreveria no
   /// Firestore a cada rebuild.
-  late final Stream<List<Vehicle>> _vehicles = VehicleController.watchAll(
-    widget.uid,
-  );
-  late final Stream<Users?> _profile = UserController.watch(widget.uid);
+  late final Stream<List<Vehicle>> _vehicles =
+      widget.vehicles ?? VehicleController.watchAll(widget.uid);
+  late final Stream<String?> _activeId =
+      widget.activeVehicleId ??
+      UserController.watch(widget.uid).map((user) => user?.activeVehicleId);
 
   /// Leitura única, e não `watchAll`: o consumo medido muda quando um
   /// abastecimento é registrado — em outra tela, que fecha e volta para cá.
   /// Um listener permanente numa tela que se abre para trocar de carro seria
   /// escuta parada consumindo à toa.
-  late final Future<List<Supply>> _supplies = SupplyController.fetchAll(
-    widget.uid,
-  );
+  late final Future<List<Supply>> _supplies =
+      widget.suppliesLoader?.call() ?? SupplyController.fetchAll(widget.uid);
 
   Future<void> _openForm([Vehicle? vehicle]) async {
+    final opener = widget.formOpener;
+    if (opener != null) return opener(vehicle);
+
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => AddVehicle(uid: widget.uid, vehicle: vehicle),
@@ -56,7 +91,10 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     if (vehicle.id == currentActive) return; // já é o de uso
 
     try {
-      await VehicleController.setActive(widget.uid, vehicle.id);
+      await (widget.activator ?? VehicleController.setActive)(
+        widget.uid,
+        vehicle.id,
+      );
       if (!mounted) return;
       showNotification(
         context: context,
@@ -104,7 +142,10 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
 
     try {
       // O controller promove outro veículo se este era o em uso.
-      await VehicleController.delete(widget.uid, vehicle.id);
+      await (widget.deleter ?? VehicleController.delete)(
+        widget.uid,
+        vehicle.id,
+      );
       if (!mounted) return;
       showNotification(
         context: context,
@@ -140,14 +181,14 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
       ),
       // Um StreamBuilder para os dois: o card precisa saber qual é o em uso, e
       // o perfil é quem guarda isso.
-      body: StreamBuilder<Users?>(
-        stream: _profile,
+      body: StreamBuilder<String?>(
+        stream: _activeId,
         builder: (context, profileSnapshot) {
           if (profileSnapshot.hasError) {
             debugPrint('Erro ao ler o perfil: ${profileSnapshot.error}');
           }
 
-          return _list(profileSnapshot.data?.activeVehicleId);
+          return _list(profileSnapshot.data);
         },
       ),
     );
