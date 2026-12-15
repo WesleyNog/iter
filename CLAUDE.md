@@ -1092,6 +1092,16 @@ ROTA … REGISTRAR IDA SEM ROTA), and SALVAR ALTERAÇÕES when editing.
   20-letter cut made "Distrito Industrial I" and "III" the same text.
 - `Utils/calendar.dart` (the weekday icon) is gone; the SEG…DOM images are
   still in `assets/images`, used by nothing.
+- **The two sheets of the metrics card follow the redesigned sheets**
+  (white, drag handle, question title, the form's blue, `FormPrimaryButton`):
+  `showBairrosMultiSelect` ("Por onde passa a rota?", shared with the
+  reader's review) and `showInsucessoBairroSelect`. Both apply each tap
+  **immediately**, so the button is "PRONTO" and only closes — the old
+  "Confirmar" promised a confirmation that never existed. The bairros sheet
+  has a fixed height (filtering must not shrink it under the finger) and
+  rises with the keyboard, which used to cover its button. The distribution
+  uses `FormStepButton`, the same −/+ as the Insucessos row, and its
+  progress is grey, not amber: leaving failures without a bairro is allowed.
 
 The tests' `_pump` mounts a `SizedBox` before the screen. Pumping a second
 `MaterialApp` over the first **reuses the `State`**, so `initState` — which

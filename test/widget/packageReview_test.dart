@@ -124,10 +124,7 @@ Finder _bairroChip(String bairro) => find.byWidgetPredicate(
 /// Marca ou desmarca [bairro] no seletor de Editar, achando-o pela busca: a
 /// lista inteira não cabe na folha.
 Future<void> _toggleInEditor(WidgetTester tester, String bairro) async {
-  await tester.enterText(
-    find.widgetWithText(TextField, 'Buscar bairro...'),
-    bairro,
-  );
+  await tester.enterText(find.byKey(const ValueKey('busca-bairros')), bairro);
   await tester.pumpAndSettle();
   await tester.tap(find.widgetWithText(CheckboxListTile, bairro));
   await tester.pumpAndSettle();
@@ -264,7 +261,7 @@ void main() {
     await tester.pumpAndSettle();
     await _toggleInEditor(tester, 'Meireles');
     await _toggleInEditor(tester, 'Aldeota');
-    await tester.tap(find.text('Confirmar'));
+    await tester.tap(find.byKey(const ValueKey('bairros-pronto')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('campo-pacotes')), '3');
     await tester.pump();

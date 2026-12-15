@@ -785,3 +785,39 @@ class FormPrimaryButton extends StatelessWidget {
     );
   }
 }
+
+/// O − e o + de um contador: fundo azul-claro, ícone no azul do formulário, e
+/// cinza quando não há para onde ir.
+///
+/// O mesmo nos dois lugares que contam insucessos — a linha do formulário da
+/// rota e a folha que os distribui pelos bairros —, para que o botão que soma
+/// na folha seja, à vista, o mesmo que somou na linha.
+class FormStepButton extends StatelessWidget {
+  const FormStepButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+
+  /// `null` desabilita: no zero, o −; sem nada a distribuir, o +.
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onPressed,
+      tooltip: tooltip,
+      icon: Icon(icon, size: 18),
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.blue.shade50,
+        foregroundColor: Colors.blue.shade700,
+        disabledBackgroundColor: Colors.grey.shade100,
+        disabledForegroundColor: Colors.grey.shade400,
+      ),
+    );
+  }
+}

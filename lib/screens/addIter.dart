@@ -1112,7 +1112,7 @@ class _AddIterState extends State<AddIter> {
                   : FormDetailRow.valueStyle,
             ),
           ),
-          _stepButton(
+          FormStepButton(
             key: const Key('route-failures-minus'),
             icon: Icons.remove,
             tooltip: 'Um insucesso a menos',
@@ -1134,7 +1134,7 @@ class _AddIterState extends State<AddIter> {
               style: FormDetailRow.valueStyle,
             ),
           ),
-          _stepButton(
+          FormStepButton(
             key: const Key('route-failures-plus'),
             icon: Icons.add,
             tooltip: 'Um insucesso a mais',
@@ -1143,26 +1143,6 @@ class _AddIterState extends State<AddIter> {
                 : null,
           ),
         ],
-      ),
-    );
-  }
-
-  static Widget _stepButton({
-    required Key key,
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback? onPressed,
-  }) {
-    return IconButton(
-      key: key,
-      onPressed: onPressed,
-      tooltip: tooltip,
-      icon: Icon(icon, size: 18),
-      style: IconButton.styleFrom(
-        backgroundColor: Colors.blue.shade50,
-        foregroundColor: Colors.blue.shade700,
-        disabledBackgroundColor: Colors.grey.shade100,
-        disabledForegroundColor: Colors.grey.shade400,
       ),
     );
   }

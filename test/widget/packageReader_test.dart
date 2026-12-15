@@ -765,13 +765,13 @@ void main() {
       await tester.tap(_key('editar-bairros'));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Buscar bairro...'),
+        find.byKey(const ValueKey('busca-bairros')),
         'Meireles',
       );
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Meireles'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirmar'));
+      await tester.tap(find.byKey(const ValueKey('bairros-pronto')));
       await tester.pumpAndSettle();
       expect(_bairroChip('Meireles'), findsNothing);
 

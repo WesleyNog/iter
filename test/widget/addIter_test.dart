@@ -1379,7 +1379,7 @@ void main() {
 
       expect(failuresLabel(tester), 'Nenhum');
       expect(
-        tester.widget<IconButton>(_key('route-failures-minus')).onPressed,
+        tester.widget<FormStepButton>(_key('route-failures-minus')).onPressed,
         isNull,
       );
 

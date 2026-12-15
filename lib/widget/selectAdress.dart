@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:iter/Utils/bairros.dart';
 import 'package:iter/Utils/text.dart';
+import 'package:iter/widget/formParts.dart';
 
 /// A regra das duas buscas de bairro — a de vários, do formulário da rota e
 /// da revisão do leitor, e a de um só, do leitor: sem acento, sem caixa e sem
@@ -13,6 +14,18 @@ import 'package:iter/Utils/text.dart';
 bool bairroMatchesSearch(String bairro, String key) =>
     key.isEmpty || normalizeKey(bairro).contains(key);
 
+/// A folha de vários bairros: a do formulário da rota e a da revisão do
+/// leitor.
+///
+/// No padrão das folhas dos formulários redesenhados (a do status da rota, a
+/// do item da manutenção): branca, com a alça, o título como pergunta e o azul
+/// do formulário — nunca o roxo do tema nem o verde de antes.
+///
+/// A marcação vale **na hora**: [selectedBairros] é alterada no lugar e
+/// [setState], o da tela que chamou, redesenha a linha atrás. Por isso o botão
+/// é "Pronto", que só fecha, como na folha da peça do veículo — "Confirmar"
+/// prometia uma confirmação que não existe, e arrastar para baixo já fechava
+/// com tudo marcado.
 void showBairrosMultiSelect(
   BuildContext context,
   List<String> bairros,
@@ -20,98 +33,182 @@ void showBairrosMultiSelect(
   TextEditingController searchBairroController,
   StateSetter setState,
 ) {
-  // Copia os bairros para podermos filtrar na busca interna do modal
-  List<String> filteredBairros = List.from(bairros);
   searchBairroController.clear();
 
-  showModalBottomSheet(
+  showModalBottomSheet<void>(
     context: context,
+    showDragHandle: true,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    // Com o teclado aberto a folha sobe, e sem isto o topo dela entraria
+    // debaixo da barra de status.
+    useSafeArea: true,
+    backgroundColor: Colors.white,
+    builder: (_) => _BairrosSheet(
+      bairros: bairros,
+      selected: selectedBairros,
+      search: searchBairroController,
+      onChanged: () => setState(() {}),
     ),
-    builder: (context) {
-      return StatefulBuilder(
-        // Necessário para atualizar o estado interno do modal
-        builder: (BuildContext context, StateSetter setModalState) {
-          return Container(
-            height: MediaQuery.of(context).size.height * 0.7,
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              children: [
-                const Text(
-                  'Selecione os Bairros',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 10),
-                // Campo de Busca
-                TextField(
-                  controller: searchBairroController,
-                  decoration: InputDecoration(
-                    hintText: 'Buscar bairro...',
-                    prefixIcon: const Icon(Icons.search),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onChanged: (value) {
-                    final key = normalizeKey(value);
-                    setModalState(() {
-                      filteredBairros = bairros
-                          .where((bairro) => bairroMatchesSearch(bairro, key))
-                          .toList();
-                    });
-                  },
-                ),
-                const SizedBox(height: 10),
-                // Lista de Bairros com Checkbox
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: filteredBairros.length,
-                    itemBuilder: (context, index) {
-                      final bairro = filteredBairros[index];
-                      final isSelected = selectedBairros.contains(bairro);
-                      return CheckboxListTile(
-                        title: Text(bairro),
-                        value: isSelected,
-                        activeColor: Colors.green,
-                        onChanged: (bool? checked) {
-                          // Atualiza dentro do modal
-                          setModalState(() {
-                            if (checked == true) {
-                              selectedBairros.add(bairro);
-                            } else {
-                              selectedBairros.remove(bairro);
-                            }
-                          });
-                          // Atualiza a tela principal (para desenhar as tags)
-                          setState(() {});
-                        },
-                      );
-                    },
-                  ),
-                ),
-                // Botão de fechar
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.blue,
-                    ),
-                    child: const Text(
-                      'Confirmar',
-                      style: TextStyle(color: Colors.white),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      );
-    },
   );
+}
+
+class _BairrosSheet extends StatefulWidget {
+  const _BairrosSheet({
+    required this.bairros,
+    required this.selected,
+    required this.search,
+    required this.onChanged,
+  });
+
+  final List<String> bairros;
+  final List<String> selected;
+  final TextEditingController search;
+  final VoidCallback onChanged;
+
+  @override
+  State<_BairrosSheet> createState() => _BairrosSheetState();
+}
+
+class _BairrosSheetState extends State<_BairrosSheet> {
+  /// A busca, já por [normalizeKey]: "jose walter" acha "José Walter".
+  String _key = '';
+
+  void _toggle(String bairro, bool checked) {
+    setState(() {
+      if (checked) {
+        widget.selected.add(bairro);
+      } else {
+        widget.selected.remove(bairro);
+      }
+    });
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final blue = Colors.blue.shade700;
+    final count = widget.selected.length;
+    final names = [
+      for (final bairro in widget.bairros)
+        if (bairroMatchesSearch(bairro, _key)) bairro,
+    ];
+
+    // Altura fixa, e não a do conteúdo: filtrar encolheria a folha a cada
+    // letra, e a busca pularia debaixo do dedo. Com o teclado aberto, ela
+    // cabe no que sobra acima dele.
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'Por onde passa a rota?',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 2, 20, 0),
+              // Quantos, e não quais: a lista tem mais de duzentos nomes, e um
+              // marcado fora da busca some da tela sem deixar de valer.
+              child: Text(
+                switch (count) {
+                  0 => 'Nenhum escolhido',
+                  1 => '1 escolhido',
+                  _ => '$count escolhidos',
+                },
+                key: const ValueKey('bairros-escolhidos'),
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                key: const ValueKey('busca-bairros'),
+                controller: widget.search,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Buscar bairro',
+                  prefixIcon: const Icon(Icons.search),
+                  filled: true,
+                  fillColor: Colors.grey.shade100,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onChanged: (value) =>
+                    setState(() => _key = normalizeKey(value)),
+              ),
+            ),
+            Expanded(
+              child: names.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'Nenhum bairro da lista com esse nome.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey.shade600),
+                      ),
+                    )
+                  : ListView.builder(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: names.length,
+                      itemBuilder: (context, index) {
+                        final bairro = names[index];
+                        final checked = widget.selected.contains(bairro);
+                        return CheckboxListTile(
+                          visualDensity: VisualDensity.compact,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                          ),
+                          title: Text(
+                            bairro,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              // Marcado salta na lista, como na folha dos
+                              // insucessos.
+                              fontWeight: checked
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                          value: checked,
+                          activeColor: blue,
+                          side: BorderSide(
+                            color: Colors.grey.shade400,
+                            width: 1.5,
+                          ),
+                          checkboxShape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          onChanged: (value) => _toggle(bairro, value == true),
+                        );
+                      },
+                    ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: FormPrimaryButton(
+                  key: const ValueKey('bairros-pronto'),
+                  label: 'PRONTO',
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Escolha única de um bairro da lista — o irmão de [showBairrosMultiSelect]

@@ -277,3 +277,23 @@ test/widget/addIter_test.dart   achadores por chave; testes do que não tem
   - Fica como está: a 2× de fonte, a dica "ao terminar" do campo Fim quebra
     no meio da palavra ("ao ter / minar"). É melhor que o "ao te…" de
     antes, e a 1× e a 1,3× cabe numa linha.
+- [x] **6. As duas folhas do cartão "Para os gráficos"** (2026-12-15, pedido
+  depois da conclusão: tinham ficado no desenho antigo)
+  - Aceite: a folha dos bairros e a dos insucessos no padrão das folhas
+    redesenhadas — branca, alça, título como pergunta ("Por onde passa a
+    rota?", "Onde foram os insucessos?"), o azul do formulário e o
+    `FormPrimaryButton`. "PRONTO" no lugar de "Confirmar", porque as duas
+    valem a cada toque e o botão só fecha. A de bairros diz quantos estão
+    escolhidos (um marcado fora da busca some da tela sem deixar de valer),
+    diz quando a busca não acha nada e sobe com o teclado. A dos insucessos
+    usa o −/+ da linha Insucessos (`FormStepButton`, que foi para
+    `formParts.dart`), o andamento é cinza e não amarelo, e uma linha diz que
+    o que ficar sem bairro é dividido entre os bairros da rota — só enquanto
+    sobra algum.
+  - Nenhuma regra muda: `reconcileDistribution`, `remainingFailures` e a
+    busca sem acento (`bairroMatchesSearch`) são as mesmas.
+  - Verificar: testes (`selectAdress_test.dart`,
+    `selectInsucessoBairro_test.dart`); mutação do teclado (sem o recuo, o
+    botão fica debaixo dele e o teste falha); quadros a 1× e 2×.
+  - A revisão do leitor abre a mesma folha de bairros e muda junto; os
+    testes dela acham a busca e o botão pela chave.
