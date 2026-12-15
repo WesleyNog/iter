@@ -68,6 +68,15 @@ Future<void> _pickDay(WidgetTester tester, DateTime day) async {
   await tester.pumpAndSettle();
 }
 
+bool _invoice(WidgetTester tester) => tester
+    .widget<Switch>(
+      find.descendant(
+        of: find.byKey(const Key('maintenance-invoice')),
+        matching: find.byType(Switch),
+      ),
+    )
+    .value;
+
 Finder _inHead(Finder finder) =>
     find.descendant(of: find.byKey(const Key('form-head')), matching: finder);
 
@@ -708,6 +717,58 @@ void main() {
         DateTime.parse(saved!.createdAt).isAfter(DateTime.parse(saved!.date)),
         isTrue,
       );
+    });
+  });
+
+  // Ver docs/specs/relatorio-mei.md.
+  group('a nota do gasto', () {
+    testWidgets('mora no cartão, e nasce desligada', (tester) async {
+      Maintenance? saved;
+      await _pump(tester, saver: (_, item) async => saved = item);
+
+      expect(_inDetails(find.text('Tenho a nota')), findsOneWidget);
+      expect(_invoice(tester), isFalse);
+
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '24000',
+      );
+      await _save(tester);
+      expect(saved!.hasInvoice, isFalse);
+    });
+
+    testWidgets('ligada, grava ligada', (tester) async {
+      Maintenance? saved;
+      await _pump(tester, saver: (_, item) async => saved = item);
+
+      await tester.tap(find.text('Tenho a nota'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('maintenance-value')),
+        '24000',
+      );
+      await _save(tester);
+
+      expect(saved!.hasInvoice, isTrue);
+    });
+
+    testWidgets('a edição reabre marcada e mantém a marca', (tester) async {
+      Maintenance? saved;
+      await _pump(
+        tester,
+        maintenance: const Maintenance(
+          id: 'man-2',
+          value: 80,
+          hasInvoice: true,
+          date: '2026-08-06T09:15:00.000',
+          createdAt: '2026-08-06T09:15:00.000',
+        ),
+        saver: (_, item) async => saved = item,
+      );
+      expect(_invoice(tester), isTrue);
+
+      await _save(tester);
+      expect(saved!.hasInvoice, isTrue);
     });
   });
 

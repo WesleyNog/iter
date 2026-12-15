@@ -87,6 +87,7 @@ class Maintenance implements Dated {
     this.workshop,
     this.description,
     this.odometer,
+    this.hasInvoice = false,
     required this.date,
     required this.createdAt,
   });
@@ -115,9 +116,21 @@ class Maintenance implements Dated {
   /// última troca.
   final double? odometer;
 
+  /// O motorista tem a nota ou o cupom deste gasto.
+  ///
+  /// É o que separa o gasto que entra no Imposto de Renda do que não se
+  /// comprova, no Relatório do MEI. Ausente lê `false`: ninguém afirmou que a
+  /// nota existe. Ver `docs/specs/relatorio-mei.md`.
+  final bool hasInvoice;
+
   @override
   final String date;
   final String createdAt;
+
+  /// A mesma manutenção com a marca da nota trocada. Pelo mapa, pela razão de
+  /// `Supply.withInvoice`.
+  Maintenance withInvoice(bool value) =>
+      Maintenance.fromMap({...toMap(), 'hasInvoice': value});
 
   Map<String, dynamic> toMap() => {
     'id': id,
@@ -128,6 +141,7 @@ class Maintenance implements Dated {
     'workshop': workshop,
     'description': description,
     'odometer': odometer,
+    'hasInvoice': hasInvoice,
     'date': date,
     'createdAt': createdAt,
   };
@@ -149,6 +163,7 @@ class Maintenance implements Dated {
       workshop: map['workshop'] as String?,
       description: map['description'] as String?,
       odometer: readDouble(map['odometer']),
+      hasInvoice: map['hasInvoice'] == true,
       date: map['date'] as String? ?? '',
       createdAt: map['createdAt'] as String? ?? '',
     );

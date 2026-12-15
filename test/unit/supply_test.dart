@@ -166,6 +166,29 @@ void main() {
     });
   });
 
+  group('a nota do gasto', () {
+    test('gravado antes do campo existir lê sem nota', () {
+      final map = _supply().toMap()..remove('hasInvoice');
+      expect(Supply.fromMap(map).hasInvoice, isFalse);
+    });
+
+    test('valor que não é booleano lê sem nota, e não derruba a lista', () {
+      for (final raw in [null, 'true', 1]) {
+        final map = {..._supply().toMap(), 'hasInvoice': raw};
+        expect(Supply.fromMap(map).hasInvoice, isFalse, reason: '$raw');
+      }
+    });
+
+    test('trocar a marca não mexe em mais nada', () {
+      final before = _supply(station: _station, lat: -3.7, lng: -38.5);
+      final after = before.withInvoice(true);
+
+      expect(after.hasInvoice, isTrue);
+      expect(after.toMap(), {...before.toMap(), 'hasInvoice': true});
+      expect(after.withInvoice(false).toMap(), before.toMap());
+    });
+  });
+
   group('SupplyFuel.fromVehicle — de onde vem o combustível', () {
     test('veículo de combustível único não precisa perguntar', () {
       expect(SupplyFuel.fromVehicle(FuelType.gasolina), SupplyFuel.gasolina);

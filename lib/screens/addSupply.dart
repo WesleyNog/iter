@@ -125,6 +125,10 @@ class _AddSupplyState extends State<AddSupply> {
   /// maioria delas, e é justamente onde a lista de postos não ajuda.
   bool _atHome = true;
 
+  /// Tem a nota ou o cupom. Some da tela na recarga grátis e não se apaga:
+  /// desligar o "Grátis" traz a marca de volta — ver [_draft].
+  bool _hasInvoice = false;
+
   bool _saving = false;
 
   @override
@@ -150,6 +154,7 @@ class _AddSupplyState extends State<AddSupply> {
     final odometer = supply.odometer;
     if (odometer != null) _odometer.text = formatNumber(odometer);
     _fuel = supply.fuel;
+    _hasInvoice = supply.hasInvoice;
     _date = DateTime.tryParse(supply.date)?.toLocal() ?? _date;
 
     final station = supply.station;
@@ -359,6 +364,8 @@ class _AddSupplyState extends State<AddSupply> {
                       )),
       lat: lat,
       lng: lng,
+      // Grátis não tem nota: não houve o que pagar.
+      hasInvoice: !_isFree && _hasInvoice,
       // O dia escolhido, não o do registro: o gasto de ontem é de ontem no
       // card de gastos, e o relato de preço leva a idade verdadeira.
       // Mesmo dia na edição mantém a data gravada, hora incluída: refazê-la
@@ -660,6 +667,12 @@ class _AddSupplyState extends State<AddSupply> {
                 ] else
                   StationField(choice: _choice, onTap: _pickStation),
                 _odometerRow(),
+                if (!_isFree)
+                  FormInvoiceRow(
+                    key: const Key('supply-invoice'),
+                    value: _hasInvoice,
+                    onChanged: (has) => setState(() => _hasInvoice = has),
+                  ),
               ],
             ),
             const SizedBox(height: 24),

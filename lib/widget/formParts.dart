@@ -661,6 +661,52 @@ class FormDetailRow extends StatelessWidget {
   }
 }
 
+/// A linha "Tenho a nota" dos formulários de gasto.
+///
+/// Nasce desligada em todo gasto novo: ligada por padrão, o app afirmaria um
+/// comprovante que ninguém viu. Quem decide isso é a tela, e aqui só se
+/// desenha. Ver `docs/specs/relatorio-mei.md`.
+///
+/// A linha inteira recebe o toque, e não só o interruptor. Por fora do
+/// [FormDetailRow], porque o `onTap` dele desenha a seta que promete abrir
+/// outra tela.
+class FormInvoiceRow extends StatelessWidget {
+  const FormInvoiceRow({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return MergeSemantics(
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        child: FormDetailRow(
+          icon: Icons.receipt_long_outlined,
+          hint: 'Nota ou cupom guardado, para o Imposto de Renda',
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text('Tenho a nota', style: FormDetailRow.valueStyle),
+              ),
+              Switch(
+                value: value,
+                onChanged: onChanged,
+                activeTrackColor: Colors.blue.shade700,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// O rótulo de uma seção, em cima do seu [FormDetailCard]: `VEÍCULO`,
 /// `COMBUSTÍVEL`. Ver `docs/specs/redesenho-cadastro-veiculo.md`.
 ///

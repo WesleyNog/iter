@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/maintenance.dart';
@@ -35,6 +37,7 @@ const _maintenance = Maintenance(
 class _Calls {
   final deletedSupplies = <String>[];
   final deletedMaintenances = <String>[];
+  final invoices = <String>[];
 }
 
 Future<_Calls> _pump(
@@ -42,6 +45,7 @@ Future<_Calls> _pump(
   List<Supply>? supplies,
   Supply? Function(Supply)? editSupply,
   Maintenance? Function(Maintenance)? editMaintenance,
+  Future<void> Function(bool hasInvoice)? setInvoice,
 }) async {
   final calls = _Calls();
   await tester.pumpWidget(
@@ -57,6 +61,10 @@ Future<_Calls> _pump(
         maintenanceEditor: (_, item) async => editMaintenance?.call(item),
         supplyDeleter: (_, id) async => calls.deletedSupplies.add(id),
         maintenanceDeleter: (_, id) async => calls.deletedMaintenances.add(id),
+        invoiceSetter: (_, kind, id, hasInvoice) {
+          calls.invoices.add('${kind.name} $id $hasInvoice');
+          return setInvoice?.call(hasInvoice) ?? Future.value();
+        },
       ),
     ),
   );
@@ -71,6 +79,20 @@ Future<void> _reveal(WidgetTester tester, int index) async {
     const Offset(-300, 0),
   );
   await tester.pumpAndSettle();
+}
+
+/// O que a linha [index] diz da nota: "Com nota", "Sem nota" ou nada.
+String? _mark(WidgetTester tester, int index) {
+  final text = find.descendant(
+    of: find.byKey(Key('expense-invoice-$index')),
+    matching: find.byType(Text),
+  );
+  return text.evaluate().isEmpty ? null : tester.widget<Text>(text).data;
+}
+
+Future<void> _tapRow(WidgetTester tester, int index) async {
+  await tester.tap(find.byKey(Key('expense-title-$index')));
+  await tester.pump();
 }
 
 /// O aviso de sucesso some sozinho; sem isto o timer dele fica pendente.
@@ -207,5 +229,153 @@ void main() {
       'Grátis',
     );
     expect(find.text('Local não informado'), findsOneWidget);
+  });
+
+  group('a marca da nota', () {
+    testWidgets('tocar na linha marca, e tocar de novo desmarca', (
+      tester,
+    ) async {
+      final calls = await _pump(tester);
+      expect(_mark(tester, 0), 'Sem nota');
+
+      await _tapRow(tester, 0);
+      expect(_mark(tester, 0), 'Com nota');
+      expect(_mark(tester, 1), 'Sem nota');
+
+      await _tapRow(tester, 0);
+      expect(_mark(tester, 0), 'Sem nota');
+      expect(calls.invoices, ['abastecimento s1 true', 'abastecimento s1 false']);
+    });
+
+    testWidgets('a manutenção marca do mesmo jeito', (tester) async {
+      final calls = await _pump(tester);
+      await _tapRow(tester, 1);
+
+      expect(_mark(tester, 1), 'Com nota');
+      expect(calls.invoices, ['manutencao m1 true']);
+    });
+
+    testWidgets('sem rede, a marca aparece na hora', (tester) async {
+      // Sem sinal, o `update` só completa quando a rede volta.
+      await _pump(tester, setInvoice: (_) => Completer<void>().future);
+      await _tapRow(tester, 0);
+
+      expect(_mark(tester, 0), 'Com nota');
+    });
+
+    testWidgets('a recusa do servidor desfaz e avisa', (tester) async {
+      await _pump(tester, setInvoice: (_) async => throw 'negado');
+      await _tapRow(tester, 0);
+      await tester.pump();
+
+      expect(_mark(tester, 0), 'Sem nota');
+      expect(
+        find.text(
+          'Não foi possível marcar a nota. Tente novamente.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      await _flushToast(tester);
+    });
+
+    testWidgets('dois toques recusados voltam ao que o servidor tem', (
+      tester,
+    ) async {
+      final writes = <Completer<void>>[];
+      await _pump(
+        tester,
+        setInvoice: (_) {
+          writes.add(Completer<void>());
+          return writes.last.future;
+        },
+      );
+      await _tapRow(tester, 0);
+      await _tapRow(tester, 0);
+
+      writes[0].completeError('negado');
+      writes[1].completeError('negado');
+      await tester.pump();
+      await tester.pump();
+
+      // Inverter o que estava na tela deixaria "Com nota", que nunca foi
+      // gravado.
+      expect(_mark(tester, 0), 'Sem nota');
+      await _flushToast(tester);
+    });
+
+    testWidgets('a recusa de um toque antigo não desfaz o último', (
+      tester,
+    ) async {
+      final writes = <Completer<void>>[];
+      await _pump(
+        tester,
+        setInvoice: (_) {
+          writes.add(Completer<void>());
+          return writes.last.future;
+        },
+      );
+      for (var i = 0; i < 3; i++) {
+        await _tapRow(tester, 0);
+      }
+
+      writes[0].completeError('negado');
+      await tester.pump();
+      writes[1].complete();
+      writes[2].complete();
+      await tester.pump();
+
+      expect(_mark(tester, 0), 'Com nota');
+    });
+
+    testWidgets('a recusa tardia não desfaz o que o formulário gravou', (
+      tester,
+    ) async {
+      final write = Completer<void>();
+      await _pump(
+        tester,
+        setInvoice: (_) => write.future,
+        editSupply: (supply) => supply,
+      );
+      await _tapRow(tester, 0);
+      await _reveal(tester, 0);
+      await tester.tap(find.byKey(const ValueKey('gasto-editar-s1')));
+      await tester.pumpAndSettle();
+
+      write.completeError('negado');
+      await tester.pump();
+
+      expect(_mark(tester, 0), 'Com nota');
+      await _flushToast(tester);
+    });
+
+    testWidgets('deslizar a linha não marca', (tester) async {
+      final calls = await _pump(tester);
+      await _reveal(tester, 0);
+
+      expect(calls.invoices, isEmpty);
+    });
+
+    testWidgets('a recarga grátis não tem marca nem toque', (tester) async {
+      final calls = await _pump(
+        tester,
+        supplies: const [
+          Supply(
+            id: 'r1',
+            value: 0,
+            liters: 15,
+            fuel: SupplyFuel.eletrico,
+            date: '2026-10-05T21:00:00.000',
+            createdAt: '2026-10-05T21:00:00.000',
+          ),
+        ],
+      );
+      await _tapRow(tester, 0);
+
+      expect(_mark(tester, 0), isNull);
+      expect(calls.invoices, isEmpty);
+      // A manutenção ao lado ainda se marca, então a instrução fica.
+      expect(find.byKey(const Key('expense-invoice-hint')), findsOneWidget);
+    });
   });
 }

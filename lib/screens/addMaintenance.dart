@@ -74,6 +74,9 @@ class _AddMaintenanceState extends State<AddMaintenance> {
   /// [expenseDateFor].
   DateTime _date = DateTime.now();
 
+  /// Tem a nota ou o cupom.
+  bool _hasInvoice = false;
+
   bool _saving = false;
 
   @override
@@ -95,6 +98,7 @@ class _AddMaintenanceState extends State<AddMaintenance> {
     if (odometer != null) _odometer.text = formatNumber(odometer);
     _item = maintenance.item;
     _action = maintenance.action;
+    _hasInvoice = maintenance.hasInvoice;
     _date = DateTime.tryParse(maintenance.date)?.toLocal() ?? _date;
   }
 
@@ -156,6 +160,7 @@ class _AddMaintenanceState extends State<AddMaintenance> {
       workshop: trimmed(_workshop),
       description: trimmed(_description),
       odometer: parseKm(_odometer.text),
+      hasInvoice: _hasInvoice,
       // O dia escolhido, e não o do registro: a troca de pneu da semana
       // passada é da semana passada no cartão de gastos. Mesmo dia na edição
       // mantém a data gravada, hora incluída.
@@ -291,6 +296,11 @@ class _AddMaintenanceState extends State<AddMaintenance> {
                 _workshopRow(),
                 _descriptionRow(),
                 _odometerRow(),
+                FormInvoiceRow(
+                  key: const Key('maintenance-invoice'),
+                  value: _hasInvoice,
+                  onChanged: (has) => setState(() => _hasInvoice = has),
+                ),
               ],
             ),
             const SizedBox(height: 24),

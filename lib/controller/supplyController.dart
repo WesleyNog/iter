@@ -53,6 +53,15 @@ class SupplyController {
     return collectionOf(uid).doc(supply.id).set(supply.toMap());
   }
 
+  /// Marca se o gasto tem nota, sem tocar em mais nenhum campo.
+  ///
+  /// `update` e não `set`, pelo motivo de `RouteController.updateStatus`: o que
+  /// não é enviado não pode ser sobrescrito. E não relata preço: o relato é
+  /// do cadastro, e um segundo contaria o mesmo abastecimento duas vezes.
+  static Future<void> setInvoice(String uid, String supplyId, bool hasInvoice) {
+    return collectionOf(uid).doc(supplyId).update({'hasInvoice': hasInvoice});
+  }
+
   static Future<void> delete(String uid, String supplyId) {
     return collectionOf(uid).doc(supplyId).delete();
   }

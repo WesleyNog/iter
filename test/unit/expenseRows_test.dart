@@ -49,6 +49,33 @@ const _posto = FuelStation(
 );
 
 void main() {
+  group('a nota na linha', () {
+    test('vem do próprio gasto, nos dois tipos', () {
+      final rows = expenseRows(
+        [_supply().withInvoice(true)],
+        [_maintenance()],
+      );
+
+      expect(
+        {for (final row in rows) row.kind: row.hasInvoice},
+        {ExpenseKind.abastecimento: true, ExpenseKind.manutencao: false},
+      );
+    });
+
+    test('só a recarga de R\$ 0 é grátis', () {
+      final rows = expenseRows(
+        [
+          _supply(id: 'gratis', value: 0, fuel: SupplyFuel.eletrico),
+          _supply(id: 'pago'),
+        ],
+        // Manutenção de R$ 0 é documento estranho, e não recarga.
+        [_maintenance(value: 0)],
+      );
+
+      expect(rows.where(isFreeRecharge).map((r) => r.id), ['gratis']);
+    });
+  });
+
   group('a lista mista', () {
     test('junta os dois tipos numa lista só', () {
       final rows = expenseRows([_supply()], [_maintenance()]);

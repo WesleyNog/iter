@@ -144,15 +144,22 @@ typedef ExpenseRow = ({
   String subtitle,
   double value,
   ExpenseKind kind,
+
+  /// Tem a nota ou o cupom. Na recarga grátis não quer dizer nada — ver
+  /// [isFreeRecharge].
+  bool hasInvoice,
 });
 
-/// O valor de uma linha do extrato: `Grátis` na recarga grátis, e não
-/// `R$ 0,00`.
+/// A linha é uma recarga grátis: não há valor a mostrar nem nota a guardar.
 ///
 /// Abastecimento de R$ 0 só existe como recarga grátis: fora dela o
 /// formulário exige valor. Ver `docs/specs/recarga-eletrica.md`.
-String expenseValueLabel(ExpenseRow row) =>
-    row.kind == ExpenseKind.abastecimento && row.value <= 0
+bool isFreeRecharge(ExpenseRow row) =>
+    row.kind == ExpenseKind.abastecimento && row.value <= 0;
+
+/// O valor de uma linha do extrato: `Grátis` na recarga grátis, e não
+/// `R$ 0,00`.
+String expenseValueLabel(ExpenseRow row) => isFreeRecharge(row)
     ? 'Grátis'
     : CurrencyFormatterHelper.formatMoney(row.value);
 
@@ -182,6 +189,7 @@ List<ExpenseRow> expenseRows(
         subtitle: _supplySubtitle(supply),
         value: supply.value,
         kind: ExpenseKind.abastecimento,
+        hasInvoice: supply.hasInvoice,
       ),
     for (final item in maintenances)
       (
@@ -191,6 +199,7 @@ List<ExpenseRow> expenseRows(
         subtitle: _maintenanceSubtitle(item),
         value: item.value,
         kind: ExpenseKind.manutencao,
+        hasInvoice: item.hasInvoice,
       ),
   ];
 

@@ -182,6 +182,7 @@ class Supply implements Dated {
     this.station,
     this.lat,
     this.lng,
+    this.hasInvoice = false,
     required this.date,
     required this.createdAt,
   });
@@ -221,6 +222,13 @@ class Supply implements Dated {
   final double? lat;
   final double? lng;
 
+  /// O motorista tem a nota ou o cupom deste gasto.
+  ///
+  /// É o que separa o gasto que entra no Imposto de Renda do que não se
+  /// comprova, no Relatório do MEI. Ausente lê `false`: ninguém afirmou que a
+  /// nota existe. Ver `docs/specs/relatorio-mei.md`.
+  final bool hasInvoice;
+
   /// Data do abastecimento — pode ser anterior a [createdAt], para quem
   /// registra depois.
   @override
@@ -240,6 +248,13 @@ class Supply implements Dated {
     return value / l;
   }
 
+  /// O mesmo abastecimento com a marca da nota trocada.
+  ///
+  /// Passa pelo mapa, e não por um construtor repetido: a lista de campos fica
+  /// num lugar só, e um campo novo não tem como sumir aqui.
+  Supply withInvoice(bool value) =>
+      Supply.fromMap({...toMap(), 'hasInvoice': value});
+
   Map<String, dynamic> toMap() => {
     'id': id,
     'vehicleId': vehicleId,
@@ -250,6 +265,7 @@ class Supply implements Dated {
     'station': station?.toMap(),
     'lat': lat,
     'lng': lng,
+    'hasInvoice': hasInvoice,
     'date': date,
     'createdAt': createdAt,
   };
@@ -271,6 +287,7 @@ class Supply implements Dated {
           : null,
       lat: readDouble(map['lat']),
       lng: readDouble(map['lng']),
+      hasInvoice: map['hasInvoice'] == true,
       date: map['date'] as String? ?? '',
       createdAt: map['createdAt'] as String? ?? '',
     );

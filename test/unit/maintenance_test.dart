@@ -113,6 +113,39 @@ void main() {
     });
   });
 
+  group('a nota do gasto', () {
+    const before = Maintenance(
+      id: 'm1',
+      vehicleId: 'v1',
+      item: MaintenanceItem.oleoMotor,
+      action: MaintenanceAction.substituicao,
+      value: 180,
+      workshop: 'Auto Center do Zé',
+      description: 'Com filtro',
+      odometer: 128500,
+      date: '2026-08-06T10:00:00.000',
+      createdAt: '2026-08-06T10:05:00.000',
+    );
+
+    test('ausente ou de tipo errado lê sem nota', () {
+      expect(
+        Maintenance.fromMap(before.toMap()..remove('hasInvoice')).hasInvoice,
+        isFalse,
+      );
+      expect(
+        Maintenance.fromMap({...before.toMap(), 'hasInvoice': 'sim'}).hasInvoice,
+        isFalse,
+      );
+    });
+
+    test('trocar a marca não mexe em mais nada', () {
+      final after = before.withInvoice(true);
+
+      expect(after.hasInvoice, isTrue);
+      expect(after.toMap(), {...before.toMap(), 'hasInvoice': true});
+    });
+  });
+
   group('MaintenanceItem', () {
     test('os treze itens têm rótulo em pt-BR e nenhum repete', () {
       final labels = MaintenanceItem.values.map((i) => i.label).toList();

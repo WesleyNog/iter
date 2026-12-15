@@ -119,6 +119,17 @@ String _price(WidgetTester tester) => tester
     .textSpan!
     .toPlainText();
 
+/// Se "Tenho a nota" está ligado; `null` quando a linha não está na tela.
+bool? _invoice(WidgetTester tester) {
+  final toggle = find.descendant(
+    of: find.byKey(const Key('supply-invoice')),
+    matching: find.byType(Switch),
+  );
+  return toggle.evaluate().isEmpty
+      ? null
+      : tester.widget<Switch>(toggle).value;
+}
+
 Finder _inHead(Finder finder) =>
     find.descendant(of: find.byKey(const Key('form-head')), matching: finder);
 
@@ -741,6 +752,47 @@ void main() {
     });
   });
 
+  // Ver docs/specs/relatorio-mei.md.
+  group('a nota do gasto', () {
+    testWidgets('nasce desligada, e grava desligada', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, saver: gravacao.call);
+
+      expect(_invoice(tester), isFalse);
+      await _save(tester);
+
+      expect(gravacao.supply!.hasInvoice, isFalse);
+    });
+
+    testWidgets('tocar no texto da linha liga, e grava ligada', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, saver: gravacao.call);
+
+      await tester.tap(find.text('Tenho a nota'));
+      await tester.pumpAndSettle();
+      expect(_invoice(tester), isTrue);
+      await _save(tester);
+
+      expect(gravacao.supply!.hasInvoice, isTrue);
+    });
+
+    testWidgets('tocar no interruptor liga uma vez só', (tester) async {
+      // A linha e o interruptor recebem o toque: os dois juntos ligariam e
+      // desligariam no mesmo gesto.
+      await _pump(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('supply-invoice')),
+          matching: find.byType(Switch),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_invoice(tester), isTrue);
+    });
+  });
+
   // Ver docs/specs/recarga-eletrica.md. O modo vem do combustível, e o
   // combustível do veículo.
   group('recarga', () {
@@ -867,6 +919,35 @@ void main() {
       expect(saved.value, 0);
       expect(saved.liters, 15);
       expect(saved.fuel, SupplyFuel.eletrico);
+    });
+
+    testWidgets('grátis não tem nota, e desligar o grátis traz a marca de volta', (
+      tester,
+    ) async {
+      final gravacao = _Gravacao();
+      await _pump(
+        tester,
+        vehicles: [dolphin],
+        active: dolphin,
+        saver: gravacao.call,
+      );
+      await tester.tap(find.text('Tenho a nota'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('supply-free')));
+      await tester.pumpAndSettle();
+      expect(_invoice(tester), isNull);
+
+      await tester.tap(find.byKey(const Key('supply-free')));
+      await tester.pumpAndSettle();
+      expect(_invoice(tester), isTrue);
+
+      await tester.tap(find.byKey(const Key('supply-free')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('supply-liters')), '15');
+      await tapSave(tester);
+
+      expect(gravacao.supply!.hasInvoice, isFalse);
     });
 
     testWidgets('nova vem "Em casa", grava "Em casa" sem id e não abre lista', (
@@ -1249,6 +1330,23 @@ void main() {
       // Mesmo dia: a data gravada fica, hora incluída.
       expect(saved.date, gravado().date);
       expect(saved.fuel, SupplyFuel.etanol);
+    });
+
+    testWidgets('a nota marcada reabre marcada, e a edição a mantém', (
+      tester,
+    ) async {
+      final edicao = _Gravacao();
+      await _pump(
+        tester,
+        supply: gravado().withInvoice(true),
+        updater: edicao.call,
+      );
+      expect(_invoice(tester), isTrue);
+
+      await tester.enterText(find.byKey(const Key('supply-value')), '30000');
+      await saveEdit(tester);
+
+      expect(edicao.supply!.hasInvoice, isTrue);
     });
 
     testWidgets('posto mantido mantém a posição gravada', (tester) async {

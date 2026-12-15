@@ -31,6 +31,14 @@ class MaintenanceController {
     return collectionOf(uid).doc(maintenance.id).set(maintenance.toMap());
   }
 
+  /// Marca se o gasto tem nota, sem tocar em mais nenhum campo.
+  ///
+  /// `update` e não `set`, pelo motivo de `RouteController.updateStatus`: o que
+  /// não é enviado não pode ser sobrescrito.
+  static Future<void> setInvoice(String uid, String maintenanceId, bool hasInvoice) {
+    return collectionOf(uid).doc(maintenanceId).update({'hasInvoice': hasInvoice});
+  }
+
   static Future<void> delete(String uid, String maintenanceId) {
     return collectionOf(uid).doc(maintenanceId).delete();
   }
