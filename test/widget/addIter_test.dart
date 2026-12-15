@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/screens/addIter.dart';
+import 'package:iter/services/openWeather.dart';
 
 /// O formulário de rota, na parte que a Sem Rota acrescentou.
 ///
@@ -13,7 +15,12 @@ import 'package:iter/screens/addIter.dart';
 /// aplicaria o percentual de novo a cada edição — R$ 250 virando R$ 100 e
 /// depois R$ 40, sem exceção, sem log e sem teste vermelho.
 ///
-/// Nada aqui toca Firestore: o percentual entra por `ruleLoader`.
+/// Nada aqui toca Firestore nem rede: o percentual entra por `ruleLoader` e o
+/// tempo por `weatherLoader`.
+///
+/// Os campos são achados por **chave**, nunca pela posição ("o primeiro
+/// `TextFormField`", "a segunda `Image`"): o redesenho muda a ordem e a forma
+/// de tudo, e um achador por posição quebraria sem nenhuma regra ter quebrado.
 
 NewRouteModal _semRota({
   Company company = Company.mercadolivre,
@@ -65,6 +72,7 @@ Future<void> _pump(
   NewRouteModal? route,
   Future<int?> Function(Company)? ruleLoader,
   Future<void> Function(String, NewRouteModal)? saver,
+  Future<CurrentWeather?> Function()? weatherLoader,
 }) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 1.0;
@@ -77,6 +85,8 @@ Future<void> _pump(
         route: route,
         ruleLoader: ruleLoader ?? (_) async => 40,
         saver: saver,
+        // Sem rede no teste: "não deu para saber", o caso que nunca vira sol.
+        weatherLoader: weatherLoader ?? () async => null,
       ),
       // O caminho de salvamento passa por `EasyLoading.show`, e o overlay dele
       // é instalado por este builder — como em `main.dart`.
@@ -97,40 +107,99 @@ class _Gravacao {
   }
 }
 
-Future<void> _tapSave(WidgetTester tester, String label) async {
-  await tester.ensureVisible(find.text(label));
-  await tester.tap(find.text(label));
+Finder _key(String key) => find.byKey(Key(key));
+
+/// O campo do valor.
+Finder get _value => _key('route-value');
+
+Future<void> _tapSave(WidgetTester tester) async {
+  await tester.ensureVisible(_key('route-save'));
+  await tester.tap(_key('route-save'));
   await tester.pumpAndSettle();
 }
 
-/// Escolhe um status no dropdown pelo rótulo.
-Future<void> _pickStatus(WidgetTester tester, String label) async {
-  await tester.tap(find.byType(DropdownButtonFormField<StatusRoute>));
+/// Abre o seletor de status.
+Future<void> _openStatus(WidgetTester tester) async {
+  await tester.ensureVisible(_key('route-status'));
+  await tester.tap(_key('route-status'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text(label).last);
+}
+
+/// Escolhe um status.
+Future<void> _pickStatus(WidgetTester tester, StatusRoute status) async {
+  await _openStatus(tester);
+  await tester.tap(_key('route-status-${status.name}').last);
+  await tester.pumpAndSettle();
+}
+
+/// Escolhe a empresa.
+Future<void> _pickCompany(WidgetTester tester, Company company) async {
+  await tester.ensureVisible(_key('route-company-${company.name}'));
+  await tester.tap(_key('route-company-${company.name}'));
+  await tester.pumpAndSettle();
+}
+
+/// Toca na hora de início e fecha a roleta sem girar: a tela já escreveu a
+/// hora que a roleta mostra.
+Future<void> _touchStart(WidgetTester tester) async {
+  await tester.ensureVisible(_key('route-start'));
+  await tester.tap(_key('route-start'));
+  await tester.pumpAndSettle();
+  await tester.tapAt(const Offset(10, 10));
+  await tester.pumpAndSettle();
+}
+
+/// Digita num campo achado pela chave.
+Future<void> _type(WidgetTester tester, String key, String text) async {
+  await tester.ensureVisible(_key(key));
+  await tester.enterText(_key(key), text);
+  await tester.pump();
+}
+
+/// Leva o insucesso até [count]; 0 desliga.
+///
+/// Na tela de hoje são dois controles, o interruptor e o contador; o
+/// redesenho os junta num só. Só este ajudante sabe disso.
+Future<void> _setFailures(WidgetTester tester, int count) async {
+  bool isOn() =>
+      tester.widget<CupertinoSwitch>(_key('route-failures-switch')).value;
+  int current() =>
+      int.tryParse(tester.widget<Text>(_key('route-failures-count')).data!) ??
+      0;
+
+  await tester.ensureVisible(_key('route-failures-switch'));
+  if (count == 0) {
+    if (isOn()) await tester.tap(_key('route-failures-switch'));
+    await tester.pumpAndSettle();
+    return;
+  }
+  if (!isOn()) {
+    await tester.tap(_key('route-failures-switch'));
+    await tester.pumpAndSettle();
+  }
+  while (current() < count) {
+    await tester.tap(_key('route-failures-plus'));
+    await tester.pump();
+  }
+  while (current() > count) {
+    await tester.tap(_key('route-failures-minus'));
+    await tester.pump();
+  }
   await tester.pumpAndSettle();
 }
 
 String _line(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('no-route-line'))).data!;
 
-String _valueField(WidgetTester tester) => tester
-    .widget<TextFormField>(
-      find.ancestor(
-        of: find.text('Valor cheio'),
-        matching: find.byType(TextFormField),
-      ),
-    )
-    .controller!
-    .text;
+String _valueField(WidgetTester tester) =>
+    tester.widget<TextFormField>(_value).controller!.text;
 
 void main() {
   group('o menu de status', () {
     testWidgets('tem os cinco, e o rótulo vem de statusLabel', (tester) async {
       await _pump(tester);
 
-      await tester.tap(find.byType(DropdownButtonFormField<StatusRoute>));
-      await tester.pumpAndSettle();
+      await _openStatus(tester);
 
       for (final label in [
         'Agendado',
@@ -147,7 +216,7 @@ void main() {
       await _pump(tester);
       expect(find.text('Agendar Rota'), findsOneWidget);
 
-      await _pickStatus(tester, 'Sem Rota');
+      await _pickStatus(tester, StatusRoute.semRota);
 
       // "Desconhecido Rota" é o que apareceria com o `default` que existia no
       // switch sobre String.
@@ -162,10 +231,10 @@ void main() {
 
       expect(find.byKey(const Key('no-route-line')), findsNothing);
 
-      await _pickStatus(tester, 'Sem Rota');
+      await _pickStatus(tester, StatusRoute.semRota);
       expect(find.byKey(const Key('no-route-line')), findsOneWidget);
 
-      await _pickStatus(tester, 'Pago');
+      await _pickStatus(tester, StatusRoute.pago);
       expect(find.byKey(const Key('no-route-line')), findsNothing);
     });
 
@@ -174,8 +243,8 @@ void main() {
     ) async {
       await _pump(tester, ruleLoader: (_) async => 40);
 
-      await tester.enterText(find.byType(TextFormField).first, '25000');
-      await _pickStatus(tester, 'Sem Rota');
+      await tester.enterText(_value, '25000');
+      await _pickStatus(tester, StatusRoute.semRota);
 
       expect(_line(tester), 'Sem rota: a Mercado Livre paga 40% → R\$ 100,00');
     });
@@ -186,13 +255,13 @@ void main() {
       // Sem `onChanged` no campo, nada reconstrói a tela enquanto se digita: a
       // linha nasceria certa e mostraria R$ 25,00 para quem digitou 250.
       await _pump(tester, ruleLoader: (_) async => 40);
-      await _pickStatus(tester, 'Sem Rota');
+      await _pickStatus(tester, StatusRoute.semRota);
 
-      await tester.enterText(find.byType(TextFormField).first, '25000');
+      await tester.enterText(_value, '25000');
       await tester.pump();
       expect(_line(tester), contains('R\$ 100,00'));
 
-      await tester.enterText(find.byType(TextFormField).first, '50000');
+      await tester.enterText(_value, '50000');
       await tester.pump();
       expect(_line(tester), contains('R\$ 200,00'));
     });
@@ -201,7 +270,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester);
-      await _pickStatus(tester, 'Sem Rota');
+      await _pickStatus(tester, StatusRoute.semRota);
 
       expect(_line(tester), contains('Informe o valor cheio'));
     });
@@ -216,8 +285,8 @@ void main() {
       final resposta = Completer<int?>();
       await _pump(tester, ruleLoader: (_) => resposta.future);
 
-      await tester.enterText(find.byType(TextFormField).first, '25000');
-      await _pickStatus(tester, 'Sem Rota');
+      await tester.enterText(_value, '25000');
+      await _pickStatus(tester, StatusRoute.semRota);
 
       expect(_line(tester), 'Buscando a regra de pagamento…');
       expect(_line(tester), isNot(contains('cadastrada')));
@@ -238,8 +307,8 @@ void main() {
         saver: gravacao.call,
       );
 
-      await _pickStatus(tester, 'Sem Rota');
-      await _tapSave(tester, 'Salvar alterações');
+      await _pickStatus(tester, StatusRoute.semRota);
+      await _tapSave(tester);
 
       expect(gravacao.chamadas, 0);
 
@@ -250,8 +319,8 @@ void main() {
     testWidgets('empresa sem regra diz o que falta cadastrar', (tester) async {
       // A Shopee não tem documento em `norouterule`.
       await _pump(tester, ruleLoader: (_) async => null);
-      await tester.enterText(find.byType(TextFormField).first, '25000');
-      await _pickStatus(tester, 'Sem Rota');
+      await tester.enterText(_value, '25000');
+      await _pickStatus(tester, StatusRoute.semRota);
 
       expect(_line(tester), contains('Sem regra de pagamento cadastrada'));
     });
@@ -266,8 +335,8 @@ void main() {
         tester,
         ruleLoader: (_) async => throw Exception('sem rede'),
       );
-      await tester.enterText(find.byType(TextFormField).first, '25000');
-      await _pickStatus(tester, 'Sem Rota');
+      await tester.enterText(_value, '25000');
+      await _pickStatus(tester, StatusRoute.semRota);
 
       expect(_line(tester), contains('Não foi possível ler a regra'));
       expect(_line(tester), isNot(contains('cadastrada')));
@@ -283,17 +352,17 @@ void main() {
             company == Company.amazon ? 100 : 40,
       );
 
-      await tester.enterText(find.byType(TextFormField).first, '25000');
-      await _pickStatus(tester, 'Sem Rota');
+      await tester.enterText(_value, '25000');
+      await _pickStatus(tester, StatusRoute.semRota);
       expect(_line(tester), contains('Mercado Livre paga 40%'));
 
-      await tester.tap(find.byType(Image).at(1)); // Amazon
+      await _pickCompany(tester, Company.amazon);
       await tester.pumpAndSettle();
 
       expect(_line(tester), contains('Amazon paga 100%'));
       expect(_line(tester), contains('R\$ 250,00'));
 
-      await tester.tap(find.byType(Image).at(2)); // Shopee
+      await _pickCompany(tester, Company.shopee);
       await tester.pumpAndSettle();
 
       expect(_line(tester), contains('Shopee paga 40%'));
@@ -346,7 +415,7 @@ void main() {
             company == Company.amazon ? 100 : 40,
       );
 
-      await tester.tap(find.byType(Image).at(1)); // Amazon
+      await _pickCompany(tester, Company.amazon);
       await tester.pumpAndSettle();
 
       expect(_line(tester), contains('Amazon paga 100%'));
@@ -367,7 +436,7 @@ void main() {
         saver: gravacao.call,
       );
 
-      await _tapSave(tester, 'Salvar alterações');
+      await _tapSave(tester);
 
       expect(gravacao.chamadas, 1);
       expect(gravacao.route!.value, 100.0);
@@ -389,7 +458,7 @@ void main() {
         ruleLoader: (_) async => 40,
         saver: primeira.call,
       );
-      await _tapSave(tester, 'Salvar alterações');
+      await _tapSave(tester);
 
       final segunda = _Gravacao();
       await _pump(
@@ -398,7 +467,7 @@ void main() {
         ruleLoader: (_) async => 40,
         saver: segunda.call,
       );
-      await _tapSave(tester, 'Salvar alterações');
+      await _tapSave(tester);
 
       expect(segunda.route!.value, 100.0);
       expect(segunda.route!.noRoutePayment!.grossValue, 250.0);
@@ -416,7 +485,7 @@ void main() {
         saver: gravacao.call,
       );
 
-      await _tapSave(tester, 'Salvar alterações');
+      await _tapSave(tester);
 
       expect(gravacao.route!.noRoutePayment!.percent, 40);
       expect(gravacao.route!.value, 100.0);
@@ -434,8 +503,8 @@ void main() {
       final gravacao = _Gravacao();
       await _pump(tester, route: _semRota(), saver: gravacao.call);
 
-      await _pickStatus(tester, 'Pago');
-      await _tapSave(tester, 'Salvar alterações');
+      await _pickStatus(tester, StatusRoute.pago);
+      await _tapSave(tester);
 
       expect(gravacao.route!.noRoutePayment, isNull);
       // O campo mostra R$ 250,00 e é isso que a rota paga passa a valer.
@@ -453,8 +522,8 @@ void main() {
         saver: gravacao.call,
       );
 
-      await _pickStatus(tester, 'Sem Rota');
-      await _tapSave(tester, 'Salvar alterações');
+      await _pickStatus(tester, StatusRoute.semRota);
+      await _tapSave(tester);
 
       expect(gravacao.chamadas, 0);
     });
@@ -468,8 +537,8 @@ void main() {
         saver: gravacao.call,
       );
 
-      await _pickStatus(tester, 'Sem Rota');
-      await _tapSave(tester, 'Salvar alterações');
+      await _pickStatus(tester, StatusRoute.semRota);
+      await _tapSave(tester);
 
       expect(gravacao.chamadas, 0);
     });
@@ -484,7 +553,7 @@ void main() {
         saver: gravacao.call,
       );
 
-      await _tapSave(tester, 'Salvar alterações');
+      await _tapSave(tester);
 
       expect(gravacao.chamadas, 1);
       expect(gravacao.route!.value, 250.0);
@@ -507,8 +576,8 @@ void main() {
         saver: gravacao.call,
       );
 
-      await _pickStatus(tester, 'Sem Rota');
-      await _tapSave(tester, 'Salvar alterações');
+      await _pickStatus(tester, StatusRoute.semRota);
+      await _tapSave(tester);
 
       final salva = gravacao.route!;
       expect(salva.status, StatusRoute.semRota);
@@ -545,7 +614,7 @@ void main() {
       final gravacao = _Gravacao();
       await _pump(tester, route: lida(), saver: gravacao.call);
 
-      await _tapSave(tester, 'Salvar alterações');
+      await _tapSave(tester);
 
       expect(gravacao.route!.pacotesPorBairro, {
         'Aeroporto': 40,
@@ -559,8 +628,8 @@ void main() {
       final gravacao = _Gravacao();
       await _pump(tester, route: lida(), saver: gravacao.call);
 
-      await _pickStatus(tester, 'Concluído');
-      await _tapSave(tester, 'Salvar alterações');
+      await _pickStatus(tester, StatusRoute.concluido);
+      await _tapSave(tester);
 
       expect(gravacao.route!.status, StatusRoute.concluido);
       expect(gravacao.route!.pacotesPorBairro, {
@@ -577,13 +646,8 @@ void main() {
       final gravacao = _Gravacao();
       await _pump(tester, route: lida(), saver: gravacao.call);
 
-      // `TextField`, não `TextFormField`: o campo de Pacotes não tem validação.
-      final pacotes = find.byWidgetPredicate(
-        (widget) => widget is TextField && widget.controller?.text == '48',
-      );
-      await tester.ensureVisible(pacotes);
-      await tester.enterText(pacotes, '44');
-      await _tapSave(tester, 'Salvar alterações');
+      await _type(tester, 'route-packages', '44');
+      await _tapSave(tester);
 
       expect(gravacao.route!.packages, 44);
       expect(gravacao.route!.pacotesPorBairro, {
@@ -611,6 +675,269 @@ void main() {
       // O campo se chama "Valor" fora da Sem Rota.
       expect(find.text('Valor'), findsOneWidget);
       expect(find.byKey(const Key('no-route-line')), findsNothing);
+    });
+  });
+
+  group('a empresa', () {
+    testWidgets('a tocada é a gravada', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _pickCompany(tester, Company.amazon);
+      await _tapSave(tester);
+
+      expect(gravacao.route!.company, Company.amazon);
+    });
+  });
+
+  group('data e horário', () {
+    testWidgets('a edição grava a data e a hora com que reabriu', (
+      tester,
+    ) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _tapSave(tester);
+
+      final saved = gravacao.route!;
+      expect(saved.dateRoute, '15/06/2026');
+      expect(saved.weekday, DateTime(2026, 6, 15).weekday);
+      expect(saved.startAt, DateTime(2026, 6, 15, 8));
+      expect(saved.endAt, isNull);
+    });
+
+    // 22:00 → 02:00 é uma rota de 4h, não de -20h: `RouteTime.resolveEnd`.
+    testWidgets('fim antes do início termina no dia seguinte', (tester) async {
+      final gravacao = _Gravacao();
+      final noturna = NewRouteModal(
+        id: 'r1',
+        company: Company.amazon,
+        dateRoute: '15/06/2026',
+        weekday: 1,
+        status: StatusRoute.concluido,
+        value: 180,
+        startAt: DateTime(2026, 6, 15, 22),
+        endAt: DateTime(2026, 6, 16, 2),
+        createdAt: '2026-06-15T08:00:00.000',
+      );
+      await _pump(tester, route: noturna, saver: gravacao.call);
+
+      expect(
+        tester.widget<TextFormField>(_key('route-end')).controller!.text,
+        '02:00',
+      );
+      await _tapSave(tester);
+
+      expect(gravacao.route!.endAt, DateTime(2026, 6, 16, 2));
+    });
+
+    testWidgets('sem hora de início não grava', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, saver: gravacao.call);
+
+      await tester.enterText(_value, '25000');
+      await _tapSave(tester);
+
+      expect(gravacao.chamadas, 0);
+      expect(find.text('Informe a hora de início'), findsOneWidget);
+    });
+
+    // Fechar a roleta sem girar não pode deixar o campo vazio com uma hora
+    // aparecendo na tela.
+    testWidgets('tocar no início já escreve a hora que a roleta mostra', (
+      tester,
+    ) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, saver: gravacao.call);
+
+      await tester.enterText(_value, '25000');
+      await _touchStart(tester);
+      final shown = tester
+          .widget<TextFormField>(_key('route-start'))
+          .controller!
+          .text;
+      expect(shown, matches(RegExp(r'^\d\d:\d\d$')));
+
+      await _tapSave(tester);
+
+      final start = gravacao.route!.startAt;
+      expect(
+        '${start.hour.toString().padLeft(2, '0')}:'
+        '${start.minute.toString().padLeft(2, '0')}',
+        shown,
+      );
+    });
+  });
+
+  group('KM, pacotes e paradas', () {
+    testWidgets('chegam ao banco, com vírgula no KM', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _type(tester, 'route-km-start', '48210');
+      await _type(tester, 'route-km-end', '48273,5');
+      await _type(tester, 'route-stops', '40');
+      await _tapSave(tester);
+
+      final saved = gravacao.route!;
+      expect(saved.kmInitial, 48210);
+      expect(saved.kmFinal, 48273.5);
+      expect(saved.packages, 120);
+      expect(saved.stops, 40);
+    });
+
+    testWidgets('KM inicial sem o final não grava', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _type(tester, 'route-km-start', '48210');
+      await _tapSave(tester);
+
+      expect(gravacao.chamadas, 0);
+      expect(find.text('Por favor, insira o KM final'), findsOneWidget);
+    });
+
+    testWidgets('pacotes sem paradas não grava', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _type(tester, 'route-stops', '');
+      await _tapSave(tester);
+
+      expect(gravacao.chamadas, 0);
+      expect(find.text('Por favor, insira o PCT final'), findsOneWidget);
+    });
+  });
+
+  group('o tempo', () {
+    Future<NewRouteModal> saveNew(
+      WidgetTester tester,
+      Future<CurrentWeather?> Function() loader, {
+      Future<void> Function()? before,
+    }) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, saver: gravacao.call, weatherLoader: loader);
+      await before?.call();
+      await tester.enterText(_value, '25000');
+      await _touchStart(tester);
+      await _tapSave(tester);
+      return gravacao.route!;
+    }
+
+    testWidgets('a rota nova grava o tempo que a busca trouxe', (tester) async {
+      final saved = await saveNew(
+        tester,
+        () async => const CurrentWeather(type: WeatherType.rain),
+      );
+
+      expect(saved.weather, 'rain');
+    });
+
+    // "Não deu para saber" e "céu limpo" desenhando o mesmo sol foi o que
+    // escondeu uma busca quebrada por meses.
+    testWidgets('busca sem resposta não grava tempo, nunca o sol', (
+      tester,
+    ) async {
+      final saved = await saveNew(tester, () async => null);
+
+      expect(saved.weather, isNull);
+    });
+
+    // A busca só sabe o céu de agora: na rota de semana passada, ela trocaria
+    // um dado certo por um errado.
+    testWidgets('editar não busca, e grava o tempo que estava gravado', (
+      tester,
+    ) async {
+      var buscas = 0;
+      final gravacao = _Gravacao();
+      final nublada = NewRouteModal(
+        id: 'r1',
+        company: Company.mercadolivre,
+        dateRoute: '15/06/2026',
+        weekday: 1,
+        status: StatusRoute.concluido,
+        value: 250,
+        weather: 'clouds',
+        startAt: DateTime(2026, 6, 15, 8),
+        createdAt: '2026-06-15T08:00:00.000',
+      );
+      await _pump(
+        tester,
+        route: nublada,
+        saver: gravacao.call,
+        weatherLoader: () async {
+          buscas++;
+          return const CurrentWeather(type: WeatherType.clear);
+        },
+      );
+
+      await _tapSave(tester);
+
+      expect(buscas, 0);
+      expect(gravacao.route!.weather, 'clouds');
+    });
+
+    testWidgets('a escolha na mão vence a busca que chega depois', (
+      tester,
+    ) async {
+      final busca = Completer<CurrentWeather?>();
+      final saved = await saveNew(
+        tester,
+        () => busca.future,
+        before: () async {
+          await tester.ensureVisible(_key('route-weather'));
+          await tester.tap(_key('route-weather'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Chuva'));
+          await tester.pumpAndSettle();
+          busca.complete(const CurrentWeather(type: WeatherType.clear));
+          await tester.pumpAndSettle();
+        },
+      );
+
+      expect(saved.weather, 'rain');
+    });
+  });
+
+  group('insucesso', () {
+    // Com um bairro só não há o que distribuir: todos são dele, e a
+    // atribuição é exata sem custar um toque.
+    testWidgets('um bairro só leva todos os insucessos', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _tapSave(tester);
+
+      final saved = gravacao.route!;
+      expect(saved.isInsucesso, isTrue);
+      expect(saved.insucessoQnt, 3);
+      expect(saved.insucessoPorBairro, {'Aldeota': 3});
+    });
+
+    testWidgets('mudar a quantidade chega ao banco', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _setFailures(tester, 5);
+      await _tapSave(tester);
+
+      expect(gravacao.route!.insucessoQnt, 5);
+      expect(gravacao.route!.insucessoPorBairro, {'Aldeota': 5});
+    });
+
+    testWidgets('sem insucesso grava falso, sem quantidade e sem bairro', (
+      tester,
+    ) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _setFailures(tester, 0);
+      await _tapSave(tester);
+
+      final saved = gravacao.route!;
+      expect(saved.isInsucesso, isFalse);
+      expect(saved.insucessoQnt, isNull);
+      expect(saved.insucessoPorBairro, isEmpty);
     });
   });
 }

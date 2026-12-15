@@ -231,7 +231,7 @@ test/widget/addIter_test.dart   achadores por chave; testes do que não tem
 
 ## Tarefas
 
-- [ ] **1. A tela ganha chaves e testes antes de mudar**
+- [x] **1. A tela ganha chaves e testes antes de mudar**
   - Aceite: chaves em cada campo de hoje; a busca do tempo injetável; os
     achadores do `addIter_test` por chave; testes do que não tem teste.
   - Verificar: `addIter_test` verde sem mudar o desenho; mutações.

@@ -35,6 +35,7 @@ class AddIter extends StatefulWidget {
     this.route,
     this.ruleLoader,
     this.saver,
+    this.weatherLoader,
   });
 
   /// Só o `uid` é usado aqui — nunca o resto do `User`.
@@ -62,6 +63,13 @@ class AddIter extends StatefulWidget {
   /// `payment?.paid ?? gross` por `gross` neste arquivo e a suíte inteira
   /// continuou verde — 871 testes sem tocar em `_saveRoute`.
   final Future<void> Function(String uid, NewRouteModal route)? saver;
+
+  /// De onde vem o tempo de agora. `null` = `getWeather` em Fortaleza.
+  ///
+  /// Injetável para o teste alcançar as regras do tempo sem rede: só a rota
+  /// nova busca, `null` nunca vira sol, e a escolha manual vence uma resposta
+  /// que chega depois dela.
+  final Future<CurrentWeather?> Function()? weatherLoader;
 
   bool get isEditing => route != null;
 
@@ -321,7 +329,8 @@ class _AddIterState extends State<AddIter> {
     double lat = -3.71722;
     double lon = -38.5434;
 
-    final weather = await getWeather(lat, lon);
+    final weather =
+        await (widget.weatherLoader ?? () => getWeather(lat, lon))();
 
     // A consulta é de rede: a tela pode ter saído — ou o usuário já ter
     // escolhido o tempo na mão — antes de ela voltar.
@@ -426,6 +435,7 @@ class _AddIterState extends State<AddIter> {
     final label = isStart ? 'Hr Início' : 'Hr Fim';
 
     return TextFormField(
+      key: Key(isStart ? 'route-start' : 'route-end'),
       controller: controller,
       readOnly: true,
       showCursor: false,
@@ -517,6 +527,7 @@ class _AddIterState extends State<AddIter> {
           children: [
             Expanded(
               child: GestureDetector(
+                key: const Key('route-company-mercadolivre'),
                 onTap: () => _selectCompany(0),
                 child: Container(
                   height: 40.0,
@@ -534,6 +545,7 @@ class _AddIterState extends State<AddIter> {
             ),
             Expanded(
               child: GestureDetector(
+                key: const Key('route-company-amazon'),
                 onTap: () => _selectCompany(1),
                 child: Container(
                   height: 40.0,
@@ -554,6 +566,7 @@ class _AddIterState extends State<AddIter> {
             ),
             Expanded(
               child: GestureDetector(
+                key: const Key('route-company-shopee'),
                 onTap: () => _selectCompany(2),
                 child: Container(
                   height: 40.0,
@@ -605,6 +618,7 @@ class _AddIterState extends State<AddIter> {
                 Expanded(
                   flex: 4, // Ajusta a proporção do espaço na linha
                   child: InkWell(
+                    key: const Key('route-date'),
                     onTap: () => showCupertinoDatePicker(
                       context,
                       selectedDate,
@@ -679,6 +693,7 @@ class _AddIterState extends State<AddIter> {
                 Expanded(
                   flex: 3,
                   child: TextFormField(
+                    key: const Key('route-value'),
                     controller: valueController,
                     keyboardType:
                         CurrencyFormatterHelper.getCurrencyFormatter()
@@ -719,6 +734,7 @@ class _AddIterState extends State<AddIter> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: DropdownButtonFormField<StatusRoute>(
+                    key: const Key('route-status'),
                     value: status,
                     // Sem isto o dropdown se dimensiona pelo **maior item do
                     // menu** ("Concluído") em vez da largura que recebeu, e
@@ -748,6 +764,7 @@ class _AddIterState extends State<AddIter> {
                     items: [
                       for (final value in StatusRoute.values)
                         DropdownMenuItem(
+                          key: Key('route-status-${value.name}'),
                           value: value,
                           child: Text(statusLabel(value)),
                         ),
@@ -809,6 +826,7 @@ class _AddIterState extends State<AddIter> {
                       children: [
                         Expanded(
                           child: TextField(
+                            key: const Key('route-km-start'),
                             controller: kmInicialController,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
@@ -826,6 +844,7 @@ class _AddIterState extends State<AddIter> {
                         SizedBox(width: 10),
                         Expanded(
                           child: TextFormField(
+                            key: const Key('route-km-end'),
                             controller: kmFinalController,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
@@ -854,6 +873,7 @@ class _AddIterState extends State<AddIter> {
                       children: [
                         Expanded(
                           child: TextField(
+                            key: const Key('route-packages'),
                             controller: pctInicialController,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
@@ -871,6 +891,7 @@ class _AddIterState extends State<AddIter> {
                         SizedBox(width: 10),
                         Expanded(
                           child: TextFormField(
+                            key: const Key('route-stops'),
                             controller: pctFinalController,
                             keyboardType: TextInputType.number,
                             decoration: InputDecoration(
@@ -899,6 +920,7 @@ class _AddIterState extends State<AddIter> {
                       children: [
                         Expanded(
                           child: InkWell(
+                            key: const Key('route-bairros'),
                             onTap: () => showBairrosMultiSelect(
                               context,
                               bairros,
@@ -960,6 +982,7 @@ class _AddIterState extends State<AddIter> {
                     Row(
                       children: [
                         CupertinoSwitch(
+                          key: const Key('route-failures-switch'),
                           value: isInsucessoSelected,
                           onChanged: (bool value) {
                             setState(() {
@@ -985,6 +1008,7 @@ class _AddIterState extends State<AddIter> {
                                 children: [
                                   // Botão Decrementar (-)
                                   CupertinoButton(
+                                    key: const Key('route-failures-minus'),
                                     padding: EdgeInsets.zero,
                                     onPressed:
                                         (isInsucessoSelected &&
@@ -1006,6 +1030,7 @@ class _AddIterState extends State<AddIter> {
                                   // Texto Central
                                   Expanded(
                                     child: Text(
+                                      key: const Key('route-failures-count'),
                                       isInsucessoSelected
                                           ? '$insucessoQnt'
                                           : 'Insucesso',
@@ -1024,6 +1049,7 @@ class _AddIterState extends State<AddIter> {
 
                                   // Botão Incrementar (+)
                                   CupertinoButton(
+                                    key: const Key('route-failures-plus'),
                                     padding: EdgeInsets.zero,
                                     onPressed:
                                         (isInsucessoSelected &&
@@ -1054,6 +1080,7 @@ class _AddIterState extends State<AddIter> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: InkWell(
+                              key: const Key('route-weather'),
                               customBorder: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
@@ -1086,6 +1113,7 @@ class _AddIterState extends State<AddIter> {
             SizedBox(
               width: double.infinity,
               child: CupertinoButton(
+                key: const Key('route-save'),
                 onPressed: () => _saveRoute(),
                 child: Text(
                   widget.isEditing
@@ -1175,6 +1203,7 @@ class _AddIterState extends State<AddIter> {
     final distributed = insucessoQnt - left;
 
     return InkWell(
+      key: const Key('route-failures-where'),
       onTap: () => showInsucessoBairroSelect(
         context,
         selectedBairros,
