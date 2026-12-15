@@ -139,6 +139,21 @@ String statusMeaning(StatusRoute status) {
   }
 }
 
+/// Os bairros de uma rota numa linha: "Aldeota, Meireles e Varjota"; de
+/// quatro em diante, os dois primeiros e "mais N".
+///
+/// Os nomes inteiros, sem o corte em 20 letras do formulário de antes, que
+/// deixava "Distrito Industrial I" e "Distrito Industrial III" iguais. Vazio
+/// devolve vazio: o que dizer no lugar é de quem chama.
+String bairrosLine(List<String> names) {
+  if (names.isEmpty) return '';
+  if (names.length == 1) return names.first;
+  if (names.length <= 3) {
+    return '${names.sublist(0, names.length - 1).join(', ')} e ${names.last}';
+  }
+  return '${names.take(2).join(', ')} e mais ${names.length - 2}';
+}
+
 /// Cor do status no card branco da lista.
 ///
 /// Aqui a Sem Rota **não** acompanha o verde do Pago, ao contrário de

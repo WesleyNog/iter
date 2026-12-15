@@ -180,7 +180,8 @@ lib/Utils/dated.dart            routeDayLabel (hoje/ontem/amanhã ou o dia da
 lib/Utils/calendar.dart         apagado: getWeekdayIcon só servia a esta tela
                                 (as imagens SEG…DOM ficam em assets/images)
 lib/Utils/routeStyle.dart       statusMeaning: a linha de cada status, na
-                                faixa e na folha
+                                faixa e na folha; bairrosLine: os bairros
+                                da rota numa linha, nomes inteiros
 lib/widget/formParts.dart       FormHeadError.textKey, para a linha da Sem
                                 Rota continuar sendo `no-route-line` quando
                                 vira erro
@@ -255,12 +256,17 @@ test/widget/addIter_test.dart   achadores por chave; testes do que não tem
   - Verificar: testes; mutações; quadros.
   - Arquivos: `addIter.dart`, `addIter_test.dart`, `dated.dart`,
     `dated_test.dart`, `calendar.dart` (apagado).
-- [ ] **4. O cartão "Para os gráficos"**
+- [x] **4. O cartão "Para os gráficos"**
   - Aceite: o KM sem ".0" e os KM rodados, pacotes e paradas, bairros, o
     contador único de insucesso, a distribuição, e a Sem Rota escondendo o
     que não grava.
   - Verificar: testes; mutações; quadros.
-  - Arquivos: `addIter.dart`, `addIter_test.dart`.
+  - Arquivos: `addIter.dart`, `addIter_test.dart`, `routeStyle.dart`,
+    `routeStyle_test.dart`.
+  - Feito também: o `_pump` dos testes desmonta a tela antes de montar de
+    novo. Montar duas vezes num teste reaproveitava a `State`, e o teste
+    "salvar duas vezes seguidas não compõe o desconto" passava com o
+    defeito que ele existe para pegar.
 - [ ] **5. Quadros, aparelho e documentação**
   - Aceite: quadros a 1×, 1,3× e 2×; o iPhone; o `CLAUDE.md`; o status desta
     spec.

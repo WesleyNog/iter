@@ -23,4 +23,35 @@ void main() {
       expect(companyFromLabel('mercado livre'), isNull);
     });
   });
+
+  group('bairrosLine — os bairros da rota numa linha', () {
+    test('até três, todos, com "e" antes do último', () {
+      expect(bairrosLine(['Aldeota']), 'Aldeota');
+      expect(bairrosLine(['Aldeota', 'Meireles']), 'Aldeota e Meireles');
+      expect(
+        bairrosLine(['Aldeota', 'Meireles', 'Varjota']),
+        'Aldeota, Meireles e Varjota',
+      );
+    });
+
+    test('de quatro em diante, os dois primeiros e quantos faltam', () {
+      expect(
+        bairrosLine(['Aldeota', 'Meireles', 'Varjota', 'Cocó', 'Papicu']),
+        'Aldeota, Meireles e mais 3',
+      );
+    });
+
+    // O formulário de antes cortava em 20 letras, e os dois viravam
+    // "Distrito Industrial ".
+    test('os nomes vão inteiros', () {
+      expect(
+        bairrosLine(['Distrito Industrial I', 'Distrito Industrial III']),
+        'Distrito Industrial I e Distrito Industrial III',
+      );
+    });
+
+    test('vazio devolve vazio', () {
+      expect(bairrosLine([]), '');
+    });
+  });
 }

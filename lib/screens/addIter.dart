@@ -3,7 +3,6 @@ import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:iter/Utils/currencyFormat.dart';
 import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/insucessoBairro.dart';
@@ -27,7 +26,6 @@ import 'package:iter/widget/selectAdress.dart';
 import 'package:iter/widget/selectInsucessoBairro.dart';
 import 'package:iter/widget/weatherPicker.dart';
 import 'package:uuid/uuid.dart';
-import 'dart:math' as math;
 
 class AddIter extends StatefulWidget {
   const AddIter({
@@ -102,7 +100,6 @@ class _AddIterState extends State<AddIter> {
   StatusRoute status = StatusRoute.agendado;
 
   DateTime selectedDate = DateTime.now();
-  bool isInsucessoSelected = false;
 
   /// O percentual da empresa escolhida, quando a busca encontrou.
   int? _noRoutePercent;
@@ -139,7 +136,12 @@ class _AddIterState extends State<AddIter> {
   /// sobre o horário da rota.
   CurrentWeather? _fetched;
 
-  int insucessoQnt = 1;
+  /// Quantos pacotes voltaram. Zero é "nenhum": não há um interruptor à
+  /// parte, que obrigava a ligar antes de contar e era uma segunda forma de
+  /// dizer a mesma coisa.
+  int insucessoQnt = 0;
+
+  bool get isInsucessoSelected => insucessoQnt > 0;
 
   /// Em quais bairros os insucessos aconteceram. Pode cobrir só parte deles —
   /// o que sobra é rateado pelo gráfico.
@@ -261,8 +263,9 @@ class _AddIterState extends State<AddIter> {
     status = route.status;
     selectedDate = route.startAt;
     selectedBairros = [...?route.adress];
-    isInsucessoSelected = route.isInsucesso ?? false;
-    insucessoQnt = route.insucessoQnt ?? 1;
+    // Uma rota gravada com insucesso e sem quantidade reabre com 1, como
+    // reabria com o interruptor ligado.
+    insucessoQnt = (route.isInsucesso ?? false) ? (route.insucessoQnt ?? 1) : 0;
     insucessoPorBairro = {...route.insucessoPorBairro};
     pacotesPorBairro = {...route.pacotesPorBairro};
 
@@ -275,8 +278,8 @@ class _AddIterState extends State<AddIter> {
     valueController.text = CurrencyFormatterHelper.formatDoubleToMoney(
       route.noRoutePayment?.grossValue ?? route.value,
     );
-    kmInicialController.text = route.kmInitial?.toString() ?? '';
-    kmFinalController.text = route.kmFinal?.toString() ?? '';
+    kmInicialController.text = _kmText(route.kmInitial);
+    kmFinalController.text = _kmText(route.kmFinal);
     pctInicialController.text = route.packages?.toString() ?? '';
     pctFinalController.text = route.stops?.toString() ?? '';
     hrInicioController.text = RouteTime.formatTime(route.startAt);
@@ -391,13 +394,6 @@ class _AddIterState extends State<AddIter> {
   /// Fim é opcional, porque só se sabe ao terminar.
   Widget _timeField({required bool isStart}) {
     final controller = isStart ? hrInicioController : hrFimController;
-    // `UnderlineInputBorder` sem linha, e não `OutlineInputBorder`: com o
-    // contorno, o rótulo flutua **em cima** da borda, metade para fora da
-    // caixa cinza.
-    final box = UnderlineInputBorder(
-      borderSide: BorderSide.none,
-      borderRadius: BorderRadius.circular(10),
-    );
 
     return TextFormField(
       key: Key(isStart ? 'route-start' : 'route-end'),
@@ -406,32 +402,50 @@ class _AddIterState extends State<AddIter> {
       showCursor: false,
       onTap: () => _pickTime(isStart: isStart),
       style: FormDetailRow.valueStyle,
-      decoration: InputDecoration(
-        labelText: isStart ? 'Início *' : 'Fim',
-        floatingLabelBehavior: FloatingLabelBehavior.always,
-        labelStyle: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-        // O fim é opcional porque só se sabe ao terminar: o campo vazio diz
-        // isso, em vez de um traço que parece esquecimento.
-        hintText: isStart ? '—' : 'ao terminar',
-        hintStyle: FormDetailRow.valueStyle.copyWith(
-          color: Colors.grey.shade500,
-        ),
-        // A caixa é meia largura: em uma linha só, "Informe a hora de início"
-        // saía "Informe a hora …".
-        errorMaxLines: 3,
-        filled: true,
-        fillColor: Colors.grey.shade100,
-        isDense: true,
-        contentPadding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
-        border: box,
-        enabledBorder: box,
-        focusedBorder: box,
-        errorBorder: box,
-        focusedErrorBorder: box,
+      // O fim é opcional porque só se sabe ao terminar: o campo vazio diz
+      // isso, em vez de um traço que parece esquecimento.
+      decoration: _slotDecoration(
+        isStart ? 'Início *' : 'Fim',
+        hint: isStart ? '—' : 'ao terminar',
       ),
       validator: (value) => isStart && (value == null || value.isEmpty)
           ? 'Informe a hora de início'
           : null,
+    );
+  }
+
+  /// A caixinha cinza de um campo de meia largura — rótulo pequeno em cima,
+  /// valor embaixo. Horário, KM, pacotes e paradas, todos iguais.
+  ///
+  /// `UnderlineInputBorder`, e não `OutlineInputBorder`: com o contorno, o
+  /// rótulo flutua **em cima** da borda, metade para fora da caixa. Sem linha
+  /// em repouso; azul no campo em que se digita, vermelha no que tem erro.
+  static InputDecoration _slotDecoration(String label, {String hint = '—'}) {
+    UnderlineInputBorder line(BorderSide side) => UnderlineInputBorder(
+      borderSide: side,
+      borderRadius: BorderRadius.circular(10),
+    );
+    final error = BorderSide(color: Colors.red.shade400, width: 1.5);
+
+    return InputDecoration(
+      labelText: label,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      labelStyle: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+      hintText: hint,
+      hintStyle: FormDetailRow.valueStyle.copyWith(color: Colors.grey.shade500),
+      // A caixa é meia largura: em uma linha só, "Informe a hora de início"
+      // saía "Informe a hora …", e a 2× o "ao terminar" saía "ao te…".
+      hintMaxLines: 2,
+      errorMaxLines: 3,
+      filled: true,
+      fillColor: Colors.grey.shade100,
+      isDense: true,
+      contentPadding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+      border: line(BorderSide.none),
+      enabledBorder: line(BorderSide.none),
+      focusedBorder: line(BorderSide(color: Colors.blue.shade700, width: 2)),
+      errorBorder: line(error),
+      focusedErrorBorder: line(error),
     );
   }
 
@@ -511,8 +525,11 @@ class _AddIterState extends State<AddIter> {
                 key: const Key('route-when'),
                 rows: [_dateRow(), _timeRow(), _weatherRow()],
               ),
-              const SizedBox(height: 16),
-              _buildContent(),
+              FormSectionLabel(
+                _isNoRoute ? 'A ida' : 'Para os gráficos',
+                trailing: 'Opcional',
+              ),
+              _metricsCard(),
               const SizedBox(height: 24),
               FormPrimaryButton(
                 key: const Key('route-save'),
@@ -897,286 +914,280 @@ class _AddIterState extends State<AddIter> {
     );
   }
 
-  /// O que ainda está no desenho antigo: os opcionais.
-  Widget _buildContent() {
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Opcionais',
-              style: TextStyle(fontSize: 20.0, fontWeight: FontWeight.bold),
+  /// O que alimenta os gráficos — ou, na Sem Rota, só o KM da ida.
+  ///
+  /// Na Sem Rota, pacotes, paradas, bairros e insucessos **somem**: o save não
+  /// grava nenhum deles numa ida sem rota, e mostrar um campo que não vai ser
+  /// gravado é a tela prometendo o que o save não cumpre. Somem sem apagar —
+  /// controllers e listas continuam na `State`, e voltar a Concluído traz tudo
+  /// de volta. Fora da árvore, os validadores deles também não rodam: paradas
+  /// em branco não impedem registrar uma ida que não grava paradas.
+  Widget _metricsCard() {
+    return FormDetailCard(
+      key: const Key('route-metrics'),
+      rows: [
+        _kmRow(),
+        if (_isNoRoute)
+          FormDetailRow(
+            key: const Key('route-no-route-note'),
+            icon: Icons.info_outline,
+            child: Text(
+              'Numa ida sem rota só o KM conta: pacotes, paradas, bairros e '
+              'insucessos não são gravados.',
+              style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
             ),
-            Tooltip(
-              margin: EdgeInsets.symmetric(horizontal: 20.0),
-              message:
-                  'Informações que serviram de métricas se preenchidas corretamente!',
-              child: Icon(Icons.info_outline_rounded, color: Colors.grey[400]),
-            ),
-          ],
-        ),
-        SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade300),
-            borderRadius: BorderRadius.circular(5.0),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(15.0),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('route-km-start'),
-                        controller: kmInicialController,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          hintText: 'KM - Inicial',
-                          prefixIcon: Icon(
-                            Icons.speed,
-                            color: Colors.blue.shade100,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(50),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('route-km-end'),
-                        controller: kmFinalController,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          hintText: 'KM - Final',
-                          prefixIcon: Icon(
-                            Icons.speed,
-                            color: Colors.blue.shade100,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(50),
-                          ),
-                        ),
-                        validator: (value) {
-                          if ((value == null || value.isEmpty) &&
-                              kmInicialController.text.isNotEmpty) {
-                            return 'Por favor, insira o KM final';
-                          }
-                          return null;
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('route-packages'),
-                        controller: pctInicialController,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          hintText: 'Pacotes',
-                          prefixIcon: Icon(
-                            Icons.inventory_2_outlined,
-                            color: Colors.green.shade100,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(50),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('route-stops'),
-                        controller: pctFinalController,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          hintText: 'Paradas',
-                          prefixIcon: Icon(
-                            Icons.location_on_outlined,
-                            color: Colors.red.shade100,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(50),
-                          ),
-                        ),
-                        validator: (value) {
-                          if ((value == null || value.isEmpty) &&
-                              pctInicialController.text.isNotEmpty) {
-                            return 'Por favor, insira o PCT final';
-                          }
-                          return null;
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        key: const Key('route-bairros'),
-                        onTap: () => showBairrosMultiSelect(
-                          context,
-                          bairros,
-                          selectedBairros,
-                          searchBairroController,
-                          // Bairro retirado da rota não pode continuar com
-                          // insucesso atribuído a ele.
-                          (fn) => setState(() {
-                            fn();
-                            _syncInsucessoPorBairro();
-                          }),
-                        ),
-                        borderRadius: BorderRadius.circular(10),
-                        child: Container(
-                          height: 50,
-                          decoration: BoxDecoration(
-                            border: Border.all(color: Colors.grey, width: 1.0),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Icon(
-                                Icons.streetview_outlined,
-                                color: Colors.blue.shade100,
-                              ),
-                              Text(
-                                selectedBairros.isEmpty
-                                    ? 'Bairros'
-                                    : selectedBairros.length > 1
-                                    ? '${selectedBairros.first.substring(0, math.min(20, selectedBairros.first.length))} + ${selectedBairros.length - 1}'
-                                    : '${selectedBairros.first}',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  color: selectedBairros.isEmpty
-                                      ? Colors.grey[600]
-                                      : Colors.black,
-                                ),
-                              ),
-                              const Icon(
-                                Icons.arrow_drop_down,
-                                color: Colors.grey,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 10),
-                Row(
-                  children: [
-                    CupertinoSwitch(
-                      key: const Key('route-failures-switch'),
-                      value: isInsucessoSelected,
-                      onChanged: (bool value) {
-                        setState(() {
-                          isInsucessoSelected = value;
-                          _syncInsucessoPorBairro();
-                        });
-                      },
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Opacity(
-                        // Desativa visualmente o seletor quando o switch estiver desligado
-                        opacity: isInsucessoSelected ? 0.6 : 0.4,
-                        child: Container(
-                          height: 44, // Altura padrão de controles iOS
-                          decoration: BoxDecoration(
-                            color: CupertinoColors.tertiarySystemFill,
-                            borderRadius: BorderRadius.circular(
-                              12,
-                            ), // Curva padrão do iOS
-                          ),
-                          child: Row(
-                            children: [
-                              // Botão Decrementar (-)
-                              CupertinoButton(
-                                key: const Key('route-failures-minus'),
-                                padding: EdgeInsets.zero,
-                                onPressed:
-                                    (isInsucessoSelected && insucessoQnt > 1)
-                                    // Baixar o total corta o excesso já
-                                    // distribuído, a partir do fim.
-                                    ? () => setState(() {
-                                        insucessoQnt--;
-                                        _syncInsucessoPorBairro();
-                                      })
-                                    : null,
-                                child: const Icon(
-                                  CupertinoIcons.minus,
-                                  size: 18,
-                                  color: CupertinoColors.label,
-                                ),
-                              ),
-
-                              // Texto Central
-                              Expanded(
-                                child: Text(
-                                  key: const Key('route-failures-count'),
-                                  isInsucessoSelected
-                                      ? '$insucessoQnt'
-                                      : 'Insucesso',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: isInsucessoSelected
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                    color: isInsucessoSelected
-                                        ? CupertinoColors.label
-                                        : CupertinoColors.secondaryLabel,
-                                  ),
-                                ),
-                              ),
-
-                              // Botão Incrementar (+)
-                              CupertinoButton(
-                                key: const Key('route-failures-plus'),
-                                padding: EdgeInsets.zero,
-                                onPressed:
-                                    (isInsucessoSelected && insucessoQnt < 999)
-                                    ? () => setState(() => insucessoQnt++)
-                                    : null,
-                                child: const Icon(
-                                  CupertinoIcons.plus,
-                                  size: 18,
-                                  color: CupertinoColors.label,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                // Com 0 ou 1 bairro não há distribuição a fazer: sem
-                // bairro não há onde atribuir, e com um só o save já
-                // atribui tudo a ele.
-                if (isInsucessoSelected && selectedBairros.length > 1) ...[
-                  SizedBox(height: 10),
-                  _insucessoBairroField(),
-                ],
-              ],
-            ),
-          ),
-        ),
+          )
+        else ...[
+          _packagesRow(),
+          _bairrosRow(),
+          _failuresRow(),
+          // Com 0 ou 1 bairro não há distribuição a fazer: sem bairro não há
+          // onde atribuir, e com um só o save já atribui tudo a ele.
+          if (isInsucessoSelected && selectedBairros.length > 1)
+            _distributionRow(),
+        ],
       ],
+    );
+  }
+
+  Widget _kmRow() {
+    return FormDetailRow(
+      icon: Icons.speed,
+      label: 'KM do painel',
+      hint: _kmHint,
+      hintKey: const Key('route-km-driven'),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextFormField(
+              key: const Key('route-km-start'),
+              controller: kmInicialController,
+              keyboardType: TextInputType.number,
+              style: FormDetailRow.valueStyle,
+              decoration: _slotDecoration('Inicial'),
+              // A dica dos km rodados acompanha o que se digita.
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextFormField(
+              key: const Key('route-km-end'),
+              controller: kmFinalController,
+              keyboardType: TextInputType.number,
+              style: FormDetailRow.valueStyle,
+              decoration: _slotDecoration('Final'),
+              onChanged: (_) => setState(() {}),
+              validator: (value) {
+                if ((value == null || value.isEmpty) &&
+                    kmInicialController.text.isNotEmpty) {
+                  return 'Informe o KM final';
+                }
+                return null;
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// "63 km rodados" — ou, quando o final não passa do inicial, o aviso em vez
+  /// de um número negativo. Pega na hora um 12.880 digitado no lugar de
+  /// 128.800. O save não muda: grava o que foi digitado, como sempre gravou.
+  String? get _kmHint {
+    final start = _parseKm(kmInicialController.text);
+    final end = _parseKm(kmFinalController.text);
+    if (start == null || end == null) return null;
+
+    final driven = end - start;
+    if (driven <= 0) return 'O KM final não passa do inicial';
+
+    // Só aqui se arredonda: a diferença de dois decimais traz ruído de ponto
+    // flutuante (48273,3 − 48210 = 63,30000000000291), e isto só se mostra.
+    final tenths = (driven * 10).round() / 10;
+    return '${_kmText(tenths)} km rodados';
+  }
+
+  /// O KM digitado, com vírgula ou ponto — a mesma leitura do save.
+  static double? _parseKm(String text) =>
+      double.tryParse(text.replaceAll(',', '.'));
+
+  /// O KM como se digita: 48210, e não "48210.0"; 48273,5 com vírgula.
+  ///
+  /// **Exato**, nunca arredondado: o campo reabre com o que está gravado, e
+  /// salvar sem tocar em nada não pode trocar o número. Zero reabre vazio —
+  /// o save grava `0.0` quando o campo fica em branco, e reabrir "0" diria
+  /// que alguém digitou um hodômetro zerado.
+  static String _kmText(double? km) {
+    if (km == null || km == 0) return '';
+    if (km == km.roundToDouble()) return km.toInt().toString();
+    return km.toString().replaceAll('.', ',');
+  }
+
+  Widget _packagesRow() {
+    return FormDetailRow(
+      icon: Icons.inventory_2_outlined,
+      label: 'Pacotes e paradas',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextFormField(
+              key: const Key('route-packages'),
+              controller: pctInicialController,
+              keyboardType: TextInputType.number,
+              style: FormDetailRow.valueStyle,
+              decoration: _slotDecoration('Pacotes'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextFormField(
+              key: const Key('route-stops'),
+              controller: pctFinalController,
+              keyboardType: TextInputType.number,
+              style: FormDetailRow.valueStyle,
+              decoration: _slotDecoration('Paradas'),
+              validator: (value) {
+                if ((value == null || value.isEmpty) &&
+                    pctInicialController.text.isNotEmpty) {
+                  return 'Informe as paradas';
+                }
+                return null;
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bairrosRow() {
+    return FormDetailRow(
+      key: const Key('route-bairros'),
+      icon: Icons.map_outlined,
+      label: 'Bairros',
+      value: selectedBairros.isEmpty
+          ? 'Escolher os bairros'
+          : bairrosLine(selectedBairros),
+      muted: selectedBairros.isEmpty,
+      onTap: () => showBairrosMultiSelect(
+        context,
+        bairros,
+        selectedBairros,
+        searchBairroController,
+        // Bairro retirado da rota não pode continuar com insucesso atribuído
+        // a ele.
+        (fn) => setState(() {
+          fn();
+          _syncInsucessoPorBairro();
+        }),
+      ),
+    );
+  }
+
+  /// A quantidade e o contador, numa linha só.
+  Widget _failuresRow() {
+    final count = insucessoQnt;
+
+    return FormDetailRow(
+      icon: Icons.assignment_return_outlined,
+      label: 'Insucessos',
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              switch (count) {
+                0 => 'Nenhum',
+                1 => '1 pacote',
+                _ => '$count pacotes',
+              },
+              key: const Key('route-failures-label'),
+              style: count == 0
+                  ? FormDetailRow.valueStyle.copyWith(
+                      color: Colors.grey.shade500,
+                    )
+                  : FormDetailRow.valueStyle,
+            ),
+          ),
+          _stepButton(
+            key: const Key('route-failures-minus'),
+            icon: Icons.remove,
+            tooltip: 'Um insucesso a menos',
+            // Baixar o total corta o excesso já distribuído, a partir do fim;
+            // chegar a zero apaga a distribuição.
+            onPressed: count > 0
+                ? () => setState(() {
+                    insucessoQnt--;
+                    _syncInsucessoPorBairro();
+                  })
+                : null,
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 36),
+            child: Text(
+              '$count',
+              key: const Key('route-failures-count'),
+              textAlign: TextAlign.center,
+              style: FormDetailRow.valueStyle,
+            ),
+          ),
+          _stepButton(
+            key: const Key('route-failures-plus'),
+            icon: Icons.add,
+            tooltip: 'Um insucesso a mais',
+            onPressed: count < 999
+                ? () => setState(() => insucessoQnt++)
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _stepButton({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) {
+    return IconButton(
+      key: key,
+      onPressed: onPressed,
+      tooltip: tooltip,
+      icon: Icon(icon, size: 18),
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.blue.shade50,
+        foregroundColor: Colors.blue.shade700,
+        disabledBackgroundColor: Colors.grey.shade100,
+        disabledForegroundColor: Colors.grey.shade400,
+      ),
+    );
+  }
+
+  /// Fechada, a linha já diz o andamento — distribuir tudo é opcional, e o que
+  /// sobrar continua sendo rateado pelo gráfico.
+  Widget _distributionRow() {
+    final left = remainingFailures(insucessoQnt, insucessoPorBairro);
+    final distributed = insucessoQnt - left;
+
+    return FormDetailRow(
+      key: const Key('route-failures-where'),
+      icon: Icons.wrong_location_outlined,
+      label: 'Onde foram os insucessos',
+      value: distributed == 0
+          ? 'Distribuir pelos bairros'
+          : '$distributed de $insucessoQnt distribuídos',
+      muted: distributed == 0,
+      onTap: () => showInsucessoBairroSelect(
+        context,
+        selectedBairros,
+        insucessoPorBairro,
+        insucessoQnt,
+        setState,
+      ),
     );
   }
 
@@ -1247,56 +1258,6 @@ class _AddIterState extends State<AddIter> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// Campo que abre a distribuição dos insucessos entre os bairros da rota.
-  ///
-  /// Fechado, ele já diz o andamento — distribuir tudo é opcional, e o que
-  /// sobrar continua sendo rateado pelo gráfico.
-  Widget _insucessoBairroField() {
-    final left = remainingFailures(insucessoQnt, insucessoPorBairro);
-    final distributed = insucessoQnt - left;
-
-    return InkWell(
-      key: const Key('route-failures-where'),
-      onTap: () => showInsucessoBairroSelect(
-        context,
-        selectedBairros,
-        insucessoPorBairro,
-        insucessoQnt,
-        setState,
-      ),
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        height: 50,
-        decoration: BoxDecoration(
-          border: Border.all(color: Colors.grey, width: 1.0),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Icon(Icons.wrong_location_outlined, color: Colors.orange.shade200),
-            Expanded(
-              child: Text(
-                distributed == 0
-                    ? 'Onde foram os insucessos?'
-                    : '$distributed de $insucessoQnt distribuídos',
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 16,
-                  color: distributed == 0 ? Colors.grey[600] : Colors.black,
-                ),
-              ),
-            ),
-            const Icon(Icons.arrow_drop_down, color: Colors.grey),
-          ],
-        ),
       ),
     );
   }

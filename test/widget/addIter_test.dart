@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -80,6 +79,11 @@ Future<void> _pump(
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
+  // Desmonta o que houver antes: um `MaterialApp` novo por cima do anterior
+  // reaproveita a `State` da tela montada, e o `initState` — que preenche o
+  // formulário com a [route] — não roda de novo. Um teste que monta duas vezes
+  // achava que reabria a rota gravada e estava olhando a tela de antes.
+  await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(
     MaterialApp(
       home: AddIter(
@@ -158,27 +162,12 @@ Future<void> _type(WidgetTester tester, String key, String text) async {
   await tester.pump();
 }
 
-/// Leva o insucesso até [count]; 0 desliga.
-///
-/// Na tela de hoje são dois controles, o interruptor e o contador; o
-/// redesenho os junta num só. Só este ajudante sabe disso.
+/// Leva o insucesso até [count] pelo contador; 0 é nenhum.
 Future<void> _setFailures(WidgetTester tester, int count) async {
-  bool isOn() =>
-      tester.widget<CupertinoSwitch>(_key('route-failures-switch')).value;
   int current() =>
-      int.tryParse(tester.widget<Text>(_key('route-failures-count')).data!) ??
-      0;
+      int.parse(tester.widget<Text>(_key('route-failures-count')).data!);
 
-  await tester.ensureVisible(_key('route-failures-switch'));
-  if (count == 0) {
-    if (isOn()) await tester.tap(_key('route-failures-switch'));
-    await tester.pumpAndSettle();
-    return;
-  }
-  if (!isOn()) {
-    await tester.tap(_key('route-failures-switch'));
-    await tester.pumpAndSettle();
-  }
+  await tester.ensureVisible(_key('route-failures-count'));
   while (current() < count) {
     await tester.tap(_key('route-failures-plus'));
     await tester.pump();
@@ -840,7 +829,7 @@ void main() {
       await _tapSave(tester);
 
       expect(gravacao.chamadas, 0);
-      expect(find.text('Por favor, insira o KM final'), findsOneWidget);
+      expect(find.text('Informe o KM final'), findsOneWidget);
     });
 
     testWidgets('pacotes sem paradas não grava', (tester) async {
@@ -851,7 +840,7 @@ void main() {
       await _tapSave(tester);
 
       expect(gravacao.chamadas, 0);
-      expect(find.text('Por favor, insira o PCT final'), findsOneWidget);
+      expect(find.text('Informe as paradas'), findsOneWidget);
     });
   });
 
@@ -1167,21 +1156,27 @@ void main() {
       expect(duration(tester), '4h de rota · termina no dia seguinte');
     });
 
-    // A caixa do início tem meia largura, e o erro numa linha só saía
-    // "Informe a hora …". O texto inteiro existe no widget mesmo cortado, então
-    // o que se testa é a causa: o erro pode quebrar.
-    testWidgets('o erro da hora de início pode quebrar a linha', (
-      tester,
-    ) async {
+    // As caixas têm meia largura. Numa linha só, o erro do início saía
+    // "Informe a hora …" e, a 2×, a dica do fim saía "ao te…". O texto inteiro
+    // existe no widget mesmo cortado, então o que se testa é a causa: os dois
+    // podem quebrar, em todas as caixas.
+    testWidgets('erro e dica das caixas podem quebrar a linha', (tester) async {
       await _pump(tester);
 
-      final field = tester.widget<TextField>(
-        find.descendant(
-          of: _key('route-start'),
-          matching: find.byType(TextField),
-        ),
-      );
-      expect(field.decoration!.errorMaxLines, greaterThan(1));
+      for (final key in [
+        'route-start',
+        'route-end',
+        'route-km-start',
+        'route-km-end',
+        'route-packages',
+        'route-stops',
+      ]) {
+        final field = tester.widget<TextField>(
+          find.descendant(of: _key(key), matching: find.byType(TextField)),
+        );
+        expect(field.decoration!.errorMaxLines, greaterThan(1), reason: key);
+        expect(field.decoration!.hintMaxLines, greaterThan(1), reason: key);
+      }
     });
 
     testWidgets('sem fim, não há duração a dizer', (tester) async {
@@ -1258,6 +1253,230 @@ void main() {
       await _pump(tester, route: _concluida());
 
       expect(weatherText(tester), 'Não registrado');
+    });
+  });
+
+  group('para os gráficos', () {
+    NewRouteModal measured({
+      double? kmInitial,
+      double? kmFinal,
+      List<String> bairros = const [],
+      bool? isInsucesso,
+      int? insucessoQnt,
+    }) => NewRouteModal(
+      id: 'r1',
+      company: Company.mercadolivre,
+      dateRoute: '15/06/2026',
+      weekday: 1,
+      status: StatusRoute.concluido,
+      value: 250,
+      kmInitial: kmInitial,
+      kmFinal: kmFinal,
+      adress: bairros,
+      isInsucesso: isInsucesso,
+      insucessoQnt: insucessoQnt,
+      startAt: DateTime(2026, 6, 15, 8),
+      createdAt: '2026-06-15T08:00:00.000',
+    );
+
+    String field(WidgetTester tester, String key) =>
+        tester.widget<TextFormField>(_key(key)).controller!.text;
+
+    String? kmHint(WidgetTester tester) {
+      final found = _key('route-km-driven');
+      return found.evaluate().isEmpty ? null : tester.widget<Text>(found).data;
+    }
+
+    String failuresLabel(WidgetTester tester) =>
+        tester.widget<Text>(_key('route-failures-label')).data!;
+
+    testWidgets('o KM reabre como se digita, sem ".0"', (tester) async {
+      await _pump(tester, route: measured(kmInitial: 48210, kmFinal: 48273.5));
+
+      expect(field(tester, 'route-km-start'), '48210');
+      expect(field(tester, 'route-km-end'), '48273,5');
+      expect(kmHint(tester), '63,5 km rodados');
+    });
+
+    // Reabrir arredondado trocaria o número ao salvar sem tocar em nada.
+    testWidgets('salvar sem tocar mantém o KM exato', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(
+        tester,
+        route: measured(kmInitial: 48210.25, kmFinal: 48273.75),
+        saver: gravacao.call,
+      );
+
+      await _tapSave(tester);
+
+      expect(gravacao.route!.kmInitial, 48210.25);
+      expect(gravacao.route!.kmFinal, 48273.75);
+    });
+
+    // O save grava 0.0 quando o campo fica em branco: reabrir "0" diria que
+    // alguém digitou um hodômetro zerado.
+    testWidgets('KM zero reabre vazio, e volta zero', (tester) async {
+      final gravacao = _Gravacao();
+      await _pump(
+        tester,
+        route: measured(kmInitial: 0, kmFinal: 0),
+        saver: gravacao.call,
+      );
+
+      expect(field(tester, 'route-km-start'), '');
+      expect(field(tester, 'route-km-end'), '');
+      expect(kmHint(tester), isNull);
+
+      await _tapSave(tester);
+
+      expect(gravacao.route!.kmInitial, 0);
+      expect(gravacao.route!.kmFinal, 0);
+    });
+
+    testWidgets('os km rodados acompanham o que se digita', (tester) async {
+      await _pump(tester, route: _concluida());
+
+      await _type(tester, 'route-km-start', '48210');
+      await _type(tester, 'route-km-end', '48273');
+      expect(kmHint(tester), '63 km rodados');
+
+      // 4827 no lugar de 48273: o aviso, nunca "-43383 km".
+      await _type(tester, 'route-km-end', '4827');
+      expect(kmHint(tester), 'O KM final não passa do inicial');
+    });
+
+    testWidgets('os bairros por extenso', (tester) async {
+      await _pump(
+        tester,
+        route: measured(bairros: ['Aldeota', 'Meireles', 'Varjota']),
+      );
+
+      expect(
+        find.descendant(
+          of: _key('route-bairros'),
+          matching: find.text('Aldeota, Meireles e Varjota'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('sem bairro, o convite para escolher', (tester) async {
+      await _pump(tester);
+
+      expect(
+        find.descendant(
+          of: _key('route-bairros'),
+          matching: find.text('Escolher os bairros'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a rota nova não tem insucesso, e o − não desce de zero', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      expect(failuresLabel(tester), 'Nenhum');
+      expect(
+        tester.widget<IconButton>(_key('route-failures-minus')).onPressed,
+        isNull,
+      );
+
+      await _setFailures(tester, 1);
+      expect(failuresLabel(tester), '1 pacote');
+      await _setFailures(tester, 2);
+      expect(failuresLabel(tester), '2 pacotes');
+    });
+
+    testWidgets('com insucesso e sem quantidade, reabre com 1', (tester) async {
+      await _pump(tester, route: measured(isInsucesso: true));
+
+      expect(failuresLabel(tester), '1 pacote');
+    });
+
+    testWidgets('sem insucesso reabre com nenhum, qualquer quantidade', (
+      tester,
+    ) async {
+      await _pump(tester, route: measured(isInsucesso: false, insucessoQnt: 5));
+
+      expect(failuresLabel(tester), 'Nenhum');
+    });
+
+    testWidgets('com um bairro só não há o que distribuir', (tester) async {
+      // _concluida: um bairro só, três insucessos.
+      await _pump(tester, route: _concluida());
+
+      expect(_key('route-failures-where'), findsNothing);
+    });
+
+    testWidgets('a distribuição só aparece com insucesso e dois bairros', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        route: measured(
+          bairros: ['Aldeota', 'Meireles'],
+          isInsucesso: true,
+          insucessoQnt: 2,
+        ),
+      );
+      expect(_key('route-failures-where'), findsOneWidget);
+
+      await _setFailures(tester, 0);
+      expect(_key('route-failures-where'), findsNothing);
+    });
+
+    testWidgets('na Sem Rota o cartão vira "A ida" e mostra só o KM', (
+      tester,
+    ) async {
+      await _pump(tester, route: _concluida());
+      expect(find.text('PARA OS GRÁFICOS'), findsOneWidget);
+
+      await _pickStatus(tester, StatusRoute.semRota);
+
+      expect(find.text('A IDA'), findsOneWidget);
+      expect(_key('route-km-start'), findsOneWidget);
+      expect(_key('route-no-route-note'), findsOneWidget);
+      for (final key in [
+        'route-packages',
+        'route-stops',
+        'route-bairros',
+        'route-failures-count',
+      ]) {
+        expect(_key(key), findsNothing, reason: '$key continua na Sem Rota');
+      }
+    });
+
+    // Esconder não é apagar: quem trocou de status por engano volta e
+    // encontra o que tinha.
+    testWidgets('voltar da Sem Rota traz de volta o que estava digitado', (
+      tester,
+    ) async {
+      await _pump(tester, route: _concluida());
+
+      await _pickStatus(tester, StatusRoute.semRota);
+      await _pickStatus(tester, StatusRoute.concluido);
+
+      expect(field(tester, 'route-packages'), '120');
+      expect(field(tester, 'route-stops'), '45');
+      expect(failuresLabel(tester), '3 pacotes');
+    });
+
+    // O save não grava paradas numa ida sem rota; exigir que estejam
+    // preenchidas seria barrar o registro por um campo que vai ser descartado.
+    testWidgets('na Sem Rota, paradas em branco não impedem salvar', (
+      tester,
+    ) async {
+      final gravacao = _Gravacao();
+      await _pump(tester, route: _concluida(), saver: gravacao.call);
+
+      await _type(tester, 'route-stops', '');
+      await _pickStatus(tester, StatusRoute.semRota);
+      await _tapSave(tester);
+
+      expect(gravacao.chamadas, 1);
+      expect(gravacao.route!.status, StatusRoute.semRota);
     });
   });
 }
