@@ -40,20 +40,10 @@ Vehicle _vehicle({
   );
 }
 
-Future<void> _pump(
-  WidgetTester tester,
-  Vehicle vehicle, {
-  bool isActive = false,
-  VoidCallback? onTap,
-}) {
-  return tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: VehicleCard(vehicle: vehicle, isActive: isActive, onTap: onTap),
-      ),
-    ),
-  );
-}
+/// Um veículo como a lista o desenha entre os outros: a miniatura dentro da
+/// linha, que é onde uma imagem quebrada derrubaria a tela.
+Future<void> _pump(WidgetTester tester, Vehicle vehicle) =>
+    _pumpPiece(tester, VehicleRow(vehicle: vehicle));
 
 String _text(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data!;
@@ -95,69 +85,30 @@ Future<void> _pumpPiece(WidgetTester tester, Widget piece) {
 }
 
 void main() {
-  testWidgets('mostra apelido, ficha e taxa', (tester) async {
-    await _pump(tester, _vehicle());
+  group('vehicleListLine — a ficha da lista', () {
+    test('marca, modelo, ano e combustível', () {
+      expect(
+        vehicleListLine(_vehicle()),
+        'Fiat Fiorino Endurance 1.3 · 2020 · Flex',
+      );
+    });
 
-    expect(_text(tester, 'vehicle-card-name'), 'Fiorino do trabalho');
-    expect(
-      _text(tester, 'vehicle-card-subtitle'),
-      'Fiat Fiorino Endurance 1.3 · 2020',
-    );
-    expect(_text(tester, 'vehicle-card-rate'), 'R\$ 0,8193 /km');
-  });
-
-  testWidgets('sem apelido cai no modelo', (tester) async {
-    await _pump(tester, _vehicle(nickname: null));
-
-    expect(_text(tester, 'vehicle-card-name'), 'Fiorino Endurance 1.3');
-  });
-
-  testWidgets('a sigla da FIPE não aparece para o usuário', (tester) async {
     // A FIPE devolve "VW - VolksWagen"; ninguém chama o carro assim.
-    await _pump(
-      tester,
-      _vehicle(brandName: 'VW - VolksWagen', modelName: 'Saveiro 1.6'),
-    );
+    test('a sigla da FIPE não aparece para o usuário', () {
+      expect(
+        vehicleListLine(
+          _vehicle(brandName: 'VW - VolksWagen', modelName: 'Saveiro 1.6'),
+        ),
+        'VolksWagen Saveiro 1.6 · 2020 · Flex',
+      );
+    });
 
-    expect(
-      _text(tester, 'vehicle-card-subtitle'),
-      'VolksWagen Saveiro 1.6 · 2020',
-    );
-  });
-
-  testWidgets('sem ano não deixa um " · " solto', (tester) async {
-    await _pump(tester, _vehicle(year: null));
-
-    expect(
-      _text(tester, 'vehicle-card-subtitle'),
-      'Fiat Fiorino Endurance 1.3',
-    );
-  });
-
-  testWidgets('taxa incalculável mostra — e não um custo menor', (
-    tester,
-  ) async {
-    await _pump(tester, _vehicle(consumption: null));
-
-    expect(_text(tester, 'vehicle-card-rate'), '—');
-  });
-
-  testWidgets('selo EM USO só aparece no ativo', (tester) async {
-    await _pump(tester, _vehicle(), isActive: true);
-    expect(find.byKey(const Key('vehicle-card-active')), findsOneWidget);
-
-    await _pump(tester, _vehicle());
-    expect(find.byKey(const Key('vehicle-card-active')), findsNothing);
-  });
-
-  testWidgets('toque avisa quem montou o card', (tester) async {
-    var tapped = 0;
-    await _pump(tester, _vehicle(), onTap: () => tapped++);
-
-    await tester.tap(find.byType(VehicleCard));
-    await tester.pump();
-
-    expect(tapped, 1);
+    test('sem ano não deixa um " · " solto', () {
+      expect(
+        vehicleListLine(_vehicle(year: null)),
+        'Fiat Fiorino Endurance 1.3 · Flex',
+      );
+    });
   });
 
   group('VehicleThumb — a precedência da imagem', () {
@@ -408,48 +359,6 @@ void main() {
     });
   });
 
-  testWidgets('o card mostra a linha de consumo', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: VehicleCard(
-            vehicle: _vehicle(consumption: 10),
-            economy: {
-              SupplyFuel.gasolina: (
-                economy: (
-                  fuel: SupplyFuel.gasolina,
-                  kmPerLiter: 10.96,
-                  km: 800,
-                  liters: 73,
-                  fills: 3,
-                ),
-                gap: null,
-                missing: 0,
-              ),
-            },
-          ),
-        ),
-      ),
-    );
-
-    expect(
-      tester
-          .widget<Text>(find.byKey(const Key('vehicle-card-consumption')))
-          .data,
-      '10,00 km/l no cadastro · 10,96 medido',
-    );
-  });
-
-  testWidgets('sem economia, o card não desenha a linha vazia', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: VehicleCard(vehicle: _vehicle(consumption: null))),
-      ),
-    );
-
-    expect(find.byKey(const Key('vehicle-card-consumption')), findsNothing);
-  });
-
   group('VehicleCostSummary — o custo e o que ficou fora dele', () {
     testWidgets('o custo por km e a rota de 50 km', (tester) async {
       await _pumpPiece(tester, VehicleCostSummary(vehicle: _vehicle()));
@@ -587,6 +496,17 @@ void main() {
         expect(text.overflow, isNull, reason: key);
       }
     });
+
+    testWidgets('sem consumo nem abastecimento, nenhuma linha vazia', (
+      tester,
+    ) async {
+      await _pumpPiece(
+        tester,
+        VehicleHeadCard(vehicle: _vehicle(consumption: null)),
+      );
+
+      expect(find.byKey(const Key('vehicle-card-consumption')), findsNothing);
+    });
   });
 
   group('VehicleRow — um dos outros veículos', () {
@@ -690,6 +610,23 @@ void main() {
         find.byKey(const Key('vehicle-card-name')),
       );
       expect(name.dx - row.dx, VehicleRow.textInset);
+    });
+
+    testWidgets('sem apelido cai no modelo', (tester) async {
+      await _pumpPiece(tester, VehicleRow(vehicle: _vehicle(nickname: null)));
+
+      expect(_text(tester, 'vehicle-card-name'), 'Fiorino Endurance 1.3');
+    });
+
+    testWidgets('sem consumo nem abastecimento, nenhuma linha vazia', (
+      tester,
+    ) async {
+      await _pumpPiece(
+        tester,
+        VehicleRow(vehicle: _vehicle(consumption: null)),
+      );
+
+      expect(find.byKey(const Key('vehicle-card-consumption')), findsNothing);
     });
   });
 }

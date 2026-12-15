@@ -39,7 +39,7 @@ lib/
 
 File names are camelCase (`addIter.dart`, `newRouteModal.dart`), not Dart's usual snake_case. Follow the existing convention rather than mixing styles.
 
-Widgets in `lib/widget/` are top-level functions when they *show* something (`showNotification`, `showCupertinoDatePicker`, `showBairrosMultiSelect`, `showFipePicker`) and `StatelessWidget`/`StatefulWidget` subclasses when they are a *piece of a screen* (`RouteCard`, `VehicleCard`, `PartsEditor`). `showBairrosMultiSelect` takes the caller's `setState` so the sheet can refresh the parent screen.
+Widgets in `lib/widget/` are top-level functions when they *show* something (`showNotification`, `showCupertinoDatePicker`, `showBairrosMultiSelect`, `showFipePicker`) and `StatelessWidget`/`StatefulWidget` subclasses when they are a *piece of a screen* (`RouteCard`, `VehicleRow`, `PartsEditor`). `showBairrosMultiSelect` takes the caller's `setState` so the sheet can refresh the parent screen.
 
 State is plain `setState` in `StatefulWidget`s — there is no state-management package.
 

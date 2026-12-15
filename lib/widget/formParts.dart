@@ -492,9 +492,14 @@ Future<Vehicle?> pickFormVehicle(
 /// Divisória **entre** as linhas, recuada até o texto, e nenhuma depois da
 /// última — a borda do cartão já fecha.
 class FormDetailCard extends StatelessWidget {
-  const FormDetailCard({super.key, required this.rows});
+  const FormDetailCard({super.key, required this.rows, this.indent = 64});
 
   final List<Widget> rows;
+
+  /// Até onde a divisória recua: o começo do texto das linhas. 64 é o da
+  /// [FormDetailRow]; a lista de veículos, com a miniatura maior, passa o
+  /// seu.
+  final double indent;
 
   @override
   Widget build(BuildContext context) {
@@ -521,7 +526,7 @@ class FormDetailCard extends StatelessWidget {
           children: [
             for (var i = 0; i < rows.length; i++) ...[
               if (i > 0)
-                Divider(height: 1, indent: 64, color: Colors.grey.shade200),
+                Divider(height: 1, indent: indent, color: Colors.grey.shade200),
               rows[i],
             ],
           ],

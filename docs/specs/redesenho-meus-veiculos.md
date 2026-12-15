@@ -226,11 +226,24 @@ test/widget/vehicleCard_test.dart    os testes do card viram os da cabeça e
     testes; quatro mutações quebraram o seu (tirar o aviso do resumo quebra
     também dois do cadastro). O `VehicleCard` fica até a tarefa 3, que
     troca a tela.
-- [ ] **3. A tela no desenho novo**
+- [x] **3. A tela no desenho novo**
   - Aceite: a cabeça, o cartão "Outros veículos", o deslizar em todos e a
     pílula "Editar".
   - Verificar: `vehiclesScreen_test` atualizado; mutações; quadros.
-  - Arquivos: `vehiclesScreen.dart`, `vehiclesScreen_test.dart`.
+  - Arquivos: `vehiclesScreen.dart`, `vehiclesScreen_test.dart`; e, com a
+    saída do `VehicleCard`, `vehicleCard.dart`, `vehicleCard_test.dart`,
+    `formParts.dart` (o recuo) e uma linha do `CLAUDE.md`.
+  - Feito: os 17 testes da tarefa 1 passaram no desenho novo sem mudar uma
+    linha; o de ordem foi trocado por um que põe o em uso no meio ("CG,
+    Fit, Dolphin"), porque passava só por o em uso ser o primeiro. O
+    cartão é o `FormDetailCard`, que ganhou `indent` (64 por padrão) para a
+    divisória recuar até o texto da linha (`VehicleRow.textInset`, 70). O
+    `VehicleCard` saiu; dos testes dele, os que as peças novas não cobriam
+    foram para elas (a sigla da FIPE, o ano ausente, o apelido ausente, a
+    linha de consumo vazia), e os três da miniatura passaram a montá-la
+    dentro da `VehicleRow`. 6 testes novos na tela; quatro mutações
+    quebraram o seu: a cabeça sem deslizar, o "Editar" abrindo o cadastro
+    vazio, o em uso repetido no cartão, a divisória no recuo padrão.
 - [ ] **4. Quadros, aparelho e documentação**
   - Aceite: quadros a 1×, 1,3× e 2×; o iPhone; o `CLAUDE.md`; status desta
     spec.

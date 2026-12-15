@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/vehiclesScreen.dart';
+import 'package:iter/widget/formParts.dart';
+import 'package:iter/widget/vehicleCard.dart';
 
 Vehicle _vehicle(
   String id,
@@ -12,6 +14,7 @@ Vehicle _vehicle(
   VehicleType type = VehicleType.carro,
   FuelType fuel = FuelType.flex,
   double? consumption = 10,
+  List<MaintenancePart>? parts,
 }) {
   return Vehicle(
     id: id,
@@ -25,13 +28,22 @@ Vehicle _vehicle(
     fuel: fuel,
     fuelPrice: 7,
     consumption: consumption,
-    parts: Vehicle.defaultParts(type, fuel: fuel),
+    parts: parts ?? Vehicle.defaultParts(type, fuel: fuel),
     createdAt: '2026-01-01T00:00:00.000',
   );
 }
 
 final _fit = _vehicle('v1', 'Fit');
 final _cg = _vehicle('v2', 'CG', type: VehicleType.moto);
+final _dolphin = _vehicle('v3', 'Dolphin', fuel: FuelType.eletrico);
+
+/// O Pneu sem preço: R$ 0,04/km que ficam fora da conta.
+List<MaintenancePart> _tyreWithoutPrice() => [
+  for (final part in Vehicle.defaultParts(VehicleType.carro))
+    part.name == 'Pneu'
+        ? const MaintenancePart(name: 'Pneu', lifeKm: 50000, quantity: 4)
+        : part,
+];
 
 Supply _fill(String id, double odometer, double liters) {
   return Supply(
@@ -98,14 +110,22 @@ Finder _active() => find.byKey(const Key('vehicle-card-active'));
 
 void main() {
   group('o que a lista mostra', () {
-    testWidgets('um card por veículo, na ordem que chegou', (tester) async {
-      await _pump(tester);
+    // O em uso no meio da lista sobe para a cabeça; os outros guardam a
+    // ordem em que chegaram, sem ele repetido.
+    testWidgets('o em uso em cima, os outros na ordem que chegaram', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        vehicles: Stream.value([_fit, _cg, _dolphin]),
+        activeId: 'v2',
+      );
 
       final names = tester
           .widgetList<Text>(find.byKey(const Key('vehicle-card-name')))
           .map((text) => text.data)
           .toList();
-      expect(names, ['Fit', 'CG']);
+      expect(names, ['CG', 'Fit', 'Dolphin']);
     });
 
     testWidgets('o em uso é o do perfil', (tester) async {
@@ -308,6 +328,92 @@ void main() {
 
       expect(calls.deleted, ['v2']);
       await _flushToast(tester);
+    });
+  });
+
+  group('a cabeça e o cartão', () {
+    testWidgets('o em uso na cabeça, os outros no cartão branco', (
+      tester,
+    ) async {
+      await _pump(tester, vehicles: Stream.value([_fit, _cg, _dolphin]));
+
+      final head = find.byType(VehicleHeadCard);
+      expect(
+        find.descendant(of: head, matching: find.text('Fit')),
+        findsOneWidget,
+      );
+      final card = find.byKey(const Key('vehicles-others'));
+      expect(
+        find.descendant(of: card, matching: find.byType(VehicleRow)),
+        findsNWidgets(2),
+      );
+      expect(find.text('OUTROS VEÍCULOS'), findsOneWidget);
+      expect(find.text('Toque para usar'), findsOneWidget);
+    });
+
+    testWidgets('com um veículo só, a cabeça fica sozinha', (tester) async {
+      await _pump(tester, vehicles: Stream.value([_fit]));
+
+      expect(find.byType(VehicleHeadCard), findsOneWidget);
+      expect(find.byKey(const Key('vehicles-others')), findsNothing);
+      expect(find.text('OUTROS VEÍCULOS'), findsNothing);
+    });
+
+    testWidgets('"Editar" abre o cadastro do veículo em uso', (tester) async {
+      final calls = await _pump(tester, activeId: 'v2');
+
+      await tester.tap(find.byKey(const Key('vehicle-head-edit')));
+      await tester.pumpAndSettle();
+
+      expect(calls.opened, [_cg]);
+    });
+
+    // A cabeça desliza como as linhas: é por aí que se exclui o em uso.
+    testWidgets('a cabeça também desliza, e exclui o em uso', (tester) async {
+      final calls = await _pump(tester);
+      await _reveal(tester, 'v1');
+
+      expect(find.byKey(const ValueKey('veiculo-editar-v1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('veiculo-excluir-v1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Excluir veículo?'), findsOneWidget);
+      await tester.tap(find.text('Excluir'));
+      await tester.pump();
+
+      expect(calls.deleted, ['v1']);
+      await _flushToast(tester);
+    });
+
+    // Hoje a lista mostrava o custo menor sem dizer por quê.
+    testWidgets('peça sem preço: a cabeça e a linha avisam', (tester) async {
+      await _pump(
+        tester,
+        vehicles: Stream.value([
+          _vehicle('v1', 'Fit', parts: _tyreWithoutPrice()),
+          _vehicle('v2', 'Strada', parts: _tyreWithoutPrice()),
+        ]),
+      );
+
+      expect(find.text('Fora da conta, faltam dados: Pneu'), findsOneWidget);
+      expect(find.text('Fora da conta: Pneu'), findsOneWidget);
+    });
+
+    testWidgets('a divisória do cartão recua até o texto das linhas', (
+      tester,
+    ) async {
+      await _pump(tester, vehicles: Stream.value([_fit, _cg, _dolphin]));
+
+      final card = tester.widget<FormDetailCard>(
+        find.byKey(const Key('vehicles-others')),
+      );
+      expect(card.indent, VehicleRow.textInset);
+      final divider = tester.widget<Divider>(
+        find.descendant(
+          of: find.byKey(const Key('vehicles-others')),
+          matching: find.byType(Divider),
+        ),
+      );
+      expect(divider.indent, VehicleRow.textInset);
     });
   });
 }

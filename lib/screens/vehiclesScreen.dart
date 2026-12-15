@@ -8,6 +8,7 @@ import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/addVehicle.dart';
+import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/glassNavBar.dart' show GlassCircleButton;
 import 'package:iter/widget/iconSlideAction.dart';
 import 'package:iter/widget/notificationPush.dart';
@@ -245,58 +246,87 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     );
   }
 
+  /// O veículo em uso na cabeça azul; os outros no cartão branco embaixo,
+  /// na ordem em que chegaram. Com um só, a cabeça fica sozinha.
   Widget _cards(
     List<Vehicle> vehicles,
     Vehicle? active,
     List<Supply>? supplies,
   ) {
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-      itemCount: vehicles.length,
-      itemBuilder: (context, index) {
-        final vehicle = vehicles[index];
+    Map<SupplyFuel, EconomyResult>? economyOf(Vehicle vehicle) =>
+        supplies == null
+        ? null
+        : measuredEconomy(supplies, vehicleId: vehicle.id);
+    final others = [
+      for (final vehicle in vehicles)
+        if (vehicle.id != active?.id) vehicle,
+    ];
 
-        // O espaçamento fica fora do Slidable, senão as ações herdam a
-        // altura do card + espaço e ficam maiores que ele.
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Slidable(
-            key: ValueKey(vehicle.id),
-            // O mesmo gesto das rotas e do extrato de gastos, com o mesmo
-            // `iconSlideAction`: só o ícone, sem bloco colorido. Esta lista era
-            // a última com o retângulo cheio e rótulo, e a diferença lia como
-            // outro controle.
-            endActionPane: ActionPane(
-              motion: const DrawerMotion(),
-              extentRatio: 0.32,
-              children: [
-                iconSlideAction(
-                  keyName: 'veiculo-editar-${vehicle.id}',
-                  onPressed: () => _openForm(vehicle),
-                  icon: Icons.edit_outlined,
-                  color: Colors.blue.shade600,
-                  tooltip: 'Editar',
-                ),
-                iconSlideAction(
-                  keyName: 'veiculo-excluir-${vehicle.id}',
-                  onPressed: () => _confirmDelete(vehicle),
-                  icon: Icons.delete_outline,
-                  color: Colors.red.shade600,
-                  tooltip: 'Excluir',
-                ),
-              ],
-            ),
-            child: VehicleCard(
-              vehicle: vehicle,
-              isActive: vehicle.id == active?.id,
-              onTap: () => _setActive(vehicle, active?.id),
-              economy: supplies == null
-                  ? null
-                  : measuredEconomy(supplies, vehicleId: vehicle.id),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+      children: [
+        if (active != null)
+          _slidable(
+            active,
+            VehicleHeadCard(
+              vehicle: active,
+              economy: economyOf(active),
+              onEdit: () => _openForm(active),
             ),
           ),
-        );
-      },
+        if (others.isNotEmpty) ...[
+          const FormSectionLabel(
+            'Outros veículos',
+            trailing: 'Toque para usar',
+          ),
+          FormDetailCard(
+            key: const Key('vehicles-others'),
+            indent: VehicleRow.textInset,
+            rows: [
+              for (final vehicle in others)
+                _slidable(
+                  vehicle,
+                  VehicleRow(
+                    vehicle: vehicle,
+                    economy: economyOf(vehicle),
+                    onTap: () => _setActive(vehicle, active?.id),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Todo veículo desliza, o em uso inclusive: é por aí que ele se exclui.
+  /// A pílula "Editar" da cabeça é só o atalho visível do mais comum.
+  Widget _slidable(Vehicle vehicle, Widget child) {
+    return Slidable(
+      key: ValueKey(vehicle.id),
+      // O mesmo gesto das rotas e do extrato de gastos, com o mesmo
+      // `iconSlideAction`: só o ícone, sem bloco colorido.
+      endActionPane: ActionPane(
+        motion: const DrawerMotion(),
+        extentRatio: 0.32,
+        children: [
+          iconSlideAction(
+            keyName: 'veiculo-editar-${vehicle.id}',
+            onPressed: () => _openForm(vehicle),
+            icon: Icons.edit_outlined,
+            color: Colors.blue.shade600,
+            tooltip: 'Editar',
+          ),
+          iconSlideAction(
+            keyName: 'veiculo-excluir-${vehicle.id}',
+            onPressed: () => _confirmDelete(vehicle),
+            icon: Icons.delete_outline,
+            color: Colors.red.shade600,
+            tooltip: 'Excluir',
+          ),
+        ],
+      ),
+      child: child,
     );
   }
 
