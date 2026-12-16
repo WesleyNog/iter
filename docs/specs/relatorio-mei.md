@@ -1,8 +1,8 @@
 # Spec: Relatório do MEI
 
 Status: **em implementação** · Escrita e aprovada em 2026-12-15 · Entrega 1
-implementada no mesmo dia, falta conferir no aparelho; entrega 2 não começou ·
-Usa dados de
+concluída no mesmo dia, conferida no iPhone pelo dono, falta publicar; entrega 2
+não começou · Usa dados de
 `docs/specs/abastecimento.md`, `docs/specs/manutencao.md` e
 `docs/specs/sem-rota.md`
 
@@ -420,9 +420,9 @@ marcar depois, de memória.
   - Verificar: `flutter test test/widget/addSupply_test.dart
     test/widget/addMaintenance_test.dart`.
 
-- [ ] **3. A marca na lista Gastos** *(2026-12-15: código e testes prontos,
-  suíte inteira com 2544 verdes, fora `widget_test.dart`; **falta o aparelho**.
-  A marca muda na hora, sem esperar o servidor, e só a última gravação recusada
+- [x] **3. A marca na lista Gastos** *(2026-12-15: suíte inteira verde, fora
+  `widget_test.dart`; no iPhone, build de release, o dono marcou um gasto
+  antigo, reabriu a lista e o formulário, e tudo se manteve. A marca muda na hora, sem esperar o servidor, e só a última gravação recusada
   desfaz. Uma frase no topo da lista diz que a linha recebe toque)*
   - Aceite: cada linha diz com ou sem nota; tocar troca com `update` de um
     campo; a recusa desfaz e avisa; nenhum preço é relatado de novo.
