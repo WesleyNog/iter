@@ -264,8 +264,13 @@ Simulado em 2026-12-15 (`flutter pub add pdf --dry-run`): entram `pdf`,
 `xml` desce de 7.0.1 para 6.6.1. Nenhum desses três é usado direto pelo app:
 `xml` serve ao `image` e ao `dbus`, e o `dbus` só existe no Linux.
 
+**`image` fica preso abaixo da 4.11.** A 4.11.0 aceita o `archive` 4.0.9 no
+papel e não compila com ele, e o `pdf` 3.12 não aceita `archive` a partir da 4.1.
+O `pubspec.yaml` o declara com faixa e motivo; no app só o `pdf` o usa.
+
 **A fonte padrão do `pdf` só desenha até U+00FF.** "ç", "ã" e "·" passam;
-travessão, "•" e emoji não. Os textos fixos ficam dentro desse limite, e o nome
+travessão, "•" e emoji não, e no lugar deles o pacote desenha uma caixa vazia,
+sem lançar. Os textos fixos ficam dentro desse limite, e o nome
 do motorista, que vem do Google e pode ter emoji, passa por um filtro.
 
 O envio usa `share_plus`, que já existe, com `sharePositionOrigin` como em
@@ -301,6 +306,7 @@ lib/screens/addSupply.dart               a linha "Tenho a nota"
 lib/screens/addMaintenance.dart          a linha "Tenho a nota"
 lib/screens/expensesScreen.dart          a marca na linha, que troca ao toque
 lib/screens/meiReportScreen.dart         a tela; leitor e envio injetáveis
+lib/services/sharePdf.dart               grava num lugar só e abre a folha de envio
 lib/widget/accountMenu.dart              + "Relatório do MEI"
 lib/screens/home.dart                    abre a tela
 ```
@@ -460,7 +466,12 @@ marcar depois, de memória.
   - Verificar: `flutter test test/widget/meiReportScreen_test.dart
     test/widget/accountMenu_test.dart`.
 
-- [ ] **7. O PDF e o envio**
+- [ ] **7. O PDF e o envio** *(2026-12-15: código e testes prontos; **falta o
+  aparelho**, nos dois sistemas. O teste dos textos fixos lê o aviso que o pacote
+  imprime, porque a primeira versão dele esperava um erro que não existe e
+  passava com um travessão. O arquivo fica numa pasta só, esvaziada antes de cada
+  envio: o `share_plus` criaria uma nova por vez. Três páginas com 30 notas, 33
+  com 1.100, em meio segundo no Mac)*
   - Aceite: as cinco partes; nome com emoji não quebra; o arquivo temporário não
     se acumula; desligado sem conexão.
   - Verificar: `flutter test test/unit/meiReportPdf_test.dart`; suíte inteira;

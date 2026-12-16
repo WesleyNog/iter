@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,7 @@ import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/screens/meiReportScreen.dart';
+import 'package:iter/widget/formParts.dart';
 
 NewRouteModal _route({
   String id = 'r1',
@@ -59,6 +62,7 @@ Future<void> _pump(
   Future<CollectionRead<NewRouteModal>?> Function(String uid)? routesLoader,
   Future<CollectionRead<Supply>?> Function(String uid)? suppliesLoader,
   Future<void> Function(BuildContext, MeiReport)? expensesOpener,
+  Future<void> Function(Uint8List, String, {required Rect? origin})? pdfSharer,
 }) async {
   tester.view.physicalSize = const Size(400, 2400);
   tester.view.devicePixelRatio = 1;
@@ -68,6 +72,7 @@ Future<void> _pump(
     MaterialApp(
       home: MeiReportScreen(
         uid: 'u1',
+        driverName: 'Ana',
         clock: () => today ?? DateTime(2027, 2, 10),
         routesLoader:
             routesLoader ??
@@ -78,6 +83,7 @@ Future<void> _pump(
         maintenancesLoader: (_) async =>
             _read(maintenances, fromCache: fromCache),
         expensesOpener: expensesOpener,
+        pdfSharer: pdfSharer,
       ),
     ),
   );
@@ -85,6 +91,12 @@ Future<void> _pump(
 
 String _text(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data!;
+
+bool _pdfEnabled(WidgetTester tester) =>
+    tester
+        .widget<FormPrimaryButton>(find.byKey(const Key('mei-pdf')))
+        .onPressed !=
+    null;
 
 /// O valor em reais de uma linha do cartão.
 Finder _money(String key, String value) =>
@@ -166,6 +178,7 @@ void main() {
 
     expect(find.byKey(const Key('mei-offline')), findsOneWidget);
     expect(_text(tester, 'mei-revenue'), 'R\$ 1.000,00');
+    expect(_pdfEnabled(tester), isFalse);
   });
 
   testWidgets('cache vazio é falha, e não ano sem faturamento', (tester) async {
@@ -351,6 +364,79 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_text(tester, 'mei-year'), '2026');
+  });
+
+  testWidgets('o PDF sai com o ano no nome e a âncora do iPad', (tester) async {
+    final shared = <(Uint8List, String, Rect?)>[];
+    final sheet = Completer<void>();
+    await _pump(
+      tester,
+      routes: [_route()],
+      pdfSharer: (bytes, name, {required origin}) {
+        shared.add((bytes, name, origin));
+        return sheet.future;
+      },
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('mei-pdf')));
+    await tester.pumpAndSettle();
+
+    final (bytes, name, origin) = shared.single;
+    expect(latin1.decode(bytes.sublist(0, 5)), '%PDF-');
+    expect(name, 'Relatorio-MEI-2026.pdf');
+    expect(origin, isNotNull);
+    // Com a folha aberta, outro toque não abre uma segunda.
+    expect(_pdfEnabled(tester), isFalse);
+
+    sheet.complete();
+    await tester.pumpAndSettle();
+    expect(_pdfEnabled(tester), isTrue);
+  });
+
+  testWidgets('o PDF que falha avisa e deixa tentar de novo', (tester) async {
+    await _pump(
+      tester,
+      routes: [_route()],
+      pdfSharer: (_, _, {required origin}) async => throw Exception('x'),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('mei-pdf')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(
+      find.text(
+        'Não foi possível gerar o PDF. Tente novamente.',
+        findRichText: true,
+      ),
+      findsOneWidget,
+    );
+    expect(_pdfEnabled(tester), isTrue);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('relendo depois da lista, o PDF espera', (tester) async {
+    final second = Completer<CollectionRead<Supply>?>();
+    var calls = 0;
+    await _pump(
+      tester,
+      routes: [_route()],
+      suppliesLoader: (_) =>
+          calls++ == 0 ? Future.value(_read([_supply()])) : second.future,
+      expensesOpener: (_, _) async {},
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mei-without-invoice')));
+    await tester.pump();
+
+    expect(_pdfEnabled(tester), isFalse);
+
+    second.complete(_read([_supply(hasInvoice: true)]));
+    await tester.pumpAndSettle();
+    expect(_pdfEnabled(tester), isTrue);
   });
 
   testWidgets('com a fonte a 2x nada estoura', (tester) async {

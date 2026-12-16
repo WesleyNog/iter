@@ -383,7 +383,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openMeiReport() {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => MeiReportScreen(uid: widget.user.uid)),
+      MaterialPageRoute(
+        builder: (_) =>
+            MeiReportScreen(uid: widget.user.uid, driverName: _fullName),
+      ),
     );
   }
 

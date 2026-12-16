@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:iter/Utils/collectionRead.dart';
 import 'package:iter/Utils/meiReport.dart';
@@ -11,8 +12,11 @@ import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/screens/expensesScreen.dart';
+import 'package:iter/services/meiReportPdf.dart';
+import 'package:iter/services/sharePdf.dart';
 import 'package:iter/widget/chartCard.dart';
 import 'package:iter/widget/formParts.dart';
+import 'package:iter/widget/notificationPush.dart';
 
 /// O que as três leituras trouxeram, junto: o relatório é das três ou de
 /// nenhuma.
@@ -38,14 +42,20 @@ class MeiReportScreen extends StatefulWidget {
   const MeiReportScreen({
     super.key,
     required this.uid,
+    required this.driverName,
     this.routesLoader,
     this.suppliesLoader,
     this.maintenancesLoader,
     this.expensesOpener,
+    this.pdfSharer,
     this.clock,
   });
 
   final String uid;
+
+  /// Vai no PDF, que sai do app: lá ninguém sabe de quem são os números.
+  final String driverName;
+
   final Future<CollectionRead<NewRouteModal>?> Function(String uid)?
   routesLoader;
   final Future<CollectionRead<Supply>?> Function(String uid)? suppliesLoader;
@@ -55,6 +65,14 @@ class MeiReportScreen extends StatefulWidget {
   /// Abre os gastos sem nota do relatório, e completa quando a lista fecha.
   final Future<void> Function(BuildContext context, MeiReport report)?
   expensesOpener;
+
+  /// Abre a folha de envio com o PDF pronto. Em produção, [sharePdf].
+  final Future<void> Function(
+    Uint8List bytes,
+    String fileName, {
+    required Rect? origin,
+  })?
+  pdfSharer;
 
   final DateTime Function()? clock;
 
@@ -70,6 +88,9 @@ class _MeiReportScreenState extends State<MeiReportScreen> {
 
   /// Lendo de novo com o relatório na tela, na volta da lista de gastos.
   bool _reloading = false;
+
+  /// Gerando ou enviando o PDF: o segundo toque abriria duas folhas.
+  bool _sharing = false;
 
   /// Escolhido na primeira leitura, e depois só pelas setas.
   int? _year;
@@ -151,6 +172,41 @@ class _MeiReportScreenState extends State<MeiReportScreen> {
     await _load();
   }
 
+  Future<void> _sharePdf(MeiReport report) async {
+    // A folha do iPad é um popover, e sem âncora derruba o app: ver
+    // `HomeScreen._shareProfile`.
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box == null || !box.hasSize
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
+
+    setState(() => _sharing = true);
+    try {
+      final bytes = await meiReportPdf(
+        report,
+        driverName: widget.driverName,
+        generatedAt: _today,
+      );
+      await (widget.pdfSharer ?? sharePdf)(
+        bytes,
+        meiPdfFileName(report),
+        origin: origin,
+      );
+    } catch (e) {
+      // Só o tipo: a mensagem de um erro de arquivo ou de fonte pode levar o
+      // texto do documento, e `debugPrint` imprime em release também.
+      debugPrint('Relatório do MEI: o PDF falhou: ${e.runtimeType}');
+      if (!mounted) return;
+      showNotification(
+        context: context,
+        type: 'error',
+        msg: 'Não foi possível gerar o PDF. Tente novamente.',
+      );
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   Future<void> _openExpenses(BuildContext context, MeiReport report) =>
       Navigator.of(context).push(
         MaterialPageRoute(
@@ -208,7 +264,7 @@ class _MeiReportScreenState extends State<MeiReportScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _Notice(
-          'Sem conexão: pode faltar registro.',
+          'Sem conexão: pode faltar registro. O PDF só sai com conexão.',
           key: Key('mei-offline'),
           icon: Icons.cloud_off_outlined,
         ),
@@ -320,6 +376,16 @@ class _MeiReportScreenState extends State<MeiReportScreen> {
     const SizedBox(height: 16),
     for (final warning in meiWarnings(report)) _Notice(warning),
     for (final remark in meiRemarks) _Note(remark),
+    const SizedBox(height: 20),
+    FormPrimaryButton(
+      key: const Key('mei-pdf'),
+      label: 'GERAR PDF',
+      // A tela explica o que falta; o PDF sai do app e vira documento. Por isso
+      // ele espera a leitura do servidor.
+      onPressed: _cacheOnly || _reloading || _sharing
+          ? null
+          : () => _sharePdf(report),
+    ),
   ];
 }
 

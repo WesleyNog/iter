@@ -73,6 +73,12 @@ dependencies:
   # Já estava no build como dependência de flutter_cache_manager e share_plus;
   # declarada porque o arquivo dos postos da região mora na pasta de cache.
   path_provider: ^2.1.6
+  # Relatório do MEI. A 3.13.1 pede Dart 3.12, e o projeto está no 3.11.
+  pdf: ^3.12.0
+  # Só o `pdf` usa. Presa abaixo da 4.11: ela chama `ZLibDecoder.decodeLazy`, que
+  # não existe no `archive` 4.0.9, e o `pdf` 3.12 não aceita um mais novo. Sem
+  # esta linha o app não compila. Soltar ao subir o `pdf`.
+  image: ">=4.9.2 <4.11.0"
 
 dev_dependencies:
   flutter_test:
