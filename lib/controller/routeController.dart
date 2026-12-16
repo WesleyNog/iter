@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:iter/Utils/collectionRead.dart';
 import 'package:iter/Utils/insucessoBairro.dart';
 import 'package:iter/Utils/packageSession.dart';
 import 'package:iter/model/newRouteModal.dart';
@@ -24,6 +25,10 @@ class RouteController {
   static Future<List<NewRouteModal>> fetchAll(String uid) async {
     return _parseAll(await collectionOf(uid).get());
   }
+
+  /// Tudo, com a conta do que não deu para ler: a leitura do Relatório do MEI.
+  static Future<CollectionRead<NewRouteModal>?> readAll(String uid) =>
+      readCollection(collectionOf(uid), NewRouteModal.fromMap, label: 'Rota');
 
   /// Cria ou substitui a rota. Mesmo `id` = edição, `id` novo = cadastro.
   static Future<void> save(String uid, NewRouteModal route) {

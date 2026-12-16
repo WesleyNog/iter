@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:iter/Utils/collectionRead.dart';
 import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/priceHistory.dart';
 import 'package:iter/model/supply.dart';
@@ -47,6 +48,10 @@ class SupplyController {
       return null;
     }
   }
+
+  /// Tudo, com a conta do que não deu para ler: a leitura do Relatório do MEI.
+  static Future<CollectionRead<Supply>?> readAll(String uid) =>
+      readCollection(collectionOf(uid), Supply.fromMap, label: 'Abastecimento');
 
   /// Cria ou substitui. Mesmo `id` = edição, `id` novo = cadastro.
   static Future<void> save(String uid, Supply supply) {

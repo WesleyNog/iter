@@ -1,8 +1,8 @@
 # Spec: Relatório do MEI
 
 Status: **em implementação** · Escrita e aprovada em 2026-12-15 · Entrega 1
-concluída no mesmo dia, conferida no iPhone pelo dono, falta publicar; entrega 2
-não começou · Usa dados de
+concluída no mesmo dia, conferida no iPhone pelo dono e na `main`, falta
+publicar; entrega 2 em andamento, regras e leituras prontas · Usa dados de
 `docs/specs/abastecimento.md`, `docs/specs/manutencao.md` e
 `docs/specs/sem-rota.md`
 
@@ -111,7 +111,8 @@ Puras, em `lib/Utils/meiReport.dart`, sem Flutter e sem Firestore.
    diante, 140 mil. Três situações: dentro, até 20% acima, mais de 20% acima.
    Exatamente o teto é dentro; exatamente 20% é "até 20%".
 10. **Ano inicial**: de janeiro a maio, o ano anterior, que é o que se está
-    declarando. De junho em diante, o ano corrente.
+    declarando. De junho em diante, o ano corrente. Nunca antes do primeiro
+    registro: quem começou em fevereiro não abre num ano vazio.
 11. **Navegação** entre o ano do registro mais antigo e o corrente.
 
 ### O que pode faltar é dito
@@ -122,8 +123,11 @@ declarar a menos. Estes avisos aparecem na tela **e no PDF**:
 - **Ano em andamento:** "Parcial, até 15/12/2026."
 - **Mês sem rota:** "Sem rota registrada: janeiro a junho."
 - **Mês com rota e sem gasto:** "Sem gasto registrado: julho."
-- **Documento ilegível:** "2 rotas não puderam ser lidas e ficaram de fora."
-  Hoje `_parseAll` descarta a rota malformada só com um `debugPrint`.
+- **Registro ilegível:** "2 registros não puderam ser lidos e ficaram de fora."
+  Hoje `_parseAll` descarta a rota malformada só com um `debugPrint`. Conta junto
+  o que não tem data: `NewRouteModal.fromMap` devolve 1970 nesse caso, e o valor
+  sumiria de todos os anos. Como não se sabe de que ano são, o aviso aparece em
+  todos.
 - **Uso pessoal:** "Os gastos do carro estão inteiros, sem separar o uso
   pessoal."
 
@@ -287,6 +291,8 @@ lib/model/supply.dart                    + hasInvoice
 lib/model/maintenance.dart               + hasInvoice
 lib/Utils/expenseSummary.dart            + hasInvoice em ExpenseRow
 lib/Utils/meiReport.dart                 regras puras: somas, teto, ano inicial, avisos
+lib/Utils/collectionRead.dart            uma leitura com o que ela não trouxe
+lib/services/firebase.dart               + readCollection, usada pelos três readAll
 lib/services/meiReportPdf.dart           o relatório pronto → bytes do PDF
 lib/controller/routeController.dart      + readAll: itens, ilegíveis e fromCache
 lib/controller/supplyController.dart     + readAll, + setInvoice
@@ -431,11 +437,15 @@ marcar depois, de memória.
 
 ## Entrega 2: o relatório
 
-- [ ] **4. As regras puras**
+- [x] **4. As regras puras** *(2026-12-15: 32 testes, e doze mutações pegas. O
+  teste do teto usa 625 rotas de R$ 129,60, que somadas em `double` passam de
+  R$ 81.000,00)*
   - Aceite: regras 1 a 11 e os avisos, com os testes desta spec.
   - Verificar: `flutter test test/unit/meiReport_test.dart`.
 
-- [ ] **5. As leituras**
+- [x] **5. As leituras** *(2026-12-15: um `readCollection` só, e o que a tela
+  pode afirmar é `meiSourceOf`: uma leitura que falha derruba o relatório, uma
+  do cache basta para o aviso)*
   - Aceite: `readAll` nas três devolve itens, quantos ilegíveis e `fromCache`,
     ou `null` na falha; `watchAll` e `fetchAll` não mudam.
   - Verificar: testes da conversão; `flutter analyze`.

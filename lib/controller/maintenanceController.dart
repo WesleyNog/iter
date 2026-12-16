@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:iter/Utils/collectionRead.dart';
 import 'package:iter/Utils/dated.dart';
 import 'package:iter/model/maintenance.dart';
 import 'package:iter/services/firebase.dart';
@@ -25,6 +26,10 @@ class MaintenanceController {
   static Future<List<Maintenance>> fetchAll(String uid) async {
     return _parseAll(await collectionOf(uid).get());
   }
+
+  /// Tudo, com a conta do que não deu para ler: a leitura do Relatório do MEI.
+  static Future<CollectionRead<Maintenance>?> readAll(String uid) =>
+      readCollection(collectionOf(uid), Maintenance.fromMap, label: 'Manutenção');
 
   /// Cria ou substitui. Mesmo `id` = edição, `id` novo = cadastro.
   static Future<void> save(String uid, Maintenance maintenance) {
