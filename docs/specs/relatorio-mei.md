@@ -1,8 +1,7 @@
 # Spec: Relatório do MEI
 
-Status: **em implementação** · Escrita e aprovada em 2026-12-15 · Entrega 1
-concluída no mesmo dia, conferida no iPhone pelo dono e na `main`, falta
-publicar; entrega 2 conferida no iPhone, falta o Android · Usa dados de
+Status: **concluída** · Escrita, aprovada e implementada em 2026-12-15 · As duas
+entregas conferidas pelo dono no iPhone e no Android, na 1.5.0+10 · Usa dados de
 `docs/specs/abastecimento.md`, `docs/specs/manutencao.md` e
 `docs/specs/sem-rota.md`
 
@@ -470,9 +469,9 @@ marcar depois, de memória.
   - Verificar: `flutter test test/widget/meiReportScreen_test.dart
     test/widget/accountMenu_test.dart`.
 
-- [ ] **7. O PDF e o envio** *(2026-12-15: no iPhone, build de release, o
+- [x] **7. O PDF e o envio** *(2026-12-15: no iPhone, build de release, o
   dono conferiu o total contra o Resumo, os meses, os sem nota, o PDF enviado e o
-  modo avião; **falta o Android**. O teste dos textos fixos lê o aviso que o pacote
+  modo avião; no Android, pela Play, a tela e o PDF. O teste dos textos fixos lê o aviso que o pacote
   imprime, porque a primeira versão dele esperava um erro que não existe e
   passava com um travessão. O arquivo fica numa pasta só, esvaziada antes de cada
   envio: o `share_plus` criaria uma nova por vez. Três páginas com 30 notas, 33
