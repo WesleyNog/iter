@@ -28,24 +28,29 @@ Future<void> _abrir(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('abre com Postos favoritos, Sair e Excluir conta', (
-    tester,
-  ) async {
-    await _pump(tester);
-    await _abrir(tester);
+  testWidgets(
+    'abre com Postos favoritos, Relatório do MEI, Sair e Excluir conta',
+    (tester) async {
+      await _pump(tester);
+      await _abrir(tester);
 
-    expect(find.text('Postos favoritos'), findsOneWidget);
-    expect(find.text('Sair'), findsOneWidget);
-    expect(find.text('Excluir conta'), findsOneWidget);
-    // O que se desfaz no próximo login separado do que não se desfaz nunca.
-    expect(find.byType(PopupMenuDivider), findsOneWidget);
-  });
+      expect(find.text('Postos favoritos'), findsOneWidget);
+      expect(find.text('Relatório do MEI'), findsOneWidget);
+      expect(find.text('Sair'), findsOneWidget);
+      expect(find.text('Excluir conta'), findsOneWidget);
+      // O que se desfaz no próximo login separado do que não se desfaz nunca.
+      expect(find.byType(PopupMenuDivider), findsOneWidget);
+    },
+  );
 
   testWidgets('cada item avisa a própria ação', (tester) async {
     final escolhidos = await _pump(tester);
 
     await _abrir(tester);
     await tester.tap(find.text('Postos favoritos'));
+    await tester.pumpAndSettle();
+    await _abrir(tester);
+    await tester.tap(find.text('Relatório do MEI'));
     await tester.pumpAndSettle();
     await _abrir(tester);
     await tester.tap(find.text('Sair'));
@@ -56,6 +61,7 @@ void main() {
 
     expect(escolhidos, [
       AccountAction.favoriteStations,
+      AccountAction.meiReport,
       AccountAction.signOut,
       AccountAction.delete,
     ]);
@@ -63,7 +69,7 @@ void main() {
 
   // Navegação primeiro, ações de sessão depois; e a divisória continua
   // separando só o que se desfaz do que não se desfaz.
-  testWidgets('Postos favoritos fica acima do Sair, longe do Excluir', (
+  testWidgets('a navegação fica acima do Sair, e o Sair longe do Excluir', (
     tester,
   ) async {
     await _pump(tester);
@@ -72,7 +78,8 @@ void main() {
     double topo(String texto) => tester.getTopLeft(find.text(texto)).dy;
     final divisoria = tester.getTopLeft(find.byType(PopupMenuDivider)).dy;
 
-    expect(topo('Postos favoritos'), lessThan(topo('Sair')));
+    expect(topo('Postos favoritos'), lessThan(topo('Relatório do MEI')));
+    expect(topo('Relatório do MEI'), lessThan(topo('Sair')));
     expect(topo('Sair'), lessThan(divisoria));
     expect(divisoria, lessThan(topo('Excluir conta')));
   });

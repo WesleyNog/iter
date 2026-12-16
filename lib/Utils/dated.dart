@@ -93,7 +93,7 @@ String expenseDateFor(DateTime picked, {required DateTime now}) {
 String expenseDayLabel(DateTime date, {required DateTime now}) {
   final day = DateTime(date.year, date.month, date.day);
   final today = DateTime(now.year, now.month, now.day);
-  final text = _dayText(date);
+  final text = dayText(date);
 
   if (day == today) return '$text · hoje';
   if (day == DateTime(now.year, now.month, now.day - 1)) return '$text · ontem';
@@ -122,7 +122,7 @@ String routeDayLabel(DateTime date, {required DateTime now}) {
   } else {
     name = _weekdays[date.weekday - 1];
   }
-  return '${_dayText(date)} · $name';
+  return '${dayText(date)} · $name';
 }
 
 /// Na ordem de [DateTime.weekday], que começa na segunda.
@@ -136,7 +136,7 @@ const _weekdays = [
   'domingo',
 ];
 
-String _dayText(DateTime date) =>
+String dayText(DateTime date) =>
     '${date.day.toString().padLeft(2, '0')}/'
     '${date.month.toString().padLeft(2, '0')}/${date.year}';
 

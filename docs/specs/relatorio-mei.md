@@ -174,7 +174,7 @@ de contexto:
 │ └──────────────────────────────────┘ │
 │ PARA O IMPOSTO DE RENDA              │
 │ ┌──────────────────────────────────┐ │
-│ │ Combustível          R$ 9.840,00 │ │
+│ │ Abastecimento        R$ 9.840,00 │ │
 │ │ Manutenção           R$ 3.160,00 │ │
 │ │ Com nota             R$ 8.200,00 │ │
 │ │ Sem nota marcada     R$ 4.800,00›│ │
@@ -194,7 +194,7 @@ de contexto:
 - Embaixo do faturamento: "Confira com as notas que você emitiu. Entrega na
   mesma cidade vai em serviços; entre cidades, em comércio e indústria." O app
   não divide, porque não sabe de que cidade a rota saiu.
-- Embaixo do teto: "Abriu o MEI neste ano? O teto é de R$ 6.750,00 por mês de
+- Embaixo do teto: "Abriu o MEI em 2026? O teto é de R$ 6.750,00 por mês de
   atividade." O app não sabe a data de abertura.
 - Acima do teto, o texto diz a consequência e manda procurar um contador.
 - "Sem nota marcada" abre a lista Gastos só com esses, do ano inteiro. Na volta,
@@ -450,7 +450,11 @@ marcar depois, de memória.
     ou `null` na falha; `watchAll` e `fetchAll` não mudam.
   - Verificar: testes da conversão; `flutter analyze`.
 
-- [ ] **6. A tela e o menu**
+- [x] **6. A tela e o menu** *(2026-12-15: desenhada com Roboto em 360 pt, fonte
+  1x e 2x. A linha do combustível diz "Abastecimento", o nome que o card de
+  gastos já usa, porque ela soma a recarga. Com a fonte grande o valor desce
+  para baixo do nome. Na volta da lista o relatório fica na tela enquanto lê de
+  novo)*
   - Aceite: os cinco estados, a troca de ano, "sem nota marcada" abrindo a lista
     e a entrada no menu.
   - Verificar: `flutter test test/widget/meiReportScreen_test.dart

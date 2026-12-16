@@ -20,6 +20,7 @@ import 'package:iter/screens/addSupply.dart';
 import 'package:iter/screens/deleteAccount.dart';
 import 'package:iter/screens/favoriteStationsScreen.dart';
 import 'package:iter/screens/listIterScreen.dart';
+import 'package:iter/screens/meiReportScreen.dart';
 import 'package:iter/screens/stationsMapScreen.dart';
 import 'package:iter/screens/summaryScreen.dart';
 import 'package:iter/screens/vehiclesScreen.dart';
@@ -380,6 +381,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openMeiReport() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => MeiReportScreen(uid: widget.user.uid)),
+    );
+  }
+
   /// "Postos perto de você". `push` normal, pelo mesmo motivo de
   /// [_openVehicles].
   void _openStationsMap() {
@@ -543,6 +550,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   busy: _isSigningOut,
                   onSelected: (action) => switch (action) {
                     AccountAction.favoriteStations => _openFavoriteStations(),
+                    AccountAction.meiReport => _openMeiReport(),
                     AccountAction.signOut => _handleSignOut(),
                     AccountAction.delete => _openDeleteAccount(),
                   },

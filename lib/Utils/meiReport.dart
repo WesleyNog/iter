@@ -133,8 +133,8 @@ class MeiReport {
     required this.invoiced,
     required this.pendingSupplies,
     required this.pendingMaintenances,
-    required int lastMonth,
-  }) : _lastMonth = lastMonth;
+    required this.lastMonth,
+  });
 
   final int year;
 
@@ -163,8 +163,8 @@ class MeiReport {
   final List<Supply> pendingSupplies;
   final List<Maintenance> pendingMaintenances;
 
-  /// O último mês que já começou.
-  final int _lastMonth;
+  /// O último mês que já começou: 12 num ano fechado.
+  final int lastMonth;
 
   bool get isPartial => until != null;
 
@@ -200,7 +200,7 @@ class MeiReport {
   /// registro: quem trabalhou neles declararia a menos.
   List<int> get monthsWithoutRoute => [
     for (final month in months)
-      if (month.month <= _lastMonth && month.routes == 0) month.month,
+      if (month.month <= lastMonth && month.routes == 0) month.month,
   ];
 
   /// Meses com rota e nenhum gasto: rodou, e o combustível não está aqui.
@@ -331,10 +331,66 @@ MeiSource meiSourceOf(List<CollectionRead<Object>?> reads) {
 }
 
 // ------------------------------------------------------------------ Textos
+//
+// Os da tela e os do PDF são os mesmos, para o documento não dizer menos do que
+// a tela disse.
+
+/// O que o ano [report] pode não ter, ou lista vazia.
+List<String> meiWarnings(MeiReport report) {
+  final until = report.until;
+  final noRoute = report.monthsWithoutRoute;
+  final noExpense = report.monthsWithoutExpense;
+  final unreadable = report.unreadable;
+
+  return [
+    if (until != null) 'Parcial, até ${dayText(until)}.',
+    if (noRoute.isNotEmpty) 'Sem rota registrada: ${monthsLabel(noRoute)}.',
+    if (noExpense.isNotEmpty)
+      'Sem gasto registrado: ${monthsLabel(noExpense)}.',
+    if (unreadable == 1) '1 registro não pôde ser lido e ficou de fora.',
+    if (unreadable > 1)
+      '$unreadable registros não puderam ser lidos e ficaram de fora.',
+  ];
+}
+
+/// O que vale para todo relatório: o que ele não separa e o que não traz.
+const meiRemarks = [
+  'Os gastos do carro estão inteiros, sem separar o uso pessoal.',
+  'Só entram abastecimento, recarga e manutenção. Seguro, IPVA, celular e '
+      'outros gastos não estão aqui.',
+];
+
+/// Onde o faturamento está em relação ao teto, com a consequência quando passa.
+String meiLimitLabel(MeiReport report) {
+  final limit = centsInline(report.limit);
+  final left = report.limitLeft;
+
+  return switch (report.limitStatus) {
+    MeiLimitStatus.within when left == 0 => 'Chegou ao teto de $limit.',
+    MeiLimitStatus.within =>
+      'Faltam ${centsInline(left)} para o teto de $limit.',
+    MeiLimitStatus.upTo20Over =>
+      'Passou ${centsInline(-left)} do teto de $limit. Até 20% acima, há imposto '
+          'sobre o excesso e a saída do MEI é em 1º de janeiro de '
+          '${report.year + 1}. Procure um contador.',
+    MeiLimitStatus.moreThan20Over =>
+      'Passou ${centsInline(-left)} do teto de $limit. Mais de 20% acima, a '
+          'saída do MEI vale desde 1º de janeiro de ${report.year}. Procure um '
+          'contador.',
+  };
+}
+
+/// Quanto do teto já foi, em porcentagem inteira e **para baixo**: 99,99% não
+/// pode dizer 100%.
+int meiLimitPercent(MeiReport report) => report.revenue * 100 ~/ report.limit;
 
 /// `R$ 1.234,56`, a partir de centavos.
 String centsLabel(int cents) =>
     CurrencyFormatterHelper.formatMoney(cents / 100);
+
+/// [centsLabel] para o meio de uma frase: o espaço não quebra, e o "R$" não fica
+/// no fim de uma linha com o número na outra.
+String centsInline(int cents) => centsLabel(cents).replaceAll(' ', '\u00A0');
 
 /// `janeiro a junho`, `março`, `janeiro, março e julho a setembro`.
 ///
