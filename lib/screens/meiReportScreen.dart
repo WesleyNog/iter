@@ -333,6 +333,7 @@ class _MeiReportScreenState extends State<MeiReportScreen> {
       'Abriu o MEI em ${report.year}? O teto é de '
       '${centsInline(meiMonthlyLimitCents(report.year))} por mês de atividade.',
     ),
+    if (meiLimitCaveat(report.year) case final caveat?) _Note(caveat),
     const FormSectionLabel('Para o Imposto de Renda'),
     FormDetailCard(
       indent: 16,

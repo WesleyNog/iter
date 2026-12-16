@@ -277,6 +277,45 @@ the stored `lat/lng` (today's GPS is the driver's house, not the pump), the
 stored date when the day is unchanged, and the entry's own vehicle, never the
 active one. See `docs/specs/editar-gastos.md`.
 
+## Relatório do MEI: gross revenue for the DASN, real expenses for the IR
+
+`MeiReportScreen` (account menu) sums one calendar year for two different tax
+returns, and keeps them in two sections: the **DASN** asks only for gross
+revenue and has no expense field, while real expenses count in the owner's
+personal **Imposto de Renda**. The rules and every sentence live in
+`Utils/meiReport.dart`, shared by the screen and the PDF, so the document never
+says less than the screen did. See `docs/specs/relatorio-mei.md`.
+
+- **The provision never enters.** It is an estimate per km with no receipt. An
+  expense is a fuel-up, a recharge or a maintenance.
+- **"Faturamento menos gastos com nota" is the one subtraction of real spend
+  from revenue in the app**, and it does not break the rule above: it starts
+  from *revenue*, not from a profit that already charged the provision. It is
+  never called "lucro", and the line says why it differs from the Summary's.
+- **Revenue is the Summary's ruler** (`realized` + `noRouteTrips`, by route
+  date), in integer cents: R$ 81.000,00 must not cross the ceiling by `double`
+  noise (625 routes of R$ 129,60 do).
+- **`hasInvoice` on `supply` and `maintenance`** is the receipt mark; absent
+  reads `false` and it is born off. Tapping a row of `ExpensesScreen` toggles
+  it with a one-field `update` that never reports a price again.
+- **A read that failed kills the whole report** (`meiSourceOf`): routes
+  without expenses would look like a complete year. `readAll` (not `watchAll`)
+  counts the documents it could not parse, because a route dropped in silence
+  is revenue under-declared. From cache only, the numbers show with a warning
+  and the PDF button is off: the PDF leaves the app and becomes a document.
+- **The ceilings from 2027 on depend on the federal budget** (LC 238/2026,
+  art. 3), so `meiLimitCaveat` says so. Remove a year from it once confirmed.
+- **The PDF's default font stops at U+00FF and the package does not throw**: it
+  draws an empty box and prints a warning. Text from outside goes through
+  `pdfText`; fixed text does not, and the test fails by reading that print.
+- **`image` is pinned below 4.11 in `pubspec.yaml`**, for `pdf` only: 4.11.0
+  does not compile with the `archive` that `pdf` 3.12 accepts.
+- `sharePdf` writes to one folder emptied before each use. `XFile.fromData`
+  would leave a new folder with someone's revenue on every share.
+
+The app computes no tax and no exempt share: the percentage is the
+accountant's call.
+
 ## Measured km/l
 
 `Utils/fuelEconomy.dart` turns the odometer recorded at each fuel-up into the

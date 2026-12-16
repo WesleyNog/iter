@@ -64,6 +64,8 @@ Future<Uint8List> meiReportPdf(
         ),
         pw.SizedBox(height: 4),
         pw.Text(meiLimitLabel(report), style: _body),
+        if (meiLimitCaveat(report.year) case final caveat?)
+          pw.Text(caveat, style: _body),
         if (report.unpaid > 0)
           pw.Text(
             'Desse valor, ${centsLabel(report.unpaid)} são de rotas ainda não '

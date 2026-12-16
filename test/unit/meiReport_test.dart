@@ -334,6 +334,15 @@ void main() {
       expect(meiLimitCents(2031), 140000_00);
     });
 
+    test('o teto que depende do orçamento é dito, e o de 2026 não', () {
+      expect(meiLimitCaveat(2026), isNull);
+      expect(
+        meiLimitCaveat(2027),
+        allOf(contains('110.000,00'), contains('União de 2027')),
+      );
+      expect(meiLimitCaveat(2028), contains('140.000,00'));
+    });
+
     test('o mensal é o que a lei escreve', () {
       expect(meiMonthlyLimitCents(2026), 6750_00);
       expect(meiMonthlyLimitCents(2027), 9166_67);

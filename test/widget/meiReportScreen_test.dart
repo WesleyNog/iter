@@ -294,6 +294,24 @@ void main() {
     );
   });
 
+  testWidgets('de 2027 em diante, diz que o teto depende do orçamento', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      routes: [
+        _route(),
+        _route(id: 'b', startAt: DateTime(2027, 1, 5, 8)),
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('orçamento da União'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('mei-year-forward')));
+    await tester.pumpAndSettle();
+    expect(find.text(meiLimitCaveat(2027)!), findsOneWidget);
+  });
+
   testWidgets('os sem nota abrem a lista, e na volta o relatório lê de novo', (
     tester,
   ) async {

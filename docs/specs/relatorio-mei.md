@@ -2,7 +2,8 @@
 
 Status: **em implementação** · Escrita e aprovada em 2026-12-15 · Entrega 1
 concluída no mesmo dia, conferida no iPhone pelo dono e na `main`, falta
-publicar; entrega 2 em andamento, regras e leituras prontas · Usa dados de
+publicar; entrega 2 implementada, falta conferir o PDF nos aparelhos · Usa dados
+de
 `docs/specs/abastecimento.md`, `docs/specs/manutencao.md` e
 `docs/specs/sem-rota.md`
 
@@ -107,7 +108,7 @@ Puras, em `lib/Utils/meiReport.dart`, sem Flutter e sem Firestore.
    do Resumo, a tela diz por quê.
 8. **Somas em centavos inteiros.** A comparação com o teto é exata, e
    R$ 81.000,00 não pode passar do teto por ruído de `double`.
-9. **Teto** por `meiLimitFor(ano)`: até 2026, 81 mil; 2027, 110 mil; de 2028 em
+9. **Teto** por `meiLimitCents(ano)`: até 2026, 81 mil; 2027, 110 mil; de 2028 em
    diante, 140 mil. Três situações: dentro, até 20% acima, mais de 20% acima.
    Exatamente o teto é dentro; exatamente 20% é "até 20%".
 10. **Ano inicial**: de janeiro a maio, o ano anterior, que é o que se está
@@ -196,6 +197,10 @@ de contexto:
   não divide, porque não sabe de que cidade a rota saiu.
 - Embaixo do teto: "Abriu o MEI em 2026? O teto é de R$ 6.750,00 por mês de
   atividade." O app não sabe a data de abertura.
+- De 2027 em diante: "O teto de R$ 110.000,00 só vale se o orçamento da União de
+  2027 incluir a mudança. Confirme antes de contar com ele." Também no PDF. Em
+  2026-12-15 nenhuma fonte confirmava a renúncia no orçamento; confirmado, o
+  aviso daquele ano sai de `meiLimitCaveat`.
 - Acima do teto, o texto diz a consequência e manda procurar um contador.
 - "Sem nota marcada" abre a lista Gastos só com esses, do ano inteiro. Na volta,
   o relatório lê de novo.
@@ -405,7 +410,7 @@ marcar depois, de memória.
 |---|---|
 | Alguém digitar na DASN o faturamento já descontado | seções separadas, e só o bruto no azul |
 | Declarar a menos por falta de registro | avisos na tela e no PDF; documento ilegível contado |
-| O teto de 2027 não valer, pela condição do orçamento | conferir antes de lançar; `meiLimitFor` é um lugar só |
+| O teto de 2027 não valer, pela condição do orçamento | a tela e o PDF avisam (`meiLimitCaveat`); `meiLimitCents` é um lugar só |
 | As dependências que o `pdf` move (`image`, `xml`) quebrarem algo | só indiretas; suíte e build nas duas plataformas na tarefa 7 |
 | Emoji no nome quebrar o PDF | filtro até U+00FF e teste |
 | A marca trocada por engano na lista | outro toque desfaz |
@@ -477,7 +482,9 @@ marcar depois, de memória.
   - Verificar: `flutter test test/unit/meiReportPdf_test.dart`; suíte inteira;
     no iPhone e no Android, abrir e mandar.
 
-- [ ] **8. Documentação**
+- [x] **8. Documentação** *(2026-12-15: seção no `CLAUDE.md`. Tetos conferidos
+  de novo: a lei está em vigor e nenhuma fonte confirma o orçamento de 2027, daí
+  o aviso)*
   - Aceite: seção no `CLAUDE.md` com a exceção da regra 7 e o motivo de a
     provisão ficar de fora; tetos conferidos de novo; status desta spec.
   - Verificar: leitura.

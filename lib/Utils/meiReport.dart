@@ -44,7 +44,7 @@ enum MeiLimitStatus {
 ///
 /// 2027 vem do art. 2 da LC 238/2026, e 2028 em diante do § 1º do art. 18-A da
 /// LC 123 que ela alterou. Os dois dependem de a renúncia constar na lei
-/// orçamentária (art. 3): conferir antes de cada lançamento.
+/// orçamentária (art. 3), e é isso que [meiLimitCaveat] diz na tela e no PDF.
 int meiLimitCents(int year) => switch (year) {
   < 2027 => 81000_00,
   2027 => 110000_00,
@@ -379,6 +379,17 @@ String meiLimitLabel(MeiReport report) {
           'contador.',
   };
 }
+
+/// O aviso dos tetos que dependem do orçamento, ou `null` até 2026.
+///
+/// Em 2026-12-15 nenhuma fonte confirmava a renúncia na lei orçamentária de
+/// 2027. Mostrar R$ 110 mil como certo erra para o lado que agrada: quem parasse
+/// nos 100 mil teria passado do teto antigo em mais de 20%. Confirmado um ano,
+/// ele sai daqui.
+String? meiLimitCaveat(int year) => year < 2027
+    ? null
+    : 'O teto de ${centsInline(meiLimitCents(year))} só vale se o orçamento da '
+          'União de $year incluir a mudança. Confirme antes de contar com ele.';
 
 /// Quanto do teto já foi, em porcentagem inteira e **para baixo**: 99,99% não
 /// pode dizer 100%.

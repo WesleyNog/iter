@@ -148,6 +148,7 @@ void main() {
       _report(routes: [_route(value: 90000)]),
       _report(routes: [_route(value: 120000)]),
       _report(routes: [_route()], ignored: 1),
+      _report(year: 2027, routes: [_route(startAt: DateTime(2027, 1, 5, 8))]),
       _report(
         routes: [
           _route(status: StatusRoute.concluido),
@@ -160,7 +161,7 @@ void main() {
     ];
 
     for (final report in reports) {
-      await expectLater(_textOf(report), completion(contains('2026')));
+      await expectLater(_textOf(report), completion(contains('DASN')));
     }
   });
 
