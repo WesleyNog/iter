@@ -1505,8 +1505,14 @@ after the last (`stationAdAfter` in `Utils/stationAds.dart`), same
 `FeedBannerSlot`/`FeedAdSlot` as the feed. Its anchor is the **ordinal**
 (`stations-ad-0`), not the preceding station's id — the text filter rebuilds
 the list on every keystroke, and a station anchor would request a new banner
-per letter. `stationsBannerUnit()` still points at the feed's real unit; swap
-`_stationsBannerReal` once a dedicated unit exists in AdMob.
+per letter. On Android it has its own unit (`postos-banner`); on iOS
+`stationsBannerUnit()` still points at the feed's.
+
+**Create every ad unit with "Lances de parceiros" (Partner bidding) unchecked.**
+A unit created with it only serves third-party mediation, the box locks on
+creation, and the first Android unit was made that way: the probable cause of
+the HTTP 403 that production got for a month (code 3, zero requests in the
+AdMob reports), while demo units worked. See the 16/12 entry in the spec.
 
 A slot that draws its reserved frame and then vanishes is a request that came
 back empty — by design. The demo and real builds differ only in the unit id,

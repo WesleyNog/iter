@@ -33,19 +33,26 @@ const double kFeedBannerMaxHeight = 100;
 
 /// Os blocos do banner do feed na conta AdMob do iter. Não são segredo — vão
 /// dentro do binário —; o que os protege é a política, não o sigilo.
+///
+/// **Um bloco novo se cria com "Lances de parceiros" desmarcada.** Marcada, o
+/// bloco só serve a outra plataforma de mediação, o AdMob não deixa desmarcar
+/// depois, e o pedido direto volta 403 sem explicação. Era assim o primeiro
+/// bloco do Android (`/9628305478`), trocado em 16/12/2026. O do iOS ainda não
+/// foi conferido. Ver `docs/specs/anuncios-no-feed.md`.
 const Map<TargetPlatform, String> _feedBannerReal = {
-  TargetPlatform.android: 'ca-app-pub-8153139669866970/9628305478',
+  TargetPlatform.android: 'ca-app-pub-8153139669866970/2226179713',
   TargetPlatform.iOS: 'ca-app-pub-8153139669866970/7820399787',
 };
 
 /// Os blocos do banner da lista de "Postos da região".
 ///
-/// **Por ora, os mesmos do feed.** A política deixa um bloco servir a mais de
-/// um lugar; o que se perde é o relatório separado — o AdMob recomenda um
-/// bloco por posicionamento justamente para dizer quanto cada lugar rende.
-/// Criar um é passo de console; quando existir, troca-se só este mapa. Ver
-/// `docs/specs/anuncios-no-feed.md` ("Na lista de postos").
-const Map<TargetPlatform, String> _stationsBannerReal = _feedBannerReal;
+/// No Android é um bloco próprio, para o relatório dizer quanto cada lugar
+/// rende. No iOS ainda é o do feed: o app não está na App Store, e criar o
+/// segundo é passo de console.
+const Map<TargetPlatform, String> _stationsBannerReal = {
+  TargetPlatform.android: 'ca-app-pub-8153139669866970/1959274768',
+  TargetPlatform.iOS: 'ca-app-pub-8153139669866970/7820399787',
+};
 
 /// Os blocos de demonstração do Google para banner adaptativo — os mesmos para
 /// todo lugar do app: eles não pertencem a conta nenhuma.

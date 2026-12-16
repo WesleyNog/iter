@@ -4,8 +4,9 @@ import 'package:iter/Utils/adUnits.dart';
 
 const _demoAndroid = 'ca-app-pub-3940256099942544/9214589741';
 const _demoIos = 'ca-app-pub-3940256099942544/2435281174';
-const _realAndroid = 'ca-app-pub-8153139669866970/9628305478';
+const _realAndroid = 'ca-app-pub-8153139669866970/2226179713';
 const _realIos = 'ca-app-pub-8153139669866970/7820399787';
+const _realStationsAndroid = 'ca-app-pub-8153139669866970/1959274768';
 
 void main() {
   group('o bloco real exige as DUAS travas', () {
@@ -71,7 +72,16 @@ void main() {
           release: true,
           realRequested: true,
         ),
-        _realAndroid,
+        _realStationsAndroid,
+      );
+      // No iOS ainda é o bloco do feed: o app não está na App Store.
+      expect(
+        stationsBannerUnit(
+          TargetPlatform.iOS,
+          release: true,
+          realRequested: true,
+        ),
+        _realIos,
       );
       expect(
         stationsBannerUnit(

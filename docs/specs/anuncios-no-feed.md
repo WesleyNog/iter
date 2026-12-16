@@ -80,9 +80,9 @@ abastecimento abre), "de 5 em 5, algo não tão agressivo", do tamanho dos cards
   altura até `kFeedBannerMaxHeight` (100), abaixo da de um card com preços.
 - Vale para a lista da busca e para Favoritos (uma regra só, `_withAds`). Não
   entrou em "Postos favoritos" do menu nem no mapa.
-- **Bloco: por ora o mesmo do feed** (`stationsBannerUnit`). A política
-  permite; perde-se só o relatório separado. Criado um bloco próprio no
-  AdMob, troca-se `_stationsBannerReal` em `adUnits.dart`.
+- **Bloco próprio no Android desde 16/12** (`postos-banner`, em
+  `_stationsBannerReal`), para o relatório separar os dois lugares. No iOS ainda
+  é o do feed.
 
 ### Produção, 13/11: "o anúncio tenta aparecer e some"
 
@@ -157,6 +157,32 @@ pedido leva o ID de publicidade. O servidor recusa antes de olhar se o
 aparelho é de teste: o que está bloqueado é este app ou esta conta, do lado do
 Google, e nada no app muda isso. Caminho: o fórum técnico do SDK do Google
 Mobile Ads, onde a equipe do Google consulta os pedidos pelo App ID.
+
+### 16/12: o bloco era de "Lances de parceiros"
+
+O bloco `feed-banner` do Android (`/9628305478`) foi criado com a caixa
+**Lances de parceiros** (*Partner bidding*) marcada: "Uso este bloco de anúncios
+para dar lances em tempo real em outra plataforma de mediação (não na AdMob)".
+O iter pede o anúncio direto ao AdMob, sem mediação de terceiros. A opção fica
+travada depois de criado o bloco, então o conserto é um bloco novo:
+
+| lugar | bloco no Android | caixa |
+|---|---|---|
+| feed | `feed-banner-2`, `/2226179713` | desmarcada |
+| postos | `postos-banner`, `/1959274768` | desmarcada |
+
+Na lista do AdMob os dois só aparecem com **Tipo de veiculação = Padrão**; o
+filtro estava em "Lances de parceiros", e foi por isso que pareceram sumidos.
+
+A pista veio da comunidade do AdMob (tópico 479133156: app "Pronta",
+demonstração funcionando, 0 solicitações, 403 igual). **Causa provável, ainda
+não provada**: falta ver um anúncio carregar com o bloco novo no S21, que está
+cadastrado como aparelho de teste. Se o 403 continuar, o caminho é o formulário
+do SDK (`support.google.com/admob/contact/contact_us_gma_sdk`), que é o canal
+que a página de suporte do SDK lista hoje.
+
+O id vai dentro do binário: quem está na `1.5.0+10` ou antes segue sem anúncio
+até atualizar. No iOS, o `/7820399787` ainda não foi conferido.
 
 ## O que destrava a etapa 2 — e onde cada item está
 
