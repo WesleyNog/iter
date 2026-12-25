@@ -54,6 +54,13 @@ const Map<TargetPlatform, String> _stationsBannerReal = {
   TargetPlatform.iOS: 'ca-app-pub-8153139669866970/7820399787',
 };
 
+/// Os blocos do banner da Tabela FIPE: próprio no Android (`banner-fipe`,
+/// 25/12/2026), e o do feed no iOS, como na lista de postos.
+const Map<TargetPlatform, String> _fipeBannerReal = {
+  TargetPlatform.android: 'ca-app-pub-8153139669866970/6667103129',
+  TargetPlatform.iOS: 'ca-app-pub-8153139669866970/7820399787',
+};
+
 /// Os blocos de demonstração do Google para banner adaptativo — os mesmos para
 /// todo lugar do app: eles não pertencem a conta nenhuma.
 const Map<TargetPlatform, String> _bannerDemo = {
@@ -83,6 +90,16 @@ String? stationsBannerUnit(
 }) {
   final real = usingRealAds(release: release, realRequested: realRequested);
   return (real ? _stationsBannerReal : _bannerDemo)[platform];
+}
+
+/// O bloco do banner da Tabela FIPE — as mesmas duas travas do feed.
+String? fipeBannerUnit(
+  TargetPlatform platform, {
+  bool release = kReleaseMode,
+  bool realRequested = kAnunciosReaisPedidos,
+}) {
+  final real = usingRealAds(release: release, realRequested: realRequested);
+  return (real ? _fipeBannerReal : _bannerDemo)[platform];
 }
 
 /// Se o build está pedindo anúncio real: as duas travas, num lugar só. Também

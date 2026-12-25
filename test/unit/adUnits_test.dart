@@ -6,6 +6,7 @@ const _demoAndroid = 'ca-app-pub-3940256099942544/9214589741';
 const _demoIos = 'ca-app-pub-3940256099942544/2435281174';
 const _realAndroid = 'ca-app-pub-8153139669866970/2226179713';
 const _realIos = 'ca-app-pub-8153139669866970/7820399787';
+const _realFipeAndroid = 'ca-app-pub-8153139669866970/6667103129';
 const _realStationsAndroid = 'ca-app-pub-8153139669866970/1959274768';
 
 void main() {
@@ -109,6 +110,20 @@ void main() {
       );
     });
   });
+
+  test(
+    'a Tabela FIPE tem as mesmas duas travas, e bloco próprio no Android',
+    () {
+      String? unit(TargetPlatform p, bool release, bool real) =>
+          fipeBannerUnit(p, release: release, realRequested: real);
+
+      expect(unit(TargetPlatform.android, true, true), _realFipeAndroid);
+      expect(unit(TargetPlatform.iOS, true, true), _realIos);
+      expect(unit(TargetPlatform.android, true, false), _demoAndroid);
+      expect(unit(TargetPlatform.iOS, false, true), _demoIos);
+      expect(unit(TargetPlatform.macOS, true, true), isNull);
+    },
+  );
 
   test('plataforma sem AdMob não tem bloco', () {
     expect(

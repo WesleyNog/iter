@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/adUnits.dart';
 import 'package:iter/model/vehicle.dart';
+import 'package:iter/services/feedBanners.dart';
 import 'package:iter/services/fipe.dart';
+import 'package:iter/widget/feedBannerSlot.dart';
 import 'package:iter/widget/fipePicker.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/glassTabs.dart';
@@ -19,6 +23,7 @@ class FipeScreen extends StatefulWidget {
     this.modelsLoader,
     this.yearsLoader,
     this.priceLoader,
+    this.banners,
   });
 
   /// As quatro leituras. `null` é a FIPE (`FipeService`); os testes passam as
@@ -40,11 +45,24 @@ class FipeScreen extends StatefulWidget {
   )?
   priceLoader;
 
+  /// O banner do rodapé. `null` é o de verdade, criado e liberado pela tela;
+  /// os testes passam o seu.
+  final FeedBanners? banners;
+
   @override
   State<FipeScreen> createState() => _FipeScreenState();
 }
 
 class _FipeScreenState extends State<FipeScreen> {
+  /// Um banner por abertura da tela. Consultar outro carro não pede de novo:
+  /// pedido sem impressão é o que derruba a taxa de preenchimento.
+  late final FeedBanners _banners =
+      widget.banners ??
+      FeedBanners(unitId: fipeBannerUnit(defaultTargetPlatform));
+
+  /// O que a consulta respondeu, para a tela rolar até lá.
+  final _outcomeKey = GlobalKey();
+
   VehicleType _type = VehicleType.carro;
   FipeItem? _brand;
   FipeItem? _model;
@@ -57,6 +75,12 @@ class _FipeScreenState extends State<FipeScreen> {
   /// Cresce a cada consulta e a cada troca de escolha: a resposta que chega com
   /// um número velho é de outro carro, e é descartada.
   int _request = 0;
+
+  @override
+  void dispose() {
+    if (widget.banners == null) _banners.dispose();
+    super.dispose();
+  }
 
   /// Um preço velho embaixo de um modelo novo é um preço errado.
   void _clearResult() {
@@ -161,25 +185,60 @@ class _FipeScreenState extends State<FipeScreen> {
       _failed = result == null;
       _result = result;
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showOutcome());
+  }
+
+  /// Com o anúncio fixo embaixo, num celular baixo a resposta nasceria escondida
+  /// e a consulta pareceria não ter feito nada. Já visível, não rola.
+  void _showOutcome() {
+    final outcome = _outcomeKey.currentContext;
+    if (!mounted || outcome == null) return;
+    unawaited(
+      Scrollable.ensureVisible(
+        outcome,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Tabela FIPE')),
+      // O teclado daqui é o da busca da folha: sem isto ele empurraria o banner
+      // para cima, atrás dela.
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _typeSelector(),
-              const SizedBox(height: 14),
-              _choices(),
-              const SizedBox(height: 18),
-              ..._outcome(),
-            ],
-          ),
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _typeSelector(),
+                    const SizedBox(height: 14),
+                    _choices(),
+                    const SizedBox(height: 18),
+                    ..._outcome(),
+                  ],
+                ),
+              ),
+            ),
+            // Fora da rolagem: fica no rodapé com ou sem consulta feita, e o
+            // preço rola acima dele, nunca por baixo. Sem anúncio, some.
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: FeedBannerSlot(
+                key: const Key('fipe-ad'),
+                anchorId: 'fipe-ad',
+                banners: _banners,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -263,17 +322,20 @@ class _FipeScreenState extends State<FipeScreen> {
 
     if (_failed) {
       return [
-        _message(
-          'Não foi possível consultar.',
-          key: const Key('fipe-failed'),
-          icon: Icons.cloud_off_outlined,
-        ),
-        Center(
-          child: TextButton(
-            key: const Key('fipe-price-retry'),
-            onPressed: () => unawaited(_lookUp()),
-            child: const Text('Tentar de novo'),
-          ),
+        Column(
+          key: _outcomeKey,
+          children: [
+            _message(
+              'Não foi possível consultar.',
+              key: const Key('fipe-failed'),
+              icon: Icons.cloud_off_outlined,
+            ),
+            TextButton(
+              key: const Key('fipe-price-retry'),
+              onPressed: () => unawaited(_lookUp()),
+              child: const Text('Tentar de novo'),
+            ),
+          ],
         ),
       ];
     }
@@ -284,16 +346,19 @@ class _FipeScreenState extends State<FipeScreen> {
     final price = result.price;
     if (price == null) {
       return [
-        _message(
-          'A FIPE não tem preço para este ano.',
-          key: const Key('fipe-no-price'),
-          icon: Icons.search_off,
+        KeyedSubtree(
+          key: _outcomeKey,
+          child: _message(
+            'A FIPE não tem preço para este ano.',
+            key: const Key('fipe-no-price'),
+            icon: Icons.search_off,
+          ),
         ),
       ];
     }
 
     return [
-      _PriceCard(price: price),
+      _PriceCard(key: _outcomeKey, price: price),
       Padding(
         padding: const EdgeInsets.fromLTRB(6, 12, 6, 0),
         child: Text(
@@ -324,7 +389,7 @@ class _FipeScreenState extends State<FipeScreen> {
 }
 
 class _PriceCard extends StatelessWidget {
-  const _PriceCard({required this.price});
+  const _PriceCard({super.key, required this.price});
 
   final FipePrice price;
 

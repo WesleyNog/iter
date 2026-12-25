@@ -1,6 +1,6 @@
 # Spec: Consulta à Tabela FIPE
 
-Status: **implementada, falta conferir no aparelho** · Escrita em 2026-12-25 ·
+Status: **implementada e aprovada pelo dono no iPhone** · Escrita em 2026-12-25 ·
 Usa a API de `docs/specs/cadastro-veiculo.md`
 
 ## Objetivo
@@ -85,6 +85,11 @@ navegação continua acima das ações de sessão.
   linha escolhe e fecha, e o item que está valendo fica em azul e negrito. A
   busca ignora acento. É a mesma folha do cadastro de veículo, que muda junto.
 - **Escolher o ano já consulta.** Não há botão a mais.
+- **Um anúncio fixo no rodapé** (dono, 2026-12-25), com ou sem consulta feita,
+  fora da rolagem. É o `FeedBannerSlot` do mural e dos postos, com um pedido por
+  abertura da tela. Sem anúncio, o espaço some. A tela rola até a resposta
+  quando ela chega, para o anúncio não a esconder num celular baixo. Ver
+  `docs/specs/anuncios-no-feed.md`.
 - O card azul só aparece com resultado. Antes dele, nenhum "R$ 0,00".
 
 ## Regras
@@ -183,6 +188,8 @@ Nomes em inglês, comentários e textos em pt-BR, arquivos em camelCase.
 - **O valor dos carros cadastrados com um toque.** "Meus veículos" já guarda os
   códigos da FIPE, então mostrar o valor do seu carro sem escolher nada é barato.
   É o próximo passo mais útil.
+- **O bloco de anúncio do iOS** ainda é o do feed. O do Android é próprio
+  (`banner-fipe`, 2026-12-25); falta vê-lo servir numa versão de produção.
 - **Zero km no cadastro de veículo.** Defeito que já existe: escolher "32000 Flex"
   no cadastro grava `year: 32000`. Esta spec corrige só a tela nova; o cadastro
   merece correção à parte.

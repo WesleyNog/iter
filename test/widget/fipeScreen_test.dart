@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/fipeScreen.dart';
+import 'package:iter/services/feedBanners.dart';
 import 'package:iter/services/fipe.dart';
 import 'package:iter/widget/fipePicker.dart';
 
@@ -17,6 +18,31 @@ const _price = FipePrice(
   referenceMonth: 'dezembro de 2026',
 );
 
+class _FakeBanner implements LoadedBanner {
+  @override
+  Widget get view => const ColoredBox(key: Key('banner'), color: Colors.orange);
+
+  @override
+  double get height => 90;
+
+  @override
+  void dispose() {}
+}
+
+/// Banners falsos, criados dentro do teste. [requests] guarda as larguras
+/// pedidas; [filled] falso é o pedido que volta sem anúncio.
+FeedBanners _fakeBanners({List<int>? requests, bool filled = true}) {
+  final banners = FeedBanners(
+    unitId: 'teste',
+    load: ({required unitId, required width, required maxHeight}) async {
+      requests?.add(width);
+      return filled ? _FakeBanner() : null;
+    },
+  );
+  addTearDown(banners.dispose);
+  return banners;
+}
+
 typedef _PriceLoader =
     Future<FipePriceResult?> Function(VehicleType, String, String, String);
 
@@ -24,6 +50,7 @@ Future<void> _pump(
   WidgetTester tester, {
   _PriceLoader? price,
   double textScale = 1,
+  FeedBanners? banners,
 }) => tester.pumpWidget(
   MaterialApp(
     builder: (context, child) => MediaQuery(
@@ -33,6 +60,7 @@ Future<void> _pump(
       child: child!,
     ),
     home: FipeScreen(
+      banners: banners ?? _fakeBanners(),
       brandsLoader: (type) async => type == VehicleType.moto
           ? const [FipeItem(code: '80', name: 'HONDA')]
           : const [
@@ -132,6 +160,8 @@ void main() {
   testWidgets('trocar para moto limpa tudo e lista as motos', (tester) async {
     await _pump(tester);
     await _pickAll(tester);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Moto'));
     await tester.tap(find.text('Moto'));
     await tester.pumpAndSettle();
 
@@ -170,6 +200,7 @@ void main() {
           ++calls == 1 ? null : const FipePriceResult(_price),
     );
     await _pickAll(tester);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('fipe-failed')), findsOneWidget);
     expect(find.byKey(const Key('fipe-no-price')), findsNothing);
 
@@ -261,6 +292,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(chosen?.code, '13');
     expect(find.byKey(const Key('fipe-search')), findsNothing);
+  });
+
+  testWidgets('o anúncio fica no rodapé, com ou sem consulta, num pedido só', (
+    tester,
+  ) async {
+    final requests = <int>[];
+    await _pump(tester, banners: _fakeBanners(requests: requests));
+    await tester.pumpAndSettle();
+
+    final before = tester.getRect(find.byKey(const Key('banner')));
+    expect(find.text('PUBLICIDADE'), findsOneWidget);
+
+    await _pickAll(tester);
+    await tester.pumpAndSettle();
+    await _pick(tester, 'fipe-year', 'Zero km Flex');
+    await tester.pumpAndSettle();
+
+    expect(tester.getRect(find.byKey(const Key('banner'))), before);
+    // A tela do teste tem 800 de largura: menos as margens e a borda.
+    expect(requests, [800 - 32 - 2]);
+  });
+
+  testWidgets('num celular baixo, a tela rola até o preço, acima do anúncio', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await _pump(tester);
+    await _pickAll(tester);
+    await tester.pumpAndSettle();
+
+    final value = tester.getRect(find.byKey(const Key('fipe-value')));
+    final reference = tester.getRect(find.byKey(const Key('fipe-reference')));
+    final ad = tester.getRect(find.byKey(const Key('fipe-ad')));
+    expect(value.top, greaterThan(kToolbarHeight));
+    expect(reference.bottom, lessThan(ad.top));
+  });
+
+  testWidgets('sem anúncio, o rodapé some inteiro', (tester) async {
+    await _pump(tester, banners: _fakeBanners(filled: false));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PUBLICIDADE'), findsNothing);
+    expect(tester.getSize(find.byKey(const Key('fipe-ad'))).height, 0);
   });
 
   testWidgets('com a fonte do sistema a 2x nada transborda', (tester) async {

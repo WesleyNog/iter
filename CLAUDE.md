@@ -223,7 +223,9 @@ the API's own text, shown with its reference month. In `FipeService.price`,
 "no price for this year". FIPE spells zero km as year `32000`
 (`fipeYearLabel`); the vehicle form still stores that number, a known defect.
 The picker runs there with `allowManual: false`, because a typed vehicle has no
-code to price. **Lookup by plate was refused by the owner for its cost** (only
+code to price. One banner is pinned below the scroll, requested once per
+opening; `fipeBannerUnit()` has its own unit on Android and the feed's
+on iOS. **Lookup by plate was refused by the owner for its cost** (only
 paid services do it); the research is at the end of the spec.
 
 ### The form: the Tipo comes from the year, and units never carry over
