@@ -12,6 +12,8 @@ import 'package:iter/model/supply.dart';
 import 'package:iter/screens/meiReportScreen.dart';
 import 'package:iter/widget/formParts.dart';
 
+import '../support/fakeUsageSink.dart';
+
 NewRouteModal _route({
   String id = 'r1',
   Company company = Company.mercadolivre,
@@ -385,6 +387,7 @@ void main() {
   });
 
   testWidgets('o PDF sai com o ano no nome e a âncora do iPad', (tester) async {
+    final uso = await fakeTelemetry(tester);
     final shared = <(Uint8List, String, Rect?)>[];
     final sheet = Completer<void>();
     await _pump(
@@ -403,6 +406,7 @@ void main() {
     final (bytes, name, origin) = shared.single;
     expect(latin1.decode(bytes.sublist(0, 5)), '%PDF-');
     expect(name, 'Relatorio-MEI-2026.pdf');
+    expect(uso.events.single.$1, 'mei_pdf');
     expect(origin, isNotNull);
     // Com a folha aberta, outro toque não abre uma segunda.
     expect(_pdfEnabled(tester), isFalse);

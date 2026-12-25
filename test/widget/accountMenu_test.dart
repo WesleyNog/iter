@@ -29,7 +29,7 @@ Future<void> _abrir(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'abre com Postos favoritos, Relatório do MEI, FIPE, Sair e Excluir conta',
+    'abre com Postos favoritos, Relatório do MEI, FIPE, Dados de uso, Sair e Excluir conta',
     (tester) async {
       await _pump(tester);
       await _abrir(tester);
@@ -37,6 +37,7 @@ void main() {
       expect(find.text('Postos favoritos'), findsOneWidget);
       expect(find.text('Relatório do MEI'), findsOneWidget);
       expect(find.text('Tabela FIPE'), findsOneWidget);
+      expect(find.text('Dados de uso'), findsOneWidget);
       expect(find.text('Sair'), findsOneWidget);
       expect(find.text('Excluir conta'), findsOneWidget);
       // O que se desfaz no próximo login separado do que não se desfaz nunca.
@@ -57,6 +58,9 @@ void main() {
     await tester.tap(find.text('Tabela FIPE'));
     await tester.pumpAndSettle();
     await _abrir(tester);
+    await tester.tap(find.text('Dados de uso'));
+    await tester.pumpAndSettle();
+    await _abrir(tester);
     await tester.tap(find.text('Sair'));
     await tester.pumpAndSettle();
     await _abrir(tester);
@@ -67,6 +71,7 @@ void main() {
       AccountAction.favoriteStations,
       AccountAction.meiReport,
       AccountAction.fipe,
+      AccountAction.usageData,
       AccountAction.signOut,
       AccountAction.delete,
     ]);

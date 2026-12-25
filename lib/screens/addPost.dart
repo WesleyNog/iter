@@ -9,7 +9,9 @@ import 'package:iter/controller/postController.dart';
 import 'package:iter/model/post.dart';
 import 'package:iter/services/postImage.dart';
 import 'package:iter/Utils/profileDisplay.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/model/publicProfile.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/glassSurface.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/profileAvatar.dart';
@@ -209,6 +211,7 @@ class _AddPostState extends State<AddPost> {
           createdAt: DateTime.now(),
         ),
       );
+      Telemetry.instance.log(UsageEvent.postPublicado);
 
       if (!mounted) return;
       Navigator.of(context).pop(true);

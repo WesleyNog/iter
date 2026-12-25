@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/companySummary.dart';
 import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/expenseSummary.dart';
@@ -15,6 +16,7 @@ import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/screens/expensesScreen.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/widget/companySummaryCard.dart';
 import 'package:iter/widget/expenseCard.dart';
 import 'package:iter/widget/periodFilter.dart';
@@ -282,8 +284,9 @@ class _SummaryScreenState extends State<SummaryScreen> {
       onDetail: summary.isEmpty
           ? null
           : () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ExpensesScreen(
+              appRoute(
+                AppScreen.gastos,
+                (_) => ExpensesScreen(
                   uid: widget.user.uid,
                   // As mesmas listas que o card somou: o detalhe não
                   // tem como discordar do total.

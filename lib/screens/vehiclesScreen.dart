@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/fuelEconomy.dart';
 import 'package:iter/controller/supplyController.dart';
 import 'package:iter/controller/userController.dart';
@@ -8,6 +9,7 @@ import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/addVehicle.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/glassNavBar.dart' show GlassCircleButton;
 import 'package:iter/widget/iconSlideAction.dart';
@@ -82,8 +84,9 @@ class _VehiclesScreenState extends State<VehiclesScreen> {
     if (opener != null) return opener(vehicle);
 
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => AddVehicle(uid: widget.uid, vehicle: vehicle),
+      appRoute(
+        AppScreen.veiculo,
+        (_) => AddVehicle(uid: widget.uid, vehicle: vehicle),
       ),
     );
   }

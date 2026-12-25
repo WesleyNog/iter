@@ -2,15 +2,19 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/friendship.dart';
 import 'package:iter/Utils/pushTarget.dart';
 import 'package:iter/Utils/ranking.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/blockController.dart';
 import 'package:iter/controller/friendController.dart';
 import 'package:iter/controller/profileController.dart';
 import 'package:iter/model/publicProfile.dart';
 import 'package:iter/screens/addFriend.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/services/pushMessaging.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/blockDialog.dart';
 import 'package:iter/widget/feedTab.dart';
 import 'package:iter/widget/friendTile.dart';
@@ -92,6 +96,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
     // o `didUpdateWidget` faria o link funcionar exclusivamente para quem já
     // estava nesta aba; só o `initState`, o inverso.
     _aplicarAlvo();
+    _trackTab();
 
     _blockedSub = BlockController.watch(widget.user.uid).listen(
       (blocked) {
@@ -109,7 +114,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
   void didUpdateWidget(FriendsScreen old) {
     super.didUpdateWidget(old);
     // `identical` e não `==`: ver o comentário de `target`.
-    if (!identical(old.target, widget.target)) _aplicarAlvo();
+    if (!identical(old.target, widget.target)) {
+      _aplicarAlvo();
+      _trackTab();
+    }
   }
 
   @override
@@ -141,6 +149,12 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
     PushMessaging.instance.consumir();
   }
+
+  void _trackTab() => ScreenTracker.instance.showBase(switch (_tab) {
+    FriendsTab.amigos => AppScreen.amigos,
+    FriendsTab.ranking => AppScreen.ranking,
+    FriendsTab.feed => AppScreen.mural,
+  });
 
   /// Busca os perfis que ainda não vieram, sem bloquear a lista.
   ///
@@ -175,7 +189,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
           child: GlassTabs<FriendsTab>(
             keyPrefix: 'aba',
             selected: _tab,
-            onChanged: (tab) => setState(() => _tab = tab),
+            onChanged: (tab) {
+              setState(() => _tab = tab);
+              _trackTab();
+            },
             tabs: const [
               SegmentOption(
                 value: FriendsTab.amigos,
@@ -358,6 +375,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
             onPressed: () => _run(
               () => FriendController.accept(me: widget.user.uid, other: uid),
               'Vocês agora são amigos.',
+              event: UsageEvent.conviteAceito,
             ),
           ),
           IconButton(
@@ -433,6 +451,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
             _run(
               () => FriendController.accept(me: widget.user.uid, other: uid),
               'Vocês agora são amigos.',
+              event: UsageEvent.conviteAceito,
             );
           case FriendshipStatus.amigo:
             _run(
@@ -461,8 +480,13 @@ class _FriendsScreenState extends State<FriendsScreen> {
     );
   }
 
-  Future<void> _run(Future<void> Function() action, String success) async {
+  Future<void> _run(
+    Future<void> Function() action,
+    String success, {
+    UsageEvent? event,
+  }) async {
     final ok = await FriendController.tryRun(action);
+    if (ok && event != null) Telemetry.instance.log(event);
     if (!mounted) return;
 
     showNotification(
@@ -508,8 +532,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
             FilledButton.icon(
               key: const ValueKey('adicionar-amigo-vazio'),
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => AddFriend(uid: widget.user.uid),
+                appRoute(
+                  AppScreen.adicionarAmigo,
+                  (_) => AddFriend(uid: widget.user.uid),
                 ),
               ),
               icon: const Icon(Icons.person_add_alt_outlined),

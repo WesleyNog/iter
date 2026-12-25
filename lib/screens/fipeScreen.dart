@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:iter/Utils/adUnits.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/services/feedBanners.dart';
 import 'package:iter/services/fipe.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/feedBannerSlot.dart';
 import 'package:iter/widget/fipePicker.dart';
 import 'package:iter/widget/formParts.dart';
@@ -179,6 +181,17 @@ class _FipeScreenState extends State<FipeScreen> {
       year.code,
     );
     if (!mounted || request != _request) return;
+
+    Telemetry.instance.log(
+      UsageEvent.fipeConsultada(
+        type: _type,
+        outcome: switch (result) {
+          null => FipeOutcome.falha,
+          FipePriceResult(price: null) => FipeOutcome.semPreco,
+          _ => FipeOutcome.preco,
+        },
+      ),
+    );
 
     setState(() {
       _loading = false;

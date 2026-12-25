@@ -4,10 +4,12 @@ import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:iter/Utils/currencyFormat.dart';
 import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/expenseRules.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/maintenanceController.dart';
 import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/vehicle.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/dataPicker.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/notificationPush.dart';
@@ -183,6 +185,12 @@ class _AddMaintenanceState extends State<AddMaintenance> {
       await (widget.saver ?? MaintenanceController.save)(
         widget.uid,
         maintenance,
+      );
+      Telemetry.instance.log(
+        UsageEvent.manutencaoSalva(
+          mode: SaveMode.of(isEditing: widget.isEditing),
+          action: maintenance.action,
+        ),
       );
 
       if (!mounted) return;

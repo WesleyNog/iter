@@ -13,6 +13,8 @@ import 'package:iter/services/overpass.dart';
 import 'package:iter/services/stationsCache.dart';
 import 'package:iter/widget/stationCard.dart';
 
+import '../support/fakeUsageSink.dart';
+
 // O motorista no Centro; os postos com coordenadas de verdade, longe o
 // bastante do ponto azul para o toque cair no posto e não nele.
 const LocationResult _centro = (lat: -3.7319, lng: -38.5267, failure: null);
@@ -570,12 +572,14 @@ void main() {
     testWidgets('Como chegar leva o posto tocado e o título do card', (
       tester,
     ) async {
+      final uso = await fakeTelemetry(tester);
       final calls = await abrirAldeota(tester);
 
       await tester.tap(find.byKey(const Key('map-directions')));
       await tester.pump();
 
       expect(calls.directions, hasLength(1));
+      expect(uso.events.single.$1, 'como_chegar');
       expect(calls.directions.single.$1.id, 'way-2');
       expect(calls.directions.single.$2, 'Posto Aldeota');
     });

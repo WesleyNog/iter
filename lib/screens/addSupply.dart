@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/currencyFormat.dart';
 import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/expenseRules.dart';
 import 'package:iter/Utils/fuelEconomy.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/controller/supplyController.dart';
 import 'package:iter/controller/vehicleController.dart';
@@ -14,6 +16,8 @@ import 'package:iter/services/location.dart';
 import 'package:iter/services/stationsCache.dart';
 import 'package:iter/widget/dataPicker.dart';
 import 'package:iter/screens/stationsScreen.dart';
+import 'package:iter/services/appRoute.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/segmentedSelector.dart';
@@ -393,6 +397,12 @@ class _AddSupplyState extends State<AddSupply> {
           ? (widget.updater ?? SupplyController.save)
           : (widget.saver ?? _persist);
       await persist(widget.uid, supply);
+      Telemetry.instance.log(
+        UsageEvent.abastecimentoSalvo(
+          mode: SaveMode.of(isEditing: widget.isEditing),
+          fuel: supply.fuel,
+        ),
+      );
 
       if (!mounted) return;
       EasyLoading.dismiss().ignore();
@@ -708,8 +718,9 @@ class _AddSupplyState extends State<AddSupply> {
     StationChoice? current,
   ) {
     return Navigator.of(context).push<StationChoice>(
-      MaterialPageRoute(
-        builder: (_) => StationsScreen(
+      appRoute(
+        AppScreen.postosRegiao,
+        (_) => StationsScreen(
           uid: widget.uid,
           nearby: _nearby,
           locate: _locate,

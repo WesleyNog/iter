@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/priceHistory.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/controller/supplyController.dart';
 import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/priceReport.dart';
 import 'package:iter/model/supply.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/widget/priceHistoryChart.dart';
 import 'package:iter/widget/segmentedSelector.dart';
 import 'package:iter/widget/stationCard.dart';
@@ -20,8 +22,9 @@ Future<void> openPriceHistory(
   required FuelStation station,
   SupplyFuel? fuel,
 }) => Navigator.of(context).push<void>(
-  MaterialPageRoute(
-    builder: (_) => PriceHistoryScreen(uid: uid, station: station, fuel: fuel),
+  appRoute(
+    AppScreen.historicoPrecos,
+    (_) => PriceHistoryScreen(uid: uid, station: station, fuel: fuel),
   ),
 );
 

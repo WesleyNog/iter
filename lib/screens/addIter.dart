@@ -10,6 +10,7 @@ import 'package:iter/Utils/routeTime.dart';
 import 'package:iter/Utils/bairros.dart';
 import 'package:iter/Utils/noRouteRule.dart';
 import 'package:iter/Utils/routeStyle.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/Utils/vehicleCost.dart';
 import 'package:iter/controller/noRouteRuleController.dart';
 import 'package:iter/controller/profileController.dart';
@@ -19,6 +20,7 @@ import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/services/openWeather.dart';
 import 'package:iter/Utils/weather.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/dataPicker.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/notificationPush.dart';
@@ -1433,6 +1435,13 @@ class _AddIterState extends State<AddIter> {
 
     try {
       await (widget.saver ?? RouteController.save)(widget.uid, newRoute);
+      Telemetry.instance.log(
+        UsageEvent.rotaSalva(
+          mode: SaveMode.of(isEditing: widget.isEditing),
+          company: newRoute.company,
+          status: newRoute.status,
+        ),
+      );
 
       // Os números públicos do dono mudaram. Sem `await`: quem está salvando
       // espera a tela fechar, não uma escrita que é conveniência para os

@@ -5,6 +5,8 @@ import 'package:iter/widget/glassTabs.dart';
 import 'package:iter/widget/periodFilter.dart';
 import 'package:iter/widget/periodNavigator.dart';
 
+import '../support/fakeUsageSink.dart';
+
 final _hoje = DateTime(2026, 10, 11);
 
 Future<List<PeriodSelection>> _pump(
@@ -50,6 +52,7 @@ void main() {
   });
 
   testWidgets('as setas emitem um passo', (tester) async {
+    final uso = await fakeTelemetry(tester);
     final emitidos = await _pump(tester, PeriodSelection.week(-2, _hoje));
 
     await tester.tap(find.byKey(const ValueKey('periodo-anterior')));
@@ -59,9 +62,11 @@ void main() {
       (PeriodKind.semana, -3),
       (PeriodKind.semana, -1),
     ]);
+    expect(uso.events, isEmpty);
   });
 
   testWidgets('tocar numa aba troca de tipo', (tester) async {
+    final uso = await fakeTelemetry(tester);
     final emitidos = await _pump(tester, PeriodSelection.month(0, _hoje));
 
     await tester.tap(find.byKey(const ValueKey('periodo-semana')));
@@ -71,6 +76,10 @@ void main() {
       PeriodKind.semana,
       PeriodKind.personalizado,
     ]);
+    expect(
+      [for (final event in uso.events) event.$2['periodo']],
+      ['semana', 'personalizado'],
+    );
   });
 
   testWidgets('as roletas só no Personalizado, as setas só fora dele', (

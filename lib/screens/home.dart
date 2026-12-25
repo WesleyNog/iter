@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/friendShare.dart';
 import 'package:iter/Utils/pushTarget.dart';
 import 'package:iter/Utils/profileStats.dart';
@@ -25,6 +26,7 @@ import 'package:iter/screens/meiReportScreen.dart';
 import 'package:iter/screens/stationsMapScreen.dart';
 import 'package:iter/screens/summaryScreen.dart';
 import 'package:iter/screens/vehiclesScreen.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/services/appStore.dart';
 import 'package:iter/services/authService.dart';
 import 'package:iter/services/pushMessaging.dart';
@@ -33,6 +35,7 @@ import 'package:iter/widget/createActionSheet.dart';
 import 'package:iter/widget/glassNavBar.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/profileDialog.dart';
+import 'package:iter/widget/usageDataSheet.dart';
 import 'package:iter/widget/vehicleAvatar.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -98,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _trackTab();
     _publishPublicProfile();
 
     // Segundo future **independente**, e não uma etapa dentro do publish: são
@@ -149,6 +153,19 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     setState(() => _currentIndex = _amigosIndex);
+    _trackTab();
+  }
+
+  /// Conta a aba que ficou à vista. Amigos se conta sozinha: tem três sub-telas,
+  /// e só ela sabe qual está aberta.
+  void _trackTab() {
+    final tab = switch (_currentIndex) {
+      0 => AppScreen.graficos,
+      1 => AppScreen.lista,
+      2 => AppScreen.resumo,
+      _ => null,
+    };
+    if (tab != null) ScreenTracker.instance.showBase(tab);
   }
 
   /// Com o app aberto, quem desenha é o app.
@@ -337,7 +354,10 @@ class _HomeScreenState extends State<HomeScreen> {
           // `push` normal: a tela volta com `pop` e o AuthGate, que vive na
           // primeira rota, segue de pé.
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => AddSupply(uid: widget.user.uid)),
+            appRoute(
+              AppScreen.abastecimento,
+              (_) => AddSupply(uid: widget.user.uid),
+            ),
           ),
         ),
         CreateAction(
@@ -346,8 +366,9 @@ class _HomeScreenState extends State<HomeScreen> {
           title: 'Manutenção',
           subtitle: 'Registrar manutenção',
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => AddMaintenance(uid: widget.user.uid),
+            appRoute(
+              AppScreen.manutencao,
+              (_) => AddMaintenance(uid: widget.user.uid),
             ),
           ),
         ),
@@ -357,7 +378,10 @@ class _HomeScreenState extends State<HomeScreen> {
           title: 'Adicionar amigo',
           subtitle: 'Buscar pelo @apelido',
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => AddFriend(uid: widget.user.uid)),
+            appRoute(
+              AppScreen.adicionarAmigo,
+              (_) => AddFriend(uid: widget.user.uid),
+            ),
           ),
         ),
       ],
@@ -368,7 +392,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// na primeira rota, segue de pé.
   void _openVehicles() {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => VehiclesScreen(uid: widget.user.uid)),
+      appRoute(AppScreen.veiculos, (_) => VehiclesScreen(uid: widget.user.uid)),
     );
   }
 
@@ -376,16 +400,18 @@ class _HomeScreenState extends State<HomeScreen> {
   /// de [_openVehicles].
   void _openFavoriteStations() {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => FavoriteStationsScreen(uid: widget.user.uid),
+      appRoute(
+        AppScreen.postosFavoritos,
+        (_) => FavoriteStationsScreen(uid: widget.user.uid),
       ),
     );
   }
 
   void _openMeiReport() {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) =>
+      appRoute(
+        AppScreen.relatorioMei,
+        (_) =>
             MeiReportScreen(uid: widget.user.uid, driverName: _fullName),
       ),
     );
@@ -394,23 +420,25 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openFipe() {
     Navigator.of(
       context,
-    ).push(MaterialPageRoute(builder: (_) => const FipeScreen()));
+    ).push(appRoute(AppScreen.tabelaFipe, (_) => const FipeScreen()));
   }
 
   /// "Postos perto de você". `push` normal, pelo mesmo motivo de
   /// [_openVehicles].
   void _openStationsMap() {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => StationsMapScreen(uid: widget.user.uid),
+      appRoute(
+        AppScreen.mapaPostos,
+        (_) => StationsMapScreen(uid: widget.user.uid),
       ),
     );
   }
 
   void _openDeleteAccount() {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => DeleteAccountScreen(email: widget.user.email),
+      appRoute(
+        AppScreen.excluirConta,
+        (_) => DeleteAccountScreen(email: widget.user.email),
       ),
     );
   }
@@ -562,6 +590,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     AccountAction.favoriteStations => _openFavoriteStations(),
                     AccountAction.meiReport => _openMeiReport(),
                     AccountAction.fipe => _openFipe(),
+                    AccountAction.usageData => showUsageDataSheet(context),
                     AccountAction.signOut => _handleSignOut(),
                     AccountAction.delete => _openDeleteAccount(),
                   },
@@ -602,6 +631,7 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _currentIndex = index;
         });
+        _trackTab();
       },
     );
   }

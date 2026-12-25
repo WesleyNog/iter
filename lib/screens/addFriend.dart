@@ -1,11 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/friendship.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/friendController.dart';
 import 'package:iter/controller/nicknameController.dart';
 import 'package:iter/controller/profileController.dart';
 import 'package:iter/model/publicProfile.dart';
 import 'package:iter/screens/scanFriend.dart';
+import 'package:iter/services/appRoute.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/notificationPush.dart';
 import 'package:iter/widget/profileDialog.dart';
 
@@ -131,7 +135,7 @@ class _AddFriendState extends State<AddFriend> {
   Future<void> _scan() async {
     final nickname = await Navigator.of(
       context,
-    ).push<String>(MaterialPageRoute(builder: (_) => const ScanFriend()));
+    ).push<String>(appRoute(AppScreen.lerQrAmigo, (_) => const ScanFriend()));
     if (nickname == null || !mounted) return;
 
     _controller.text = nickname;
@@ -185,6 +189,11 @@ class _AddFriendState extends State<AddFriend> {
         _ => Future<void>.value(),
       };
     });
+    if (ok && status == FriendshipStatus.semRelacao) {
+      Telemetry.instance.log(UsageEvent.conviteEnviado);
+    } else if (ok && status == FriendshipStatus.convidou) {
+      Telemetry.instance.log(UsageEvent.conviteAceito);
+    }
 
     if (!mounted) return;
 

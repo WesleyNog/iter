@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/collectionRead.dart';
 import 'package:iter/Utils/meiReport.dart';
 import 'package:iter/Utils/routeStyle.dart' show companyLabel, monthLabel;
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/maintenanceController.dart';
 import 'package:iter/controller/routeController.dart';
 import 'package:iter/controller/supplyController.dart';
@@ -12,8 +14,10 @@ import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/screens/expensesScreen.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/services/meiReportPdf.dart';
 import 'package:iter/services/sharePdf.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/chartCard.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/notificationPush.dart';
@@ -187,6 +191,7 @@ class _MeiReportScreenState extends State<MeiReportScreen> {
         driverName: widget.driverName,
         generatedAt: _today,
       );
+      Telemetry.instance.log(UsageEvent.meiPdf);
       await (widget.pdfSharer ?? sharePdf)(
         bytes,
         meiPdfFileName(report),
@@ -209,8 +214,9 @@ class _MeiReportScreenState extends State<MeiReportScreen> {
 
   Future<void> _openExpenses(BuildContext context, MeiReport report) =>
       Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => ExpensesScreen(
+        appRoute(
+          AppScreen.gastos,
+          (_) => ExpensesScreen(
             uid: widget.uid,
             supplies: report.pendingSupplies,
             maintenances: report.pendingMaintenances,

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/services/geocoding.dart';
 
 /// Quem resolve o texto em lugares. Em produção, [GeocodingService.search].
@@ -23,8 +25,9 @@ Future<Place?> showPlaceSearch(
   PlaceSearcher? search,
 }) {
   return Navigator.of(context).push<Place>(
-    MaterialPageRoute(
-      builder: (_) => _PlaceSearchPage(
+    appRoute(
+      AppScreen.buscarLocal,
+      (_) => _PlaceSearchPage(
         lat: lat,
         lng: lng,
         search: search ?? GeocodingService.search,

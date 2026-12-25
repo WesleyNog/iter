@@ -8,6 +8,8 @@ import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/addMaintenance.dart';
 import 'package:iter/widget/formParts.dart';
 
+import '../support/fakeUsageSink.dart';
+
 Vehicle _fit({List<MaintenancePart>? parts}) {
   return Vehicle(
     id: 'v1',
@@ -656,6 +658,7 @@ void main() {
     });
 
     testWidgets('salva hoje, grava o instante do registro', (tester) async {
+      final uso = await fakeTelemetry(tester);
       Maintenance? saved;
       await _pump(tester, saver: (_, item) async => saved = item);
 
@@ -671,6 +674,8 @@ void main() {
         date.isBefore(antes.subtract(const Duration(minutes: 1))),
         isFalse,
       );
+      expect(uso.events.single.$1, 'manutencao_salva');
+      expect(uso.events.single.$2, {'modo': 'criar', 'tipo': 'substituicao'});
     });
 
     // A troca de pneu da semana passada é da semana passada no cartão de

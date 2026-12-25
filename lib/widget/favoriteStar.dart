@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/usageEvent.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/notificationPush.dart';
 
 /// Grava a mudança de uma estrela e avisa se o servidor recusar.
@@ -9,10 +11,12 @@ import 'package:iter/widget/notificationPush.dart';
 /// mesma frase em todas.
 Future<void> saveFavorite(
   BuildContext context,
-  Future<void> Function() write,
-) async {
+  Future<void> Function() write, {
+  required bool on,
+}) async {
   try {
     await write();
+    if (on) Telemetry.instance.log(UsageEvent.postoFavoritado);
   } catch (e) {
     debugPrint('Favoritos: escrita recusada: $e');
     if (!context.mounted) return;

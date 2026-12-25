@@ -7,6 +7,8 @@ import 'package:iter/screens/addVehicle.dart';
 import 'package:iter/services/fipe.dart';
 import 'package:iter/widget/formParts.dart';
 
+import '../support/fakeUsageSink.dart';
+
 /// O formulário sem rede e sem Firestore: nada em `initState` toca em nenhum
 /// dos dois, só as ações do usuário — e nenhum teste aqui as dispara.
 Future<void> _pump(WidgetTester tester, {Vehicle? vehicle}) async {
@@ -599,6 +601,7 @@ void main() {
     testWidgets(
       'trocar o modelo apaga o render confirmado do modelo anterior',
       (tester) async {
+        final uso = await fakeTelemetry(tester);
         // Trocar o Sandero velho pelo Stepway novo no mesmo cadastro deixava a
         // miniatura no carro velho: o render confirmado descreve outro modelo.
         final saved = _Gravacao();
@@ -615,6 +618,8 @@ void main() {
         expect(saved.chamadas, 1);
         expect(saved.vehicle!.modelName, _stepway.name);
         expect(saved.vehicle!.imageUrl, isNull);
+        expect(uso.events.single.$1, 'veiculo_salvo');
+        expect(uso.events.single.$2, {'modo': 'editar', 'tipo': 'carro'});
       },
     );
 

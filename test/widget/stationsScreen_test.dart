@@ -14,6 +14,8 @@ import 'package:iter/widget/feedAdSlot.dart';
 import 'package:iter/widget/feedBannerSlot.dart';
 import 'package:iter/widget/stationCard.dart';
 
+import '../support/fakeUsageSink.dart';
+
 NearbyStation _near(
   String id,
   String name,
@@ -224,6 +226,7 @@ void main() {
     });
 
     testWidgets('tocar num posto devolve ele, perto de mim', (tester) async {
+      final uso = await fakeTelemetry(tester);
       final devolvido = await _open(tester);
 
       await tester.tap(find.text('Posto Aliança'));
@@ -231,6 +234,8 @@ void main() {
 
       expect(devolvido.single!.station!.id, 'node-2');
       expect(devolvido.single!.nearMe, isTrue);
+      expect(uso.events.single.$1, 'posto_escolhido');
+      expect(uso.events.single.$2, {'origem': 'perto'});
     });
 
     testWidgets('o já escolhido aparece marcado', (tester) async {
@@ -356,6 +361,7 @@ void main() {
     testWidgets('posto de lá volta marcado como não sendo perto de mim', (
       tester,
     ) async {
+      final uso = await fakeTelemetry(tester);
       final devolvido = await _open(tester);
 
       await _goTo(tester, 'Maraponga');
@@ -364,6 +370,7 @@ void main() {
 
       expect(devolvido.single!.station!.id, 'way-9');
       expect(devolvido.single!.nearMe, isFalse);
+      expect(uso.events.single.$2, {'origem': 'outro_local'});
     });
 
     testWidgets('funciona sem permissão de localização', (tester) async {
@@ -725,6 +732,7 @@ void main() {
     testWidgets('a estrela no card favorita sem escolher o posto', (
       tester,
     ) async {
+      final uso = await fakeTelemetry(tester);
       final calls = _Chamadas();
       final devolvido = await _open(tester, chamadas: calls);
 
@@ -732,6 +740,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(calls.added, ['way-1']);
+      expect(uso.events.single.$1, 'posto_favoritado');
       expect(devolvido, isEmpty);
       expect(find.byType(StationsScreen), findsOneWidget);
     });
@@ -756,6 +765,7 @@ void main() {
     testWidgets('desmarcar em Favoritos mantém o card até sair do modo', (
       tester,
     ) async {
+      final uso = await fakeTelemetry(tester);
       final favoritos = StreamController<List<FuelStation>>();
       addTearDown(favoritos.close);
       final calls = _Chamadas();
@@ -766,6 +776,7 @@ void main() {
       await tester.tap(find.byKey(const Key('station-star-node-7')));
       await tester.pump();
       expect(calls.removed, ['node-7']);
+      expect(uso.events, isEmpty);
 
       // O listener confirma a remoção.
       favoritos.add(const []);

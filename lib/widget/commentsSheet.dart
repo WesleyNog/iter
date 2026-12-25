@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:iter/Utils/profileDisplay.dart';
 import 'package:iter/Utils/relativeTime.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/blockController.dart';
 import 'package:iter/controller/postController.dart';
 import 'package:iter/controller/profileController.dart';
@@ -9,6 +10,7 @@ import 'package:iter/model/comment.dart';
 import 'package:iter/model/post.dart';
 import 'package:iter/model/publicProfile.dart';
 import 'package:iter/model/report.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/appMenu.dart';
 import 'package:iter/widget/blockDialog.dart';
 import 'package:iter/widget/glassSurface.dart';
@@ -147,6 +149,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
           createdAt: DateTime.now(),
         ),
       );
+      Telemetry.instance.log(UsageEvent.comentarioEnviado);
       if (!mounted) return;
       _controller.clear();
       // O stream entrega o próprio comentário na hora, pelo cache local do

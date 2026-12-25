@@ -61,6 +61,12 @@ dependencies:
   crypto: ^3.0.7
   firebase_app_check: ^0.4.7
   google_mobile_ads: ^9.1.0
+  # Telas e ações, sem dado pessoal. Ver docs/specs/telemetria.md.
+  #
+  # Presa na 12.6.0: a 12.6.1 sobe o firebase_core para 4.15.2, que no iOS pede
+  # o FirebaseAppCheck 12.19.3, versão que não existe no CocoaPods. Soltar ao
+  # subir a família do Firebase inteira.
+  firebase_analytics: 12.6.0
   # Para sair do app por um link: a página do iter na Play Store quando chega o
   # aviso de atualização, e o "Como chegar" do mapa de postos. É o pacote
   # oficial do Flutter para isso.

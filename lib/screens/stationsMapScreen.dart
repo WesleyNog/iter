@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:iter/Utils/stationFlag.dart';
 import 'package:iter/Utils/stationsMap.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/favoriteStationController.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/model/stationPrices.dart';
@@ -13,6 +14,7 @@ import 'package:iter/services/directions.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
 import 'package:iter/services/stationsCache.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/favoriteStar.dart';
 import 'package:iter/widget/glassSurface.dart';
 import 'package:iter/widget/notificationPush.dart';
@@ -295,7 +297,11 @@ class _StationsMapScreenState extends State<StationsMapScreen>
         widget.removeFavorite ??
         (id) => FavoriteStationController.remove(widget.uid, id);
 
-    await saveFavorite(context, () => on ? add(station) : remove(station.id));
+    await saveFavorite(
+      context,
+      () => on ? add(station) : remove(station.id),
+      on: on,
+    );
   }
 
   Future<void> _directions(FuelStation station) async {
@@ -304,6 +310,7 @@ class _StationsMapScreenState extends State<StationsMapScreen>
         (station, label) => openDirections(station, label: label);
 
     final opened = await open(station, stationTitle(station));
+    if (opened) Telemetry.instance.log(UsageEvent.comoChegar);
     if (opened || !mounted) return;
 
     showNotification(

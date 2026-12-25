@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/feedAds.dart';
 import 'package:iter/Utils/profileDisplay.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/blockController.dart';
 import 'package:iter/controller/postController.dart';
 import 'package:iter/controller/reportController.dart';
@@ -9,8 +11,10 @@ import 'package:iter/model/post.dart';
 import 'package:iter/model/publicProfile.dart';
 import 'package:iter/model/report.dart';
 import 'package:iter/screens/addPost.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/services/feedBanners.dart';
 import 'package:iter/services/postImage.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/blockDialog.dart';
 import 'package:iter/widget/commentsSheet.dart';
 import 'package:iter/widget/feedBannerSlot.dart';
@@ -323,6 +327,7 @@ class _FeedTabState extends State<FeedTab> {
         uid: widget.uid,
         liked: liked,
       );
+      if (liked) Telemetry.instance.log(UsageEvent.curtida);
       if (!mounted) return;
       setState(() => _dirtyLikes.remove(post.id));
     } catch (e) {
@@ -452,8 +457,9 @@ class _FeedTabState extends State<FeedTab> {
   /// recarregar a lista quando o post volta publicado.
   Future<void> _compose({bool photo = false}) async {
     final published = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => AddPost(
+      appRoute(
+        AppScreen.novaPublicacao,
+        (_) => AddPost(
           uid: widget.uid,
           me: widget.profiles[widget.uid],
           startWithPhoto: photo,

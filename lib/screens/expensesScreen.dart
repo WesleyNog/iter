@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/dated.dart';
 import 'package:iter/Utils/expenseSummary.dart';
 import 'package:iter/controller/maintenanceController.dart';
@@ -10,6 +11,7 @@ import 'package:iter/model/maintenance.dart';
 import 'package:iter/model/supply.dart';
 import 'package:iter/screens/addMaintenance.dart';
 import 'package:iter/screens/addSupply.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/widget/iconSlideAction.dart';
 import 'package:iter/widget/notificationPush.dart';
 
@@ -307,8 +309,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   Future<Supply?> _openSupply(BuildContext context, Supply supply) {
     return Navigator.of(context).push<Supply>(
-      MaterialPageRoute(
-        builder: (_) => AddSupply(uid: widget.uid, supply: supply),
+      appRoute(
+        AppScreen.abastecimento,
+        (_) => AddSupply(uid: widget.uid, supply: supply),
       ),
     );
   }
@@ -318,8 +321,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     Maintenance maintenance,
   ) {
     return Navigator.of(context).push<Maintenance>(
-      MaterialPageRoute(
-        builder: (_) =>
+      appRoute(
+        AppScreen.manutencao,
+        (_) =>
             AddMaintenance(uid: widget.uid, maintenance: maintenance),
       ),
     );

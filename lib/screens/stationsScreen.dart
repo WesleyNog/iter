@@ -7,6 +7,7 @@ import 'package:iter/Utils/favoriteStations.dart';
 import 'package:iter/Utils/stationAds.dart';
 import 'package:iter/Utils/stationFilter.dart';
 import 'package:iter/Utils/stationsMap.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/favoriteStationController.dart';
 import 'package:iter/controller/stationController.dart';
 import 'package:iter/model/stationPrices.dart';
@@ -17,6 +18,7 @@ import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
 import 'package:iter/services/stationsCache.dart';
 import 'package:iter/screens/priceHistoryScreen.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/favoriteStar.dart';
 import 'package:iter/widget/feedBannerSlot.dart';
 import 'package:iter/widget/placeSearch.dart';
@@ -388,6 +390,13 @@ class _StationsScreenState extends State<StationsScreen> {
   }
 
   void _pick(FuelStation station) {
+    Telemetry.instance.log(
+      UsageEvent.postoEscolhido(switch (_source) {
+        _Source.gps => StationOrigin.perto,
+        _Source.place => StationOrigin.outroLocal,
+        _Source.favorites => StationOrigin.favoritos,
+      }),
+    );
     Navigator.of(context).pop(StationChoice.picked(station, nearMe: _nearMe));
   }
 
@@ -422,7 +431,11 @@ class _StationsScreenState extends State<StationsScreen> {
         widget.removeFavorite ??
         (id) => FavoriteStationController.remove(widget.uid, id);
 
-    await saveFavorite(context, () => on ? add(station) : remove(station.id));
+    await saveFavorite(
+      context,
+      () => on ? add(station) : remove(station.id),
+      on: on,
+    );
   }
 
   // ----------------------------------------------------------------- UI

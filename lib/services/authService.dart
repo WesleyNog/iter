@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -5,6 +7,7 @@ import 'package:iter/controller/nicknameController.dart';
 import 'package:iter/model/users.dart';
 import 'package:iter/services/firebase.dart';
 import 'package:iter/services/pushMessaging.dart';
+import 'package:iter/services/telemetry.dart';
 
 // Google Sign-In Service Class
 class GoogleSignInService {
@@ -183,6 +186,7 @@ class GoogleSignInService {
     await PushMessaging.instance.desregistrarAparelho();
 
     await user.delete();
+    unawaited(Telemetry.instance.reset());
 
     // Revoga o acesso do iter à conta Google, para o próximo login pedir
     // consentimento de novo. Melhor esforço: a conta já não existe, e falhar

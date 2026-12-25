@@ -10,6 +10,8 @@ import 'package:iter/screens/stationsScreen.dart';
 import 'package:iter/services/location.dart';
 import 'package:iter/services/overpass.dart';
 
+import '../support/fakeUsageSink.dart';
+
 Vehicle _vehicle({
   String id = 'v1',
   FuelType fuel = FuelType.flex,
@@ -221,11 +223,14 @@ void main() {
     });
 
     testWidgets('salvo hoje, grava o instante do registro', (tester) async {
+      final uso = await fakeTelemetry(tester);
       final gravacao = _Gravacao();
       await _pump(tester, saver: gravacao.call);
 
       final antes = DateTime.now();
       await _save(tester);
+      expect(uso.events.single.$1, 'abastecimento_salvo');
+      expect(uso.events.single.$2, {'modo': 'criar', 'tipo': 'combustivel'});
 
       final date = DateTime.parse(gravacao.supply!.date);
       expect(date.isBefore(antes.subtract(const Duration(minutes: 1))), isFalse);
@@ -570,6 +575,7 @@ void main() {
     testWidgets('sem valor, o aviso aparece nela, em branco, e não salva', (
       tester,
     ) async {
+      final uso = await fakeTelemetry(tester);
       final gravacao = _Gravacao();
       await _pump(tester, saver: gravacao.call);
 
@@ -581,6 +587,7 @@ void main() {
       // O vermelho do Material sobre o azul tem contraste perto de 1:1.
       expect(tester.widget<Text>(aviso).style!.color, Colors.white);
       expect(gravacao.chamadas, 0);
+      expect(uso.events, isEmpty);
     });
 
     // O campo dos litros tem só a largura do texto, para o "L" vir logo

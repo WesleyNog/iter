@@ -131,7 +131,11 @@ class _FavoriteStationsScreenState extends State<FavoriteStationsScreen> {
         widget.removeFavorite ??
         (id) => FavoriteStationController.remove(widget.uid, id);
 
-    await saveFavorite(context, () => on ? add(station) : remove(station.id));
+    await saveFavorite(
+      context,
+      () => on ? add(station) : remove(station.id),
+      on: on,
+    );
   }
 
   /// Os favoritos e os desmarcados nesta visita, **sempre pelo título**.

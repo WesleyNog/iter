@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:iter/Utils/periodSelection.dart';
+import 'package:iter/Utils/usageEvent.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/glassTabs.dart';
 import 'package:iter/widget/periodFilter.dart';
 import 'package:iter/widget/segmentedSelector.dart';
@@ -34,7 +36,12 @@ class PeriodNavigator extends StatelessWidget {
         GlassTabs<PeriodKind>(
           keyPrefix: 'periodo',
           selected: selection.kind,
-          onChanged: (kind) => onChanged(selection.switchTo(kind)),
+          onChanged: (kind) {
+            if (kind != selection.kind) {
+              Telemetry.instance.log(UsageEvent.periodoTrocado(kind));
+            }
+            onChanged(selection.switchTo(kind));
+          },
           tabs: [
             for (final kind in PeriodKind.values)
               SegmentOption(

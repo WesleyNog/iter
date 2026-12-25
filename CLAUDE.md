@@ -1534,6 +1534,36 @@ back empty — by design. The demo and real builds differ only in the unit id,
 so when demo shows and real does not, read the error code before touching
 code: `debugPrint` prints in release, `adb logcat -s flutter Ads`.
 
+## Telemetry: screens and actions, never data
+
+Firebase Analytics counts which screens are opened and which actions succeed,
+for the owner to read in the console. See `docs/specs/telemetria.md`.
+
+- **Every page opens through `appRoute(AppScreen.x, …)`** (`services/
+  appRoute.dart`). A route without a name would vanish from the reports with no
+  warning, so a test rejects `MaterialPageRoute(` anywhere else. `/addIter` is
+  the one named route, mapped by hand.
+- **`ScreenTracker` is not the package's observer.** The first route holds the
+  login, the four Home tabs and the three of Amigos; whoever is there calls
+  `showBase`, and going back to the Home counts the tab, never `/`. Sheets and
+  dialogs are not screens.
+- **`UsageEvent` takes only enums**, and a test reads the source to keep it so.
+  A constructor with a `String` or a number is the door for a value, a bairro
+  or a name, which `site/privacidade.html` promises never leave. There is no
+  `setUserId` either.
+- **Event, parameter and screen names are contracts**, written out in
+  `usageEvent_test.dart`: renaming one splits its history in the console.
+- **Log after the write succeeds**, before the `mounted` check. Never `await`
+  it; `Telemetry` swallows every failure.
+- **Collection is off in the manifest and in `Info.plist`**; `Telemetry.start`
+  turns it on after reading the "Dados de uso" switch (account menu). A choice
+  that cannot be read means no collection. Only release builds collect, or
+  `--dart-define=TELEMETRIA_DEBUG=true` for DebugView.
+- **No advertising ID**: a manifest key on Android,
+  `$FirebaseAnalyticsWithoutAdIdSupport` in the `Podfile`.
+- `Telemetry.instance` is mute until `start`, so screen tests need nothing;
+  `test/support/fakeUsageSink.dart` is for checking what a screen counts.
+
 ## Known incomplete work
 
 Two files are intentionally empty placeholders: `lib/route.dart` and

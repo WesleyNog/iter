@@ -11,7 +11,9 @@ import 'package:iter/screens/home.dart';
 import 'package:iter/screens/login.dart';
 import 'package:iter/services/ads.dart';
 import 'package:iter/services/appCheck.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/services/pushMessaging.dart';
+import 'package:iter/services/telemetry.dart';
 
 void configLoading() {
   EasyLoading.instance
@@ -64,6 +66,10 @@ Future<void> main() async {
   // `AdsService.pronto` antes de pedir.
   AdsService.ativar();
 
+  // Sem `await` também: lê do disco se a pessoa desligou os "Dados de uso" e só
+  // então liga a coleta. Ver docs/specs/telemetria.md.
+  unawaited(Telemetry.instance.start());
+
   runApp(const MyApp());
 }
 
@@ -80,8 +86,9 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       ),
       home: const AuthGate(),
+      navigatorObservers: [ScreenTracker.instance],
       routes: {
-        '/addIter': (context) {
+        addIterRoute: (context) {
           final user = ModalRoute.of(context)!.settings.arguments as User;
           return AddIter(uid: user.uid);
         },

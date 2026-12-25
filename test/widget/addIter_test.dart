@@ -9,6 +9,8 @@ import 'package:iter/screens/addIter.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/services/openWeather.dart';
 
+import '../support/fakeUsageSink.dart';
+
 /// O formulário de rota, na parte que a Sem Rota acrescentou.
 ///
 /// A tela não tinha teste nenhum, e é onde mora a armadilha mais cara da
@@ -579,6 +581,7 @@ void main() {
     });
 
     testWidgets('a rota normal continua salvando normalmente', (tester) async {
+      final uso = await fakeTelemetry(tester);
       // O contrapeso dos dois acima: os guardas novos só valem na Sem Rota.
       final gravacao = _Gravacao();
       await _pump(
@@ -593,6 +596,13 @@ void main() {
       expect(gravacao.chamadas, 1);
       expect(gravacao.route!.value, 250.0);
       expect(gravacao.route!.packages, 120);
+      expect(uso.events, hasLength(1));
+      expect(uso.events.single.$1, 'rota_salva');
+      expect(uso.events.single.$2, {
+        'modo': 'editar',
+        'empresa': gravacao.route!.company.name,
+        'status': 'concluido',
+      });
     });
   });
 
@@ -767,6 +777,7 @@ void main() {
     });
 
     testWidgets('sem hora de início não grava', (tester) async {
+      final uso = await fakeTelemetry(tester);
       final gravacao = _Gravacao();
       await _pump(tester, saver: gravacao.call);
 
@@ -774,6 +785,7 @@ void main() {
       await _tapSave(tester);
 
       expect(gravacao.chamadas, 0);
+      expect(uso.events, isEmpty);
       expect(find.text('Informe a hora de início'), findsOneWidget);
     });
 

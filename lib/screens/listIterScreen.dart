@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/appScreen.dart';
 import 'package:iter/Utils/packageSession.dart';
 import 'package:iter/Utils/routeFilter.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/controller/profileController.dart';
 import 'package:iter/controller/routeController.dart';
 import 'package:iter/controller/vehicleController.dart';
@@ -12,6 +14,8 @@ import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/screens/addIter.dart';
 import 'package:iter/screens/packageReader.dart';
+import 'package:iter/services/appRoute.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/companyFilter.dart';
 import 'package:iter/widget/glassNavBar.dart';
 import 'package:iter/widget/notificationPush.dart';
@@ -283,8 +287,9 @@ class _ListIterScreenState extends State<ListIterScreen> {
   /// `settings.arguments` só carrega um `Object?` sem verificação de tipo.
   void _editRoute(NewRouteModal route) {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => AddIter(uid: widget.user.uid, route: route),
+      appRoute(
+        AppScreen.editarRota,
+        (_) => AddIter(uid: widget.user.uid, route: route),
       ),
     );
   }
@@ -315,7 +320,7 @@ class _ListIterScreenState extends State<ListIterScreen> {
   /// servidor recusar, o erro aparece quando ele responder.
   Future<void> _readPackages(NewRouteModal route) async {
     final load = await Navigator.of(context).push<PackageLoad>(
-      MaterialPageRoute(builder: (_) => PackageReader(route: route)),
+      appRoute(AppScreen.leitorPacotes, (_) => PackageReader(route: route)),
     );
     if (load == null || !mounted) return;
 
@@ -323,6 +328,8 @@ class _ListIterScreenState extends State<ListIterScreen> {
       RouteController.startWithPackages(widget.user.uid, route.id, load),
       'Não foi possível iniciar a rota com os pacotes lidos.',
     );
+    // Sem esperar o servidor, como o aviso logo abaixo.
+    Telemetry.instance.log(UsageEvent.pacotesSalvos);
 
     showNotification(
       context: context,
@@ -365,12 +372,15 @@ class _ListIterScreenState extends State<ListIterScreen> {
   Future<void> _changeStatus(
     NewRouteModal route,
     StatusRoute status,
-    String message,
-  ) async {
+    String message, {
+    bool undo = false,
+  }) async {
     final previous = route.status;
 
     try {
       await RouteController.updateStatus(widget.user.uid, route.id, status);
+      // Desfazer não é outra ação: contaria o engano duas vezes.
+      if (!undo) Telemetry.instance.log(UsageEvent.rotaStatus(status));
       if (!mounted) return;
 
       showNotification(
@@ -379,7 +389,7 @@ class _ListIterScreenState extends State<ListIterScreen> {
         msg: message,
         learnMoreText: 'Desfazer',
         onLearnMoreTap: () =>
-            _changeStatus(route, previous, 'Status desfeito.'),
+            _changeStatus(route, previous, 'Status desfeito.', undo: true),
       );
     } catch (e) {
       debugPrint('Erro ao trocar o status da rota: $e');

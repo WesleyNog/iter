@@ -8,6 +8,8 @@ import 'package:iter/services/feedBanners.dart';
 import 'package:iter/services/fipe.dart';
 import 'package:iter/widget/fipePicker.dart';
 
+import '../support/fakeUsageSink.dart';
+
 const _price = FipePrice(
   value: r'R$ 78.450,00',
   brand: 'VW - VolksWagen',
@@ -102,6 +104,7 @@ void main() {
   testWidgets('escolher o ano consulta uma vez, com os códigos escolhidos', (
     tester,
   ) async {
+    final uso = await fakeTelemetry(tester);
     final calls = <String>[];
     await _pump(
       tester,
@@ -116,6 +119,8 @@ void main() {
     await _pickAll(tester);
 
     expect(calls, ['carro/59/10176/2024-5']);
+    expect(uso.events.single.$1, 'fipe_consultada');
+    expect(uso.events.single.$2, {'tipo': 'carro', 'resultado': 'preco'});
     expect(find.text(r'R$ 78.450,00'), findsOneWidget);
     expect(find.text('2024 · Flex'), findsOneWidget);
     expect(find.text('Código 005540-9 · dezembro de 2026'), findsOneWidget);
@@ -212,11 +217,13 @@ void main() {
   testWidgets('sem preço na FIPE não é falha, e não manda tentar de novo', (
     tester,
   ) async {
+    final uso = await fakeTelemetry(tester);
     await _pump(
       tester,
       price: (_, _, _, _) async => const FipePriceResult(null),
     );
     await _pickAll(tester);
+    expect(uso.events.single.$2['resultado'], 'sem_preco');
 
     expect(find.byKey(const Key('fipe-no-price')), findsOneWidget);
     expect(find.byKey(const Key('fipe-price-retry')), findsNothing);

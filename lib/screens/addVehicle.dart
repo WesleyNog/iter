@@ -6,11 +6,13 @@ import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:iter/Utils/carImage.dart';
 import 'package:iter/Utils/currencyFormat.dart';
+import 'package:iter/Utils/usageEvent.dart';
 import 'package:iter/Utils/vehicleCost.dart';
 import 'package:iter/controller/vehicleController.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/services/fipe.dart';
 import 'package:iter/services/imagin.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/fipePicker.dart';
 import 'package:iter/widget/formParts.dart';
 import 'package:iter/widget/partsEditor.dart';
@@ -539,6 +541,12 @@ class _AddVehicleState extends State<AddVehicle> {
 
     try {
       await (widget.saver ?? _persist)(widget.uid, vehicle);
+      Telemetry.instance.log(
+        UsageEvent.veiculoSalvo(
+          mode: SaveMode.of(isEditing: widget.isEditing),
+          type: vehicle.type,
+        ),
+      );
 
       if (!mounted) return;
       showNotification(

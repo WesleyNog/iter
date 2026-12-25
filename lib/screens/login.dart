@@ -3,8 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
+import 'package:iter/Utils/appScreen.dart';
+import 'package:iter/Utils/usageEvent.dart';
+import 'package:iter/services/appRoute.dart';
 import 'package:iter/services/authService.dart';
 import 'package:iter/services/pushMessaging.dart';
+import 'package:iter/services/telemetry.dart';
 import 'package:iter/widget/notificationPush.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -27,6 +31,7 @@ class _LoginScreenState extends State<LoginScreen> {
     // **próximo** usuário deste aparelho a uma tela por causa de um aviso que
     // não é dele. Ver `docs/specs/notificacoes.md`.
     PushMessaging.instance.descartarPendente();
+    ScreenTracker.instance.showBase(AppScreen.login);
   }
 
   Future<void> _handleGoogleSignIn() async {
@@ -37,6 +42,10 @@ class _LoginScreenState extends State<LoginScreen> {
       // login não pode ficar esperando isso.
       EasyLoading.show(status: 'Entrando').ignore();
       final userCredential = await GoogleSignInService.signInWithGoogle();
+
+      // Antes do `mounted`: no login que dá certo o `AuthGate` já pode ter
+      // desmontado esta tela.
+      if (userCredential != null) Telemetry.instance.log(UsageEvent.login);
       if (!mounted) return;
 
       // Usuário fechou a janela do Google: não é erro, só volta pra tela.
