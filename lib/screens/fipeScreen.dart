@@ -5,6 +5,7 @@ import 'package:iter/model/vehicle.dart';
 import 'package:iter/services/fipe.dart';
 import 'package:iter/widget/fipePicker.dart';
 import 'package:iter/widget/formParts.dart';
+import 'package:iter/widget/glassTabs.dart';
 import 'package:iter/widget/segmentedSelector.dart';
 
 /// "Tabela FIPE", do menu da conta: quanto vale um carro ou uma moto.
@@ -68,8 +69,9 @@ class _FipeScreenState extends State<FipeScreen> {
   Future<void> _pickBrand() async {
     final chosen = await showFipePicker(
       context,
-      title: 'Marca',
-      hint: 'Buscar marca...',
+      title: 'Qual é a marca?',
+      hint: 'Buscar marca',
+      current: _brand,
       allowManual: false,
       load: () => (widget.brandsLoader ?? FipeService.brands)(_type),
     );
@@ -89,8 +91,9 @@ class _FipeScreenState extends State<FipeScreen> {
 
     final chosen = await showFipePicker(
       context,
-      title: 'Modelo',
-      hint: 'Buscar modelo...',
+      title: 'Qual é o modelo?',
+      hint: 'Buscar modelo',
+      current: _model,
       allowManual: false,
       load: () =>
           (widget.modelsLoader ?? FipeService.models)(_type, brand.code),
@@ -111,8 +114,9 @@ class _FipeScreenState extends State<FipeScreen> {
 
     final chosen = await showFipePicker(
       context,
-      title: 'Ano',
-      hint: 'Buscar ano...',
+      title: 'Qual é o ano?',
+      hint: 'Buscar ano',
+      current: _year,
       allowManual: false,
       load: () async {
         final years = await (widget.yearsLoader ?? FipeService.years)(
@@ -181,10 +185,11 @@ class _FipeScreenState extends State<FipeScreen> {
     );
   }
 
-  Widget _typeSelector() => SegmentedSelector<VehicleType>(
+  /// As abas de vidro do período dos Gráficos e do Resumo.
+  Widget _typeSelector() => GlassTabs<VehicleType>(
     key: const Key('fipe-type'),
     keyPrefix: 'fipe-type',
-    segments: const [
+    tabs: const [
       SegmentOption(
         value: VehicleType.carro,
         label: 'Carro',

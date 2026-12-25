@@ -153,8 +153,9 @@ class _AddVehicleState extends State<AddVehicle> {
   Future<void> _pickBrand() async {
     final chosen = await showFipePicker(
       context,
-      title: 'Marca',
-      hint: 'Buscar marca...',
+      title: 'Qual é a marca?',
+      hint: 'Buscar marca',
+      current: _brand,
       load: () => FipeService.brands(_type),
     );
     if (chosen == null) return;
@@ -175,8 +176,9 @@ class _AddVehicleState extends State<AddVehicle> {
 
     final chosen = await showFipePicker(
       context,
-      title: 'Modelo',
-      hint: 'Buscar modelo...',
+      title: 'Qual é o modelo?',
+      hint: 'Buscar modelo',
+      current: _model,
       // Marca digitada à mão não tem código: sem ele a FIPE não lista modelos,
       // e o picker cai direto no campo de texto livre.
       load: () => brand.code.isEmpty
@@ -203,8 +205,9 @@ class _AddVehicleState extends State<AddVehicle> {
 
     final chosen = await showFipePicker(
       context,
-      title: 'Ano',
-      hint: 'Buscar ano...',
+      title: 'Qual é o ano?',
+      hint: 'Buscar ano',
+      current: _year,
       load: () => brand.code.isEmpty || model.code.isEmpty
           ? Future.value(null)
           : (widget.yearsLoader ?? FipeService.years)(

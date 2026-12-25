@@ -220,6 +220,49 @@ void main() {
     expect(find.byKey(const Key('fipe-manual')), findsOneWidget);
   });
 
+  testWidgets('a busca ignora acento, e o toque escolhe e fecha', (
+    tester,
+  ) async {
+    FipeItem? chosen;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => chosen = await showFipePicker(
+              context,
+              title: 'Qual é a marca?',
+              hint: 'Buscar marca',
+              current: const FipeItem(code: '13', name: 'Citroën'),
+              load: () async => const [
+                FipeItem(code: '13', name: 'Citroën'),
+                FipeItem(code: '21', name: 'Fiat'),
+              ],
+            ),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    // Só o que está valendo vem marcado, e sem caixa de marcar.
+    ListTile row(String name) =>
+        tester.widget<ListTile>(find.widgetWithText(ListTile, name));
+    expect(row('Citroën').selected, isTrue);
+    expect(row('Fiat').selected, isFalse);
+    expect(find.byType(Checkbox), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('fipe-search')), 'citroen');
+    await tester.pumpAndSettle();
+    expect(find.text('Fiat'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ListTile, 'Citroën'));
+    await tester.pumpAndSettle();
+    expect(chosen?.code, '13');
+    expect(find.byKey(const Key('fipe-search')), findsNothing);
+  });
+
   testWidgets('com a fonte do sistema a 2x nada transborda', (tester) async {
     tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1;

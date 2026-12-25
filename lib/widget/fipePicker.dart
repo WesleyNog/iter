@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:iter/Utils/text.dart';
 import 'package:iter/services/fipe.dart';
 
 /// Sheet de escolha de marca, modelo ou ano da FIPE.
@@ -6,6 +7,11 @@ import 'package:iter/services/fipe.dart';
 /// Existe para o entregador **escolher** o carro em vez de digitar o nome dele.
 /// A lista de modelos de uma marca grande passa de 500 itens, então busca não é
 /// enfeite: é o que torna a tela usável.
+///
+/// No padrão da folha de bairros da Nova rota (`showBairrosMultiSelect`):
+/// branca, com a alça, o título como pergunta e a busca cinza sem borda. Aqui
+/// se escolhe **um**, então o toque na linha já escolhe e fecha, sem caixa de
+/// marcar nem "Pronto". [current] é o que está valendo, em azul e negrito.
 ///
 /// Devolve `null` quando o usuário fecha sem escolher.
 ///
@@ -16,18 +22,22 @@ Future<FipeItem?> showFipePicker(
   required String title,
   required String hint,
   required Future<List<FipeItem>?> Function() load,
+  FipeItem? current,
   bool allowManual = true,
 }) {
   return showModalBottomSheet<FipeItem>(
     context: context,
+    showDragHandle: true,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
+    // Com o teclado aberto a folha sobe, e sem isto o topo dela entraria
+    // debaixo da barra de status.
+    useSafeArea: true,
+    backgroundColor: Colors.white,
     builder: (context) => _FipePickerSheet(
       title: title,
       hint: hint,
       load: load,
+      current: current,
       allowManual: allowManual,
     ),
   );
@@ -38,12 +48,14 @@ class _FipePickerSheet extends StatefulWidget {
     required this.title,
     required this.hint,
     required this.load,
+    required this.current,
     required this.allowManual,
   });
 
   final String title;
   final String hint;
   final Future<List<FipeItem>?> Function() load;
+  final FipeItem? current;
   final bool allowManual;
 
   @override
@@ -51,7 +63,8 @@ class _FipePickerSheet extends StatefulWidget {
 }
 
 class _FipePickerSheetState extends State<_FipePickerSheet> {
-  final _search = TextEditingController();
+  /// A busca, já por [normalizeKey]: "citroen" acha "Citroën".
+  String _key = '';
   final _manual = TextEditingController();
 
   /// `null` enquanto carrega **e** quando falhou — [_failed] separa os dois.
@@ -67,7 +80,6 @@ class _FipePickerSheetState extends State<_FipePickerSheet> {
 
   @override
   void dispose() {
-    _search.dispose();
     _manual.dispose();
     super.dispose();
   }
@@ -91,10 +103,9 @@ class _FipePickerSheetState extends State<_FipePickerSheet> {
 
   List<FipeItem> get _filtered {
     final all = _items ?? const <FipeItem>[];
-    final term = _search.text.trim().toLowerCase();
-    if (term.isEmpty) return all;
+    if (_key.isEmpty) return all;
 
-    return all.where((i) => i.name.toLowerCase().contains(term)).toList();
+    return all.where((i) => normalizeKey(i.name).contains(_key)).toList();
   }
 
   /// Escapa para o texto livre: a FIPE fora do ar — ou um veículo que ela não
@@ -108,88 +119,133 @@ class _FipePickerSheetState extends State<_FipePickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    // Altura fixa, e não a do conteúdo: filtrar encolheria a folha a cada
+    // letra. Com o teclado aberto, ela cabe no que sobra acima dele.
     return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.75,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              Text(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
                 widget.title,
                 style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              const SizedBox(height: 10),
-              if (!_failed) ...[
-                TextField(
+            ),
+            if (!_failed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: TextField(
                   key: const Key('fipe-search'),
-                  controller: _search,
-                  decoration: InputDecoration(
-                    hintText: widget.hint,
-                    prefixIcon: const Icon(Icons.search),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                  decoration: _fieldDecoration(
+                    widget.hint,
+                    icon: const Icon(Icons.search),
                   ),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (value) =>
+                      setState(() => _key = normalizeKey(value)),
                 ),
-                const SizedBox(height: 10),
-              ],
-              Expanded(child: _body()),
-              if (widget.allowManual) ...[const Divider(), _manualEntry()],
-            ],
-          ),
+              ),
+            Expanded(child: _body()),
+            if (widget.allowManual) _manualEntry(),
+          ],
         ),
       ),
     );
   }
 
+  /// O campo cinza sem borda das folhas redesenhadas.
+  InputDecoration _fieldDecoration(String hint, {Widget? icon}) =>
+      InputDecoration(
+        isDense: true,
+        hintText: hint,
+        prefixIcon: icon,
+        filled: true,
+        fillColor: Colors.grey.shade100,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
+      );
+
   Widget _body() {
+    final blue = Colors.blue.shade700;
+
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(child: CircularProgressIndicator(color: blue));
     }
 
     if (_failed) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cloud_off, size: 40, color: Colors.grey.shade500),
-            const SizedBox(height: 12),
-            const Text(
-              'Não foi possível carregar a lista.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              key: const Key('fipe-retry'),
-              onPressed: _load,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Tentar de novo'),
-            ),
-          ],
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.cloud_off, size: 40, color: Colors.grey.shade500),
+              const SizedBox(height: 12),
+              const Text(
+                'Não foi possível carregar a lista.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const Key('fipe-retry'),
+                style: OutlinedButton.styleFrom(foregroundColor: blue),
+                onPressed: _load,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Tentar de novo'),
+              ),
+            ],
+          ),
         ),
       );
     }
 
     final items = _filtered;
     if (items.isEmpty) {
-      return const Center(child: Text('Nada encontrado.'));
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          'Nada encontrado.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.grey.shade600),
+        ),
+      );
     }
 
     // `builder` e não uma Column: são centenas de itens.
     return ListView.builder(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.only(
+        bottom: widget.allowManual ? 0 : MediaQuery.paddingOf(context).bottom,
+      ),
       itemCount: items.length,
       itemBuilder: (context, index) {
         final item = items[index];
+        // Pelo código, e não pelo nome: o ano reabre no cadastro sem o
+        // combustível no rótulo.
+        final isCurrent =
+            item.code.isNotEmpty && item.code == widget.current?.code;
         return ListTile(
-          title: Text(item.name),
+          visualDensity: VisualDensity.compact,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          selected: isCurrent,
+          selectedColor: blue,
+          title: Text(
+            item.name,
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w400,
+            ),
+          ),
           onTap: () => Navigator.of(context).pop(item),
         );
       },
@@ -197,27 +253,33 @@ class _FipePickerSheetState extends State<_FipePickerSheet> {
   }
 
   Widget _manualEntry() {
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            key: const Key('fipe-manual'),
-            controller: _manual,
-            decoration: const InputDecoration(
-              isDense: true,
-              labelText: 'Não encontrou? Digite',
-              border: OutlineInputBorder(),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('fipe-manual'),
+                controller: _manual,
+                decoration: _fieldDecoration('Não encontrou? Digite'),
+                onSubmitted: (_) => _useTyped(),
+              ),
             ),
-            onSubmitted: (_) => _useTyped(),
-          ),
+            const SizedBox(width: 8),
+            FilledButton(
+              key: const Key('fipe-manual-use'),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.blue.shade700,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _useTyped,
+              child: const Text('Usar'),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        FilledButton(
-          key: const Key('fipe-manual-use'),
-          onPressed: _useTyped,
-          child: const Text('Usar'),
-        ),
-      ],
+      ),
     );
   }
 }

@@ -78,7 +78,12 @@ navegação continua acima das ações de sessão.
 
 - O valor do desenho é ilustrativo.
 - Peças que já existem: `FormHeadCard`, `FormDetailCard`, `FormDetailRow`,
-  `showFipePicker`, `SegmentedSelector`. Nenhum azul novo.
+  `showFipePicker`, `GlassTabs`. Nenhum azul novo.
+- **Carro | Moto são as abas de vidro** do período dos Gráficos (dono,
+  2026-12-25).
+- **A folha segue a de bairros da Nova rota**, sem a caixa de marcar: o toque na
+  linha escolhe e fecha, e o item que está valendo fica em azul e negrito. A
+  busca ignora acento. É a mesma folha do cadastro de veículo, que muda junto.
 - **Escolher o ano já consulta.** Não há botão a mais.
 - O card azul só aparece com resultado. Antes dele, nenhum "R$ 0,00".
 
