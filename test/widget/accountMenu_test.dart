@@ -29,13 +29,14 @@ Future<void> _abrir(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'abre com Postos favoritos, Relatório do MEI, Sair e Excluir conta',
+    'abre com Postos favoritos, Relatório do MEI, FIPE, Sair e Excluir conta',
     (tester) async {
       await _pump(tester);
       await _abrir(tester);
 
       expect(find.text('Postos favoritos'), findsOneWidget);
       expect(find.text('Relatório do MEI'), findsOneWidget);
+      expect(find.text('Tabela FIPE'), findsOneWidget);
       expect(find.text('Sair'), findsOneWidget);
       expect(find.text('Excluir conta'), findsOneWidget);
       // O que se desfaz no próximo login separado do que não se desfaz nunca.
@@ -53,6 +54,9 @@ void main() {
     await tester.tap(find.text('Relatório do MEI'));
     await tester.pumpAndSettle();
     await _abrir(tester);
+    await tester.tap(find.text('Tabela FIPE'));
+    await tester.pumpAndSettle();
+    await _abrir(tester);
     await tester.tap(find.text('Sair'));
     await tester.pumpAndSettle();
     await _abrir(tester);
@@ -62,6 +66,7 @@ void main() {
     expect(escolhidos, [
       AccountAction.favoriteStations,
       AccountAction.meiReport,
+      AccountAction.fipe,
       AccountAction.signOut,
       AccountAction.delete,
     ]);
@@ -79,7 +84,8 @@ void main() {
     final divisoria = tester.getTopLeft(find.byType(PopupMenuDivider)).dy;
 
     expect(topo('Postos favoritos'), lessThan(topo('Relatório do MEI')));
-    expect(topo('Relatório do MEI'), lessThan(topo('Sair')));
+    expect(topo('Relatório do MEI'), lessThan(topo('Tabela FIPE')));
+    expect(topo('Tabela FIPE'), lessThan(topo('Sair')));
     expect(topo('Sair'), lessThan(divisoria));
     expect(divisoria, lessThan(topo('Excluir conta')));
   });

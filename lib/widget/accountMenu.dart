@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:iter/widget/appMenu.dart';
 
 /// O que o menu da conta, na `AppBar`, oferece.
-enum AccountAction { favoriteStations, meiReport, signOut, delete }
+enum AccountAction { favoriteStations, meiReport, fipe, signOut, delete }
 
 /// O "⋮" da `AppBar` e o menu que ele abre: Postos favoritos, Relatório do MEI,
-/// Sair e Excluir conta.
+/// Tabela FIPE, Sair e Excluir conta.
 ///
 /// Menu e não o botão de sair direto: a Play exige que excluir a conta seja
 /// fácil de achar, e ao lado do "Sair" é onde as pessoas procuram. Ver
@@ -59,6 +59,15 @@ class AccountMenu extends StatelessWidget {
           value: AccountAction.meiReport,
           icon: Icons.description_outlined,
           label: 'Relatório do MEI',
+          ink: neutral.ink,
+          tile: neutral.tile,
+        ),
+        // Ver `docs/specs/consulta-fipe.md`.
+        appMenuItem(
+          key: const ValueKey('menu-conta-fipe'),
+          value: AccountAction.fipe,
+          icon: Icons.directions_car_outlined,
+          label: 'Tabela FIPE',
           ink: neutral.ink,
           tile: neutral.tile,
         ),

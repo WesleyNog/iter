@@ -8,11 +8,15 @@ import 'package:iter/services/fipe.dart';
 /// enfeite: é o que torna a tela usável.
 ///
 /// Devolve `null` quando o usuário fecha sem escolher.
+///
+/// [allowManual] é o "Não encontrou? Digite" do cadastro. A tela Tabela FIPE o
+/// desliga: veículo digitado não tem código, e sem código não há preço.
 Future<FipeItem?> showFipePicker(
   BuildContext context, {
   required String title,
   required String hint,
   required Future<List<FipeItem>?> Function() load,
+  bool allowManual = true,
 }) {
   return showModalBottomSheet<FipeItem>(
     context: context,
@@ -20,7 +24,12 @@ Future<FipeItem?> showFipePicker(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
-    builder: (context) => _FipePickerSheet(title: title, hint: hint, load: load),
+    builder: (context) => _FipePickerSheet(
+      title: title,
+      hint: hint,
+      load: load,
+      allowManual: allowManual,
+    ),
   );
 }
 
@@ -29,11 +38,13 @@ class _FipePickerSheet extends StatefulWidget {
     required this.title,
     required this.hint,
     required this.load,
+    required this.allowManual,
   });
 
   final String title;
   final String hint;
   final Future<List<FipeItem>?> Function() load;
+  final bool allowManual;
 
   @override
   State<_FipePickerSheet> createState() => _FipePickerSheetState();
@@ -131,8 +142,7 @@ class _FipePickerSheetState extends State<_FipePickerSheet> {
                 const SizedBox(height: 10),
               ],
               Expanded(child: _body()),
-              const Divider(),
-              _manualEntry(),
+              if (widget.allowManual) ...[const Divider(), _manualEntry()],
             ],
           ),
         ),

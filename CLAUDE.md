@@ -213,6 +213,19 @@ and it throws before any `errorBuilder` runs, so one corrupt document would take
 down the whole list. iOS needs `NSCameraUsageDescription` and
 `NSPhotoLibraryUsageDescription` in `Info.plist` or it kills the app on open.
 
+### Tabela FIPE: a lookup, never an input
+
+`FipeScreen` (account menu) shows the FIPE price of a car or motorcycle by
+brand, model and year, on the same free API. See `docs/specs/consulta-fipe.md`.
+Nothing is stored, and the value never enters cost, provision or profit: it is
+the API's own text, shown with its reference month. In `FipeService.price`,
+`null` is "could not find out" and `FipePriceResult(null)` is the API's 404,
+"no price for this year". FIPE spells zero km as year `32000`
+(`fipeYearLabel`); the vehicle form still stores that number, a known defect.
+The picker runs there with `allowManual: false`, because a typed vehicle has no
+code to price. **Lookup by plate was refused by the owner for its cost** (only
+paid services do it); the research is at the end of the spec.
+
 ### The form: the Tipo comes from the year, and units never carry over
 
 `AddVehicle` uses the fuel-up form's pieces (blue head with the cost per km,

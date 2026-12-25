@@ -13,6 +13,7 @@ import 'package:iter/controller/userController.dart';
 import 'package:iter/model/newRouteModal.dart';
 import 'package:iter/model/users.dart';
 import 'package:iter/screens/addFriend.dart';
+import 'package:iter/screens/fipeScreen.dart';
 import 'package:iter/screens/friendsScreen.dart';
 import 'package:iter/screens/graficsScreen.dart';
 import 'package:iter/screens/addMaintenance.dart';
@@ -390,6 +391,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openFipe() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const FipeScreen()));
+  }
+
   /// "Postos perto de você". `push` normal, pelo mesmo motivo de
   /// [_openVehicles].
   void _openStationsMap() {
@@ -554,6 +561,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onSelected: (action) => switch (action) {
                     AccountAction.favoriteStations => _openFavoriteStations(),
                     AccountAction.meiReport => _openMeiReport(),
+                    AccountAction.fipe => _openFipe(),
                     AccountAction.signOut => _handleSignOut(),
                     AccountAction.delete => _openDeleteAccount(),
                   },

@@ -106,6 +106,86 @@ List<FipeItem>? parseFipeModels(String body) {
   }
 }
 
+/// O preço de um carro ou de uma moto na tabela do mês.
+///
+/// [value] é o **texto da API** (`"R$ 86.170,00"`): o app mostra e não faz
+/// conta com ele. Nunca entra em custo, provisão ou lucro. Ver
+/// `docs/specs/consulta-fipe.md`.
+@immutable
+class FipePrice {
+  const FipePrice({
+    required this.value,
+    required this.brand,
+    required this.model,
+    required this.year,
+    required this.fuel,
+    required this.fipeCode,
+    required this.referenceMonth,
+  });
+
+  final String value;
+  final String brand;
+  final String model;
+
+  /// `"2024"` ou `"Zero km"`, já pronto para a tela.
+  final String year;
+  final String fuel;
+  final String fipeCode;
+
+  /// `"dezembro de 2026"`: aparece sempre junto do valor.
+  final String referenceMonth;
+}
+
+/// O que a FIPE respondeu. [price] nulo é ela dizendo que **não tem preço**
+/// para esse ano. "Não deu para saber" é o `null` de [FipeService.price], e os
+/// dois levam a telas diferentes.
+@immutable
+class FipePriceResult {
+  const FipePriceResult(this.price);
+
+  final FipePrice? price;
+}
+
+/// O ano que a FIPE usa para dizer zero km.
+const _zeroKmYear = '32000';
+
+/// `"32000 Flex"` vira `"Zero km Flex"`; os outros anos passam como vieram.
+String fipeYearLabel(String raw) {
+  final text = raw.trim();
+  if (text != _zeroKmYear && !text.startsWith('$_zeroKmYear ')) return text;
+  return 'Zero km${text.substring(_zeroKmYear.length)}';
+}
+
+/// Lê `{"Valor": "R$ …", "Marca": …, "MesReferencia": …}`.
+///
+/// Sem o valor ou sem o mês devolve `null`: um preço sem data não diz nada, e
+/// um card sem valor pareceria "não tem preço".
+FipePrice? parseFipePrice(String body) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) return null;
+
+    String read(String key) => decoded[key]?.toString().trim() ?? '';
+
+    final value = read('Valor');
+    final month = read('MesReferencia');
+    if (value.isEmpty || month.isEmpty) return null;
+
+    return FipePrice(
+      value: value,
+      brand: read('Marca'),
+      model: read('Modelo'),
+      year: fipeYearLabel(read('AnoModelo')),
+      fuel: read('Combustivel'),
+      fipeCode: read('CodigoFipe'),
+      referenceMonth: month,
+    );
+  } catch (e) {
+    debugPrint('FIPE: resposta de preço ilegível: $e');
+    return null;
+  }
+}
+
 /// Item fora do formato é pulado, não derruba a lista inteira.
 List<FipeItem> _itemsFrom(List<dynamic> raw) {
   final items = <FipeItem>[];
@@ -124,7 +204,8 @@ List<FipeItem> _itemsFrom(List<dynamic> raw) {
   return items;
 }
 
-/// As três chamadas que o formulário faz.
+/// As três listas, que o cadastro de veículo e a tela Tabela FIPE usam, e o
+/// preço, que é só da tela.
 ///
 /// Todas devolvem `null` quando **não deu para saber** — sem rede, HTTP de
 /// erro, corpo inesperado. A tela usa isso para oferecer "tentar de novo" em
@@ -145,10 +226,38 @@ class FipeService {
     parseFipeList,
   );
 
+  /// O preço do mês.
+  ///
+  /// O 404 é a FIPE respondendo que esse ano não tem preço, e não uma falha:
+  /// "tentar de novo" ali não resolveria nada.
+  static Future<FipePriceResult?> price(
+    VehicleType type,
+    String brandCode,
+    String modelCode,
+    String yearCode,
+  ) async {
+    final response = await _get(
+      '${fipePath(type)}/marcas/$brandCode/modelos/$modelCode/anos/$yearCode',
+    );
+    if (response == null) return null;
+    if (response.statusCode == 404) return const FipePriceResult(null);
+    if (response.statusCode != 200) return null;
+
+    final price = _decode(response, parseFipePrice);
+    return price == null ? null : FipePriceResult(price);
+  }
+
   static Future<List<FipeItem>?> _fetch(
     String url,
     List<FipeItem>? Function(String) parse,
   ) async {
+    final response = await _get(url);
+    if (response == null || response.statusCode != 200) return null;
+    return _decode(response, parse);
+  }
+
+  /// A resposta, com o status que vier, ou `null` sem resposta nenhuma.
+  static Future<http.Response?> _get(String url) async {
     try {
       final response = await http
           .get(Uri.parse(url))
@@ -158,14 +267,21 @@ class FipeService {
 
       if (response.statusCode != 200) {
         debugPrint('FIPE: HTTP ${response.statusCode} em $url');
-        return null;
       }
-
-      // `bodyBytes` decodificado como UTF-8: `response.body` assume latin-1
-      // quando o servidor não manda charset, e "Citroën" viraria "CitroÃ«n".
-      return parse(utf8.decode(response.bodyBytes));
+      return response;
     } catch (e) {
       debugPrint('FIPE: falha ao consultar $url: $e');
+      return null;
+    }
+  }
+
+  /// `bodyBytes` decodificado como UTF-8: `response.body` assume latin-1
+  /// quando o servidor não manda charset, e "Citroën" viraria "CitroÃ«n".
+  static T? _decode<T>(http.Response response, T? Function(String) parse) {
+    try {
+      return parse(utf8.decode(response.bodyBytes));
+    } catch (e) {
+      debugPrint('FIPE: resposta ilegível: $e');
       return null;
     }
   }

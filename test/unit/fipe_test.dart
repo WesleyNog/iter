@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:iter/model/vehicle.dart';
 import 'package:iter/services/fipe.dart';
 
@@ -20,6 +24,24 @@ const _modelos = '''
 const _anos = '''
 [{"codigo":"2014-5","nome":"2014 Flex"},{"codigo":"2013-5","nome":"2013 Flex"}]
 ''';
+
+/// Capturado da API em 25/12/2026.
+const _preco = '''
+{"TipoVeiculo":1,"Valor":"R\$ 86.170,00","Marca":"VW - VolksWagen",
+ "Modelo":"AMAROK High.CD 2.0 16V TDI 4x4 Dies. Aut","AnoModelo":2014,
+ "Combustivel":"Diesel","CodigoFipe":"005340-6",
+ "MesReferencia":"dezembro de 2026","SiglaCombustivel":"D"}
+''';
+
+/// `FipeService.price` com a rede trocada por [status] e [body].
+Future<FipePriceResult?> _price(int status, String body, {List<Uri>? urls}) =>
+    http.runWithClient(
+      () => FipeService.price(VehicleType.carro, '59', '5940', '2014-3'),
+      () => MockClient((request) async {
+        urls?.add(request.url);
+        return http.Response.bytes(utf8.encode(body), status);
+      }),
+    );
 
 void main() {
   group('parseFipeList — marcas e anos vêm como array cru', () {
@@ -140,6 +162,55 @@ void main() {
       expect(fuelFromFipeYear('2025-'), isNull);
       expect(fuelFromFipeYear(''), isNull);
       expect(fuelFromFipeYear(null), isNull);
+    });
+  });
+
+  group('o preço — docs/specs/consulta-fipe.md', () {
+    test('lê a resposta real, com o valor como veio', () {
+      final price = parseFipePrice(_preco)!;
+
+      expect(price.value, r'R$ 86.170,00');
+      expect(price.brand, 'VW - VolksWagen');
+      expect(price.year, '2014');
+      expect(price.fuel, 'Diesel');
+      expect(price.fipeCode, '005340-6');
+      expect(price.referenceMonth, 'dezembro de 2026');
+    });
+
+    test('o ano 32000 da FIPE é zero km', () {
+      final body = _preco.replaceFirst('2014', '32000');
+      expect(parseFipePrice(body)!.year, 'Zero km');
+
+      expect(fipeYearLabel('32000 Flex'), 'Zero km Flex');
+      expect(fipeYearLabel('2024 Flex'), '2024 Flex');
+    });
+
+    test('sem valor, sem mês ou ilegível devolve null', () {
+      expect(parseFipePrice(_preco.replaceFirst('Valor', 'x')), isNull);
+      expect(parseFipePrice(_preco.replaceFirst('MesReferencia', 'x')), isNull);
+      expect(parseFipePrice('[]'), isNull);
+      expect(parseFipePrice('não é json'), isNull);
+    });
+
+    test('consulta o endereço da combinação escolhida', () async {
+      final urls = <Uri>[];
+      final result = await _price(200, _preco, urls: urls);
+
+      expect(result!.price!.value, r'R$ 86.170,00');
+      expect(
+        urls.single.path,
+        endsWith('/carros/marcas/59/modelos/5940/anos/2014-3'),
+      );
+    });
+
+    // "A FIPE não tem" e "não deu para saber" são telas diferentes.
+    test('404 é sem preço; 500 e corpo ilegível são falha', () async {
+      final missing = await _price(404, '{"error":"veículo não encontrado"}');
+      expect(missing, isNotNull);
+      expect(missing!.price, isNull);
+
+      expect(await _price(500, '{"error":"x"}'), isNull);
+      expect(await _price(200, 'não é json'), isNull);
     });
   });
 }
