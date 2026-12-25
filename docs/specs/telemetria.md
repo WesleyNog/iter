@@ -292,13 +292,13 @@ console → pacote e chaves → serviço → telas → ações → privacidade �
   (1)          (2)            (3)      (4)     (5)        (6)          (7)
 ```
 
-- [ ] **1. Ativar no console** *(dono)*
+- [x] **1. Ativar no console** *(já estava ativo; os arquivos de configuração não precisaram mudar)*
   - Aceite: Google Analytics ativo no `iter-mn`, fuso de Fortaleza, moeda BRL,
     Google Signals desligado, retenção em **14 meses** (o padrão é 2);
     `google-services.json` e `GoogleService-Info.plist` baixados de novo.
   - Verificar: comparar os dois arquivos com os atuais antes de trocar; o
     `REVERSED_CLIENT_ID` não pode mudar.
-- [ ] **2. O pacote e as chaves nativas** *(builds feitos; falta conferir login, push e anúncio no aparelho)*
+- [ ] **2. O pacote e as chaves nativas** *(login conferido no iPhone; falta o Android, com push e anúncio)*
   - Aceite: coleta desligada de fábrica nas duas plataformas; sem ID de
     publicidade e sem rastreio automático de tela. As chaves do Android foram conferidas no binário do
     `play-services-measurement`: a página da documentação só mostra as do iOS.
@@ -310,11 +310,11 @@ console → pacote e chaves → serviço → telas → ações → privacidade �
   - Aceite: todas as rotas por `appRoute`; abas da Home e de Amigos; o teste de
     fonte.
   - Verificar: testes do observador; suíte inteira.
-- [x] **5. As ações** *(falta o DebugView)*
+- [x] **5. As ações** *(no DebugView do iPhone: `login` e `rota_salva`)*
   - Aceite: os 18 eventos nos pontos de sucesso. Em duas partes: trabalho (rota,
     leitor, gastos, veículo) e resto (postos, FIPE, MEI, social).
   - Verificar: testes de cada tela; DebugView.
-- [x] **6. O interruptor e a política** *(texto pronto, falta publicar; falta conferir no aparelho)*
+- [x] **6. O interruptor e a política** *(política no ar e interruptor conferido no iPhone em 2026-12-25)*
   - Aceite: a folha "Dados de uso"; `resetAnalyticsData()` na exclusão da conta;
     texto da política pronto.
   - Verificar: critério 3 no aparelho.
